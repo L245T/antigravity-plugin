@@ -17,7 +17,7 @@ async function lease(directory) {
 async function main() {
   const directory = path.join(getPaths().configDir, 'computer-use');
   const initial = await lease(directory);
-  const adapter = require(process.platform === 'win32' ? '../windows/computer-use.cjs' : '../linux/computer-use.cjs');
+  const adapter = require(process.platform === 'win32' ? '../windows/computer-use.cjs' : process.platform === 'darwin' ? '../macos/computer-use.cjs' : '../linux/computer-use.cjs');
   const driver = await installedDriver(directory, adapter.executable, process.platform);
   if (!driver) throw Error('Install Cua Driver first.');
   const env = {...process.env};
@@ -28,7 +28,8 @@ async function main() {
   Object.assign(env, (await adapter.environment()).environment, {CUA_DRIVER_PERMISSION_MODE: initial.scope === 'desktop' ? 'standard' : 'bounded',
     CUA_DRIVER_RS_TELEMETRY_ENABLED: '0', CUA_TELEMETRY_ENABLED: '0'});
   if (initial.scope !== 'desktop') Object.assign(env, {CUA_DRIVER_CAPABILITY_MANIFEST_FILE: path.join(directory, 'capabilities.json'), CUA_DRIVER_CAPABILITY_MANIFEST_APPROVED: '1'});
-  const child = spawn(driver.file, ['mcp'], {env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true});
+  const driverArgs = process.platform === 'darwin' ? ['mcp', '--direct'] : ['mcp'];
+  const child = spawn(driver.file, driverArgs, {env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true});
   let stopped = false;
   function stop() {
     if (stopped) return; stopped = true;

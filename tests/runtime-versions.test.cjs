@@ -27,6 +27,7 @@ test("renderer versions match the daemon's injection guards", () => {
     inline: "gemini-inline.js",
     settings: "app-settings.js",
     i18n: "i18n.js",
+    nativeI18n: "native-i18n.js",
     shortcuts: "shortcuts.js",
     computerUse: "computer-use-settings.js",
     settingsNavigation: "settings-navigation.js",

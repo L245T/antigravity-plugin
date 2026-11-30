@@ -1,3 +1,7 @@
+<p align="center">
+  <strong>English</strong> · <a href="zh/BROWSER_USE.md">简体中文</a> · <a href="zh-TW/BROWSER_USE.md">繁體中文</a>
+</p>
+
 # 🌐 External browser
 
 Use your Chromium browser and existing logins with the official Chrome DevTools MCP tools. No extension or manual package installation is required. For the integrated browser and other native backends, use Antigravity’s [Browser settings](https://antigravity.google/docs/browser).

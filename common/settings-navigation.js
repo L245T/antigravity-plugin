@@ -54,14 +54,16 @@
   [data-agpa-settings-icon]{flex-shrink:0;opacity:.85;margin-right:3px}
   [data-testid^=settings-nav-item-]:not(.bg-sidebar-secondary)>[data-agpa-settings-icon]:not([data-project-style]){color:var(--secondary-foreground,#9d9d9d)}
   [data-agpa-native-settings-hidden]{display:none!important}
-  [data-agpa-external-browser]{border-top:1px solid var(--border,#38383c);padding-top:18px;margin-top:4px}
-  [data-agpa-external-browser]>h3{font:inherit;font-weight:600;margin:0 0 12px}
+  [data-agpa-external-browser]{margin-top:24px;display:flex;flex-direction:column;gap:8px}
+  [data-agpa-external-browser]>h3{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;line-height:1.4;color:var(--foreground,#0a0a0c);margin:0}
+  [data-agpa-external-browser]>h3::after,.agpa-settings-page-title h2::after{content:"(plugin)" / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3);flex-shrink:0}
+  [data-agpa-plugin-nav]>span::after{content:" (plugin)" / "";font-size:11px;font-weight:400;opacity:.68}
   [data-agpa-cu-nav-wrapper][hidden]{display:none!important}
-  .agpa-settings-page{position:absolute;inset:0;overflow:auto;background:var(--background,#111);z-index:2}
+  .agpa-settings-page{position:absolute;inset:0;overflow:auto;background:var(--background,#fff);z-index:2}
   .agpa-settings-page[hidden]{display:none}
   .agpa-settings-page-inner{max-width:672px;margin:auto;padding:24px;display:flex;flex-direction:column;gap:18px}
   .agpa-settings-page-title{display:flex;align-items:center;justify-content:space-between;gap:16px}
-  .agpa-settings-page-title h2{font-size:20px;font-weight:500;margin:0;display:flex;align-items:center;gap:10px}
+  .agpa-settings-page-title h2{font-size:20px;font-weight:600;margin:0;display:flex;align-items:center;gap:8px;color:var(--foreground,#0a0a0c)}
   .agpa-settings-close{border:0;background:none;color:inherit;font-size:22px;cursor:pointer;padding:0 5px}
   [data-agpa-plugin-nav]{color:var(--secondary-foreground,#9d9d9d)}
   [data-agpa-plugin-nav][aria-current=page]{background:var(--sidebar-secondary,#333);color:var(--foreground,#ccc)}

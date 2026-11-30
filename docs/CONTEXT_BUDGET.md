@@ -1,3 +1,7 @@
+<p align="center">
+  <strong>English</strong> · <a href="zh/CONTEXT_BUDGET.md">简体中文</a> · <a href="zh-TW/CONTEXT_BUDGET.md">繁體中文</a>
+</p>
+
 # 🧭 Context window
 
 The global indicator sits immediately before the model selector. It is hidden in new chats until conversation data is available. Hover for a graphical overview of utilization and tokens used. Click for the breakdown of instructions, tools, conversation and available input, cache and output counters. No per-turn token badges, deltas or footprint calculations are performed.

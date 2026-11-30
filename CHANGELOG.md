@@ -1,9 +1,15 @@
 # Changelog
 
-## Unreleased
+## 1.24.0
 
-- Show transcript-confirmed compactions in the fallback Context Window and beside matching responses. Adapted from PR #11 by FrancescoMin.
-- Update the reviewed Cua Driver to 0.68.0 with pinned Linux and Windows release checksums.
+- Full macOS port (`macos/`) for Apple Silicon (`arm64`) and Intel (`x64`): LaunchAgent helper and autostart, dynamic Dock & menu bar tray icons, Chrome DevTools MCP browser discovery, Unix socket path-length compatibility, and non-invasive `Antigravity (Customized).app` launcher.
+- macOS Computer Use (`Cua Driver 0.68.0` universal binary in `--direct` mode), Redux `mcpServerStatesApi` native MCP detection fix, and one-click macOS Accessibility & Screen Recording System Settings buttons.
+- Native macOS UI restyling: grouped Settings cards with `(plugin)` tags, light-mode dark-block fixes, unified `28px` composer/header controls, and a restrained native-styled Context Window popup.
+- Silent background Gemini prewarm (enabled by default) and dynamic top-bar **Gemini / Antigravity** toggle button.
+- Full i18n dropdown (`System` / `简体中文` / `繁體中文` / `English`) with system-language priority, 446+ reversible native Antigravity UI localizations and dynamic chat chrome formatters, plus optional global rule sync for Agent planning & new conversation title language (`~/.gemini/GEMINI.md`).
+- Independent `L245T/antigravity-plugin-macos` updater with `darwin-universal` release packaging and `launchctl` hot-restart/rollback.
+- Complete trilingual documentation (**English**, **简体中文**, **繁體中文**) with language-aware setup guide links.
+- Includes upstream unreleased updates: transcript-confirmed compactions in the fallback Context Window and pinned Cua Driver 0.68.0 checksums.
 
 ## 1.23.5
 

@@ -1,15 +1,27 @@
 /* Translation applies only to this integration's controls, never user content. */
 (() => {
  'use strict';
- const VERSION='1.8.5';
+ const VERSION='1.8.7';
  let catalogs=globalThis.__AGPA_TRANSLATIONS__;
  delete globalThis.__AGPA_TRANSLATIONS__;
  if(globalThis.__AGPAI18n?.version===VERSION){globalThis.__AGPAI18n.setCatalogs(catalogs);return;}
  globalThis.__AGPAI18n?.destroy();
  const bindings=new Set(),nodes=new WeakMap(),listeners=new Set();
- let stopped=false,queued=false;
- function normalize(value){const base=String(value||'en').trim().replace(/_/g,'-').toLowerCase().split('-')[0];return Object.hasOwn(catalogs,base)?base:'en';}
- function detect(){return normalize(document.documentElement.getAttribute('lang')||'en');}
+ let stopped=false,queued=false,preference=globalThis.__AGPA_LANGUAGE__||'system';
+ delete globalThis.__AGPA_LANGUAGE__;
+ function matchCatalog(value){
+  const raw=String(value||'').trim().replace(/_/g,'-').toLowerCase();
+  if(!raw)return null;
+  if(/^zh-(?:hant|tw|hk|mo)(?:-|$)/.test(raw)&&Object.hasOwn(catalogs,'zh-TW'))return 'zh-TW';
+  const base=raw.split('-')[0];
+  return Object.hasOwn(catalogs,base)?base:null;
+ }
+ function normalize(value){return matchCatalog(value)||'en';}
+ function detect(){
+  if(preference&&preference!=='system')return normalize(preference);
+  const sys=(typeof navigator!=='undefined'&&(Array.isArray(navigator.languages)&&navigator.languages[0]||navigator.language))||'';
+  return matchCatalog(sys)||matchCatalog(document.documentElement.getAttribute('lang'))||'en';
+ }
  let language=detect();
  function t(key,params={}){
   const template=catalogs[language]?.strings[key]??catalogs.en.strings[key]??key;
@@ -57,6 +69,8 @@
  window.addEventListener('languagechange',schedule);
  globalThis.__AGPAI18n={version:VERSION,t,set,attrs,adoptGemini,normalize,
   setCatalogs(next){catalogs=next;language=detect();for(const entry of bindings)write(entry);for(const fn of listeners)fn(language);},
+  setPreference(next){preference=typeof next==='string'&&next?next:'system';const resolved=detect();if(resolved!==language){language=resolved;for(const entry of bindings)write(entry);for(const fn of listeners)fn(language);}return language;},
+  get preference(){return preference;},
   get language(){return language;},
   iconName(id){return catalogs[language]?.icons[id]??catalogs.en.icons[id]??id;},
   subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);},

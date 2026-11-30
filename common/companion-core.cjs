@@ -3,6 +3,7 @@
 const net = require("node:net");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const os = require("node:os");
 const crypto = require("node:crypto");
 const { getPaths } = require("./platform-paths.cjs");
 const MAX_FRAME = 8 * 1024 * 1024;
@@ -11,19 +12,22 @@ function locations(
   platform = process.platform,
 ) {
   const directory = path.join(configDir, "companion");
+  const digest = crypto
+    .createHash("sha256")
+    .update(configDir)
+    .digest("hex")
+    .slice(0, 24);
+  const unixEndpoint = path.join(directory, "bridge.sock");
   return {
     directory,
     token: path.join(directory, "ipc-token"),
     settings: path.join(directory, "settings.json"),
     endpoint:
       platform === "win32"
-        ? "\\\\.\\pipe\\antigravity-plugin-" +
-          crypto
-            .createHash("sha256")
-            .update(configDir)
-            .digest("hex")
-            .slice(0, 24)
-        : path.join(directory, "bridge.sock"),
+        ? "\\\\.\\pipe\\antigravity-plugin-" + digest
+        : Buffer.byteLength(unixEndpoint) >= 96
+          ? path.join(os.tmpdir(), "agpa-b-" + digest.slice(0, 16) + ".sock")
+          : unixEndpoint,
   };
 }
 async function privateRead(file, fallback = "") {

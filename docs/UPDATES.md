@@ -1,3 +1,7 @@
+<p align="center">
+  <strong>English</strong> · <a href="zh/UPDATES.md">简体中文</a> · <a href="zh-TW/UPDATES.md">繁體中文</a>
+</p>
+
 # 🔄 Plugin updates
 
 Install version 1.2.3 or later once using the normal Linux or Windows installer. Then open **Settings → Application → Plugin updates**.
@@ -9,7 +13,7 @@ Install version 1.2.3 or later once using the normal Linux or Windows installer.
 
 ## 🔒 Preservation and recovery
 
-The updater uses release assets from **Riccardo-Vecchi/antigravity-plugin**, independently of Antigravity's own updater. It verifies compressed size, SHA-256, decoded file hashes, platform, version and the exact distribution manifest before changing installed files. Relative traversal, duplicate paths and symlink destinations are rejected. GitHub HTTPS and repository ownership are the trust boundary; a SHA-256 digest provides integrity, not independent publisher signing.
+The updater uses release assets from **L245T/antigravity-plugin-macos**, independently of Antigravity's own updater. It verifies compressed size, SHA-256, decoded file hashes, platform, version and the exact distribution manifest before changing installed files. Relative traversal, duplicate paths and symlink destinations are rejected. GitHub HTTPS and repository ownership are the trust boundary; a SHA-256 digest provides integrity, not independent publisher signing.
 
 Only files inside the plugin installation are replaced. The official app, conversation/profile data and plugin preferences are preserved. The service keeps native/Gemini documents mounted during restart. Temporary transaction data is removed after success. If the new helper does not start, the worker restores the previous payload and restarts it; a failed rollback or OS/process interruption still requires rerunning the platform installer.
 

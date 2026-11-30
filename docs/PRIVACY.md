@@ -1,3 +1,7 @@
+<p align="center">
+  <strong>English</strong> · <a href="zh/PRIVACY.md">简体中文</a> · <a href="zh-TW/PRIVACY.md">繁體中文</a>
+</p>
+
 # Published data
 
 The repository contains integration code, generic test fixtures and settings and user-supplied demonstration screenshots. It does not include Google or Microsoft credentials, cookies, conversations, local project configurations, feedback receipts or Windows VM images.

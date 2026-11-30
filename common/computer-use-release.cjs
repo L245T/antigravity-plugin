@@ -10,6 +10,8 @@ const ASSETS = Object.freeze({
   'linux-x64': ['linux-x86_64-binary.tar.gz', '8e18942db45a3376519db960c4bb43c9804b29b93fa2d2491547583921a7c437'],
   'linux-arm64': ['linux-arm64-binary.tar.gz', 'b332ab000806b70ed91e98d3dda8eca5def338044bf891f402b5dac02715b713'],
   'win32-x64': ['windows-x86_64-binary.zip', '44704faba1e013e3859c8c11500e77d3303950c32634fd8980473516e5ba69ea'],
+  'darwin-arm64': ['darwin-universal-binary.tar.gz', 'd5db0479f33a7a802317d9c6824eaae720f426d14742408d63392fd45fcff8e4'],
+  'darwin-x64': ['darwin-universal-binary.tar.gz', 'd5db0479f33a7a802317d9c6824eaae720f426d14742408d63392fd45fcff8e4'],
 });
 const DRIVER_RELEASES = [[VERSION, ASSETS], ['0.58.1', {
   'linux-x64': ['linux-x86_64-binary.tar.gz', 'c6270d240330aa12a3d643689daec160ddd9cfd4b8ad85963158b5f281db317b'],

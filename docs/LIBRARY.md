@@ -1,3 +1,7 @@
+<p align="center">
+  <strong>English</strong> · <a href="zh/LIBRARY.md">简体中文</a> · <a href="zh-TW/LIBRARY.md">繁體中文</a>
+</p>
+
 # 📚 Library
 
 Open **Library**, below **Automations**. **Generated** is the initial view; **Uploaded** shows conversation attachments and manually added files, and **All** combines them. Search, file type and **Favorites** work independently within each view. Sort by date, name or size. Each card shows its source, and duplicate paths appear once. **Add files** adds supported local files without copying them. **Remove from Library** untracks a manually added file; it never deletes the original.

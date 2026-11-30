@@ -26,7 +26,7 @@ async function fixture(t) {
       sourceRoot=await fs.mkdtemp(path.join(os.tmpdir(),'agpa-update-source-'));
       test.after(()=>fs.rm(sourceRoot,{recursive:true,force:true}));
       const manifest=require('../common/distribution.json');
-      for(const name of new Set([...manifest.common,...manifest.linux,...manifest.windows])){const target=path.join(sourceRoot,name);await fs.mkdir(path.dirname(target),{recursive:true});await fs.copyFile(path.join(root,name),target);}
+      for(const name of new Set([...manifest.common,...manifest.linux,...manifest.windows,...manifest.macos])){const target=path.join(sourceRoot,name);await fs.mkdir(path.dirname(target),{recursive:true});await fs.copyFile(path.join(root,name),target);}
       const versions=await fs.readFile(path.join(sourceRoot,'common/versions.cjs'),'utf8');
       await fs.writeFile(path.join(sourceRoot,'common/versions.cjs'),versions.replace(/suite\s*:\s*['"][^'"]+['"]/,'suite:'+JSON.stringify(current.split('-')[0])));
     }
@@ -362,4 +362,71 @@ test('update payload validation handles viewer-sized Base64 and rejects malforme
   const data={...f.data,files:[{...f.data.files[0],data:invalid},...f.data.files.slice(1)]};
   assert.throws(()=>core.validatePackage(data,f.data),/invalidUpdate/);
  }
+});
+test("macOS universal update packages build, verify, and check against L245T/antigravity-plugin-macos", async (t) => {
+  assert.equal(core.REPO, "L245T/antigravity-plugin-macos");
+  assert.equal(core.isSupportedTarget("darwin", "arm64"), true);
+  assert.equal(core.isSupportedTarget("darwin", "x64"), true);
+  assert.equal(core.isSupportedTarget("linux", "arm64"), false);
+  const f = await fixture(t),
+    dir = await folder(t);
+  const built = await build(f.sourceRoot, dir);
+  assert.equal(built.darwin.arch, "universal");
+  assert.equal(
+    built.darwin.name,
+    `antigravity-plugin-${f.data.version}-darwin-universal.json.gz`,
+  );
+  const compressed = await fs.readFile(path.join(dir, built.darwin.name));
+  const payload = JSON.parse(zlib.gunzipSync(compressed));
+  const names = core.validatePackage(payload, payload).map((x) => x.name);
+  assert.ok(names.includes("macos/launcher.cjs"));
+  assert.ok(names.includes("macos/desktop.cjs"));
+  assert.ok(!names.some((n) => n.startsWith("windows/") && !n.endsWith("README.md")));
+  const manifest = JSON.parse(
+    await fs.readFile(path.join(dir, "plugin-update.json"), "utf8"),
+  );
+  const release = {
+    tag_name: "v" + f.data.version,
+    draft: false,
+    prerelease: false,
+    assets: [
+      {
+        name: "plugin-update.json",
+        browser_download_url: `https://github.com/${core.REPO}/releases/download/v${f.data.version}/plugin-update.json`,
+      },
+      {
+        name: built.darwin.name,
+        browser_download_url: `https://github.com/${core.REPO}/releases/download/v${f.data.version}/${built.darwin.name}`,
+      },
+    ],
+  };
+  const fetcher = async (url) => {
+    if (url.includes("/releases/latest"))
+      return new Response(JSON.stringify(release));
+    if (url.endsWith("plugin-update.json"))
+      return new Response(JSON.stringify(manifest));
+    if (url.endsWith(".json.gz")) return new Response(compressed);
+    throw Error("Unexpected URL");
+  };
+  const spec = await core.latest("1.0.0", "darwin", fetcher);
+  assert.equal(spec.available, true);
+  assert.equal(spec.platform, "darwin");
+  const downloaded = await core.download(spec, fetcher);
+  assert.equal(downloaded.platform, "darwin");
+  assert.equal(downloaded.arch, "universal");
+
+  const emptyConfig = await folder(t);
+  const updater = createUpdater({
+    paths: { configDir: emptyConfig, installDir: dir },
+    current: "1.0.0",
+    platform: "darwin",
+    arch: "arm64",
+    managed: true,
+    fetcher: async () => new Response("Not Found", { status: 404 }),
+  });
+  await updater.initialize();
+  const checked = await updater.check();
+  assert.equal(checked.supported, true);
+  assert.equal(checked.error, "noRelease");
+  updater.close();
 });

@@ -17,9 +17,43 @@
   }
   return null;
  }
- globalThis.__AGNativeMcp = {
-  async refresh(server = SERVER) {if(![SERVER,'antigravity-plugin-browser'].includes(server))return false;const current = provider(); if (!current) return false; await current.refresh(false, server); return true;},
-  status(server = SERVER) {if(![SERVER,'antigravity-plugin-browser'].includes(server))return {available:false,detected:false};const current = provider(); const own = current?.states.find(s => s.spec?.serverName === server); return {available: !!current, detected: !!own};},
-  destroy() {delete globalThis.__AGNativeMcp;},
- };
+  function reduxMcpStates() {
+   const root = document.getElementById?.('root') || document.body?.firstElementChild;
+   if (!root) return null;
+   const key = Object.keys(root).find(k => k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$'));
+   if (!key) return null;
+   const start = root[key]?.current || root[key];
+   const stack = [start];
+   for (let visited = 0; stack.length && visited < 25000; visited++) {
+    const fiber = stack.pop();
+    if (!fiber) continue;
+    const store = fiber.memoizedProps?.value?.store;
+    if (store && typeof store.getState === 'function') {
+     const queries = store.getState()?.mcpServerStatesApi?.queries;
+     if (!queries || typeof queries !== 'object') return null;
+     const states = [];
+     let initialized = false;
+     for (const q of Object.values(queries)) {
+      if (Array.isArray(q?.data?.states)) {
+       states.push(...q.data.states);
+       if (q.data.isInitialized) initialized = true;
+      }
+     }
+     return {states, isInitialized: initialized};
+    }
+    if (fiber.child) stack.push(fiber.child);
+    if (fiber.sibling) stack.push(fiber.sibling);
+   }
+   return null;
+  }
+  globalThis.__AGNativeMcp = {
+   async refresh(server = SERVER) {if(![SERVER,'antigravity-plugin-browser'].includes(server))return false;const current = provider(); if (!current) return false; await current.refresh(false, server); return true;},
+   status(server = SERVER) {
+    if(![SERVER,'antigravity-plugin-browser'].includes(server))return {available:false,detected:false};
+    const current = provider() || reduxMcpStates();
+    const own = current?.states.find(s => (s.spec?.serverName || s.serverName || s.name) === server);
+    return {available: !!current, detected: !!own};
+   },
+   destroy() {delete globalThis.__AGNativeMcp;},
+  };
 })();

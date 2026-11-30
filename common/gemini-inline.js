@@ -39,6 +39,7 @@
     const style=document.createElement('style');style.id='agpa-inline-return-styles';
     style.textContent=`
       #agpa-inline-return {display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;height:32px;padding:0 12px;margin-inline-end:8px;border:1px solid transparent;border-radius:999px;background:var(--gem-sys-color--surface-container,#242424);color:var(--gem-sys-color--on-surface,#e9eef6);font:500 13px/1.2 'Google Sans',system-ui,sans-serif;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+      #agpa-inline-return[hidden] {display:none!important}
       #agpa-inline-return:hover {filter:brightness(1.2);border-color:var(--gem-sys-color--outline-variant,#45474a)}
       #agpa-inline-return:focus-visible {outline:2px solid #8ab4f8;outline-offset:2px}
       #agpa-inline-return img {width:20px;height:20px;object-fit:contain;pointer-events:none}
@@ -85,6 +86,8 @@
     }
     function place(){
       if(stopped)return;
+      button.hidden=!!current.hideButton;
+      if(button.hidden){button.remove();return;}
       const target=anchor();
       if(target?.parentElement){
         if(button.parentElement!==target.parentElement||button.nextElementSibling!==target)target.before(button);
@@ -121,10 +124,11 @@
     if(busy){rerun=true;return;}busy=true;
     try{
       const url=new URL(tracked.getURL());
-      if(url.origin!=='https://gemini.google.com'){installed=false;fallback.hidden=false;return;}
-      const result=await isolated(`(${installInGuest.toString()})(${JSON.stringify({icon,signal,returnLabel:i18n.t('Return to Antigravity'),toggleShortcut})},${shortcutFactory.toString()},${externalURL.toString()})`);
-      installed=!!result?.installed;fallback.hidden=installed;
-    }catch{installed=false;fallback.hidden=false;}
+      const hasTopToggle=!!document.querySelector('[data-agpa-open-gemini]');
+      if(url.origin!=='https://gemini.google.com'){installed=false;fallback.hidden=hasTopToggle;return;}
+      const result=await isolated(`(${installInGuest.toString()})(${JSON.stringify({icon,signal,returnLabel:i18n.t('Return to Antigravity'),toggleShortcut,hideButton:hasTopToggle})},${shortcutFactory.toString()},${externalURL.toString()})`);
+      installed=!!result?.installed||hasTopToggle;fallback.hidden=hasTopToggle||installed;
+    }catch{installed=false;fallback.hidden=!!document.querySelector('[data-agpa-open-gemini]');}
     finally{busy=false;if(rerun&&!destroyed){rerun=false;queueMicrotask(inject);}}
   }
   function track(){

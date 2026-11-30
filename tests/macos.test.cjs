@@ -1,0 +1,330 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const os = require("node:os");
+
+const { createController, AUTOSTART_LABEL } = require("../macos/desktop.cjs");
+const macosBrowser = require("../macos/browser.cjs");
+const macosComputerUse = require("../macos/computer-use.cjs");
+const {
+  appBundleFromExecutable,
+  cleanEnvironment,
+} = require("../macos/launcher.cjs");
+const { profileRoot } = require("../common/browser-engine.cjs");
+const {
+  connectionChecks,
+  shouldAutoCapture,
+} = require("../common/computer-use-checks.cjs");
+const cuaRelease = require("../common/computer-use-release.cjs");
+
+test("macOS desktop controller persists preferences, LaunchAgent autostart, and native icon state", async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "agpa-macos-home-"));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const configDir = path.join(
+    home,
+    "Library",
+    "Application Support",
+    "antigravity-plugin",
+  );
+  const controller = createController({
+    paths: { configDir, profileDir: path.join(home, "profile") },
+    home,
+    runtime: "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
+    pidAlive: () => {},
+  });
+
+  const initial = await controller.initialize();
+  assert.equal(initial.platform, "darwin");
+  assert.equal(initial.autostart, false);
+  assert.equal(initial.desktopIconAvailable, false);
+
+  const enabled = await controller.setAutostart(true);
+  assert.equal(enabled.autostart, true);
+  const plistPath = path.join(
+    home,
+    "Library",
+    "LaunchAgents",
+    `${AUTOSTART_LABEL}.plist`,
+  );
+  const plist = await fs.readFile(plistPath, "utf8");
+  assert.ok(plist.includes(AUTOSTART_LABEL));
+  assert.ok(plist.includes("ELECTRON_RUN_AS_NODE"));
+
+  await fs.writeFile(
+    path.join(configDir, "macos-native-status.json"),
+    JSON.stringify({
+      version: 1,
+      pid: process.pid,
+      active: true,
+      dock: true,
+      tray: true,
+      updatedAt: Date.now(),
+      inspectorClosed: true,
+    }),
+  );
+  const withNative = await controller.apply("dynamic");
+  assert.equal(withNative.desktopIconAvailable, true);
+  assert.equal(withNative.trayAvailable, true);
+
+  const geminiView = await controller.setView("gemini");
+  assert.equal(geminiView.effectiveIcon, "gemini");
+  const req = JSON.parse(
+    await fs.readFile(path.join(configDir, "macos-icon-request.json"), "utf8"),
+  );
+  assert.equal(req.choice, "gemini");
+
+  await controller.restoreIntegration();
+  const afterRestore = await controller.initialize();
+  assert.equal(afterRestore.autostart, false);
+  assert.equal(afterRestore.taskbarIcon, "antigravity");
+});
+
+test("macOS browser adapter detects Chromium apps and resolves LaunchServices default", async (t) => {
+  const appsRoot = await fs.mkdtemp(path.join(os.tmpdir(), "agpa-macos-apps-"));
+  t.after(() => fs.rm(appsRoot, { recursive: true, force: true }));
+  const braveExe = path.join(
+    appsRoot,
+    "Brave Browser.app",
+    "Contents",
+    "MacOS",
+    "Brave Browser",
+  );
+  const chromeExe = path.join(
+    appsRoot,
+    "Google Chrome.app",
+    "Contents",
+    "MacOS",
+    "Google Chrome",
+  );
+  await fs.mkdir(path.dirname(braveExe), { recursive: true });
+  await fs.mkdir(path.dirname(chromeExe), { recursive: true });
+  await fs.writeFile(braveExe, "");
+  await fs.writeFile(chromeExe, "");
+
+  const detected = await macosBrowser.detect({
+    roots: [appsRoot],
+    command: async () => ({
+      stdout: JSON.stringify({
+        LSHandlers: [
+          {
+            LSHandlerURLScheme: "https",
+            LSHandlerRoleAll: "com.google.chrome",
+          },
+        ],
+      }),
+    }),
+  });
+  assert.deepEqual(
+    detected.available.map((b) => b.id),
+    ["brave", "chrome"],
+  );
+  assert.equal(detected.defaultBrowser, "chrome");
+});
+
+test("macOS browser profileRoot uses ~/Library/Application Support", () => {
+  assert.equal(
+    profileRoot("chrome", { platform: "darwin", home: "/Users/test", env: {} }),
+    "/Users/test/Library/Application Support/Google/Chrome",
+  );
+  assert.equal(
+    profileRoot("brave", { platform: "darwin", home: "/Users/test", env: {} }),
+    "/Users/test/Library/Application Support/BraveSoftware/Brave-Browser",
+  );
+});
+
+test("macOS computer-use adapter, checks, and universal release asset are wired", async (t) => {
+  const env = await macosComputerUse.environment();
+  assert.equal(env.platform, "darwin");
+  assert.equal(env.session, "macos");
+  assert.equal(env.needsHelper, false);
+
+  const state = {
+    platform: "darwin",
+    session: "macos",
+    needsHelper: false,
+    helperState: "notRequired",
+    enabled: true,
+    installed: true,
+    registered: true,
+    skillReady: true,
+    scope: "desktop",
+    protocol: { ok: true, desktop: { ok: true } },
+  };
+  const checks = connectionChecks(state, { detected: true });
+  assert.ok(checks.every((c) => c.passed));
+  assert.equal(shouldAutoCapture(state), true);
+
+  for (const key of ["darwin-arm64", "darwin-x64"]) {
+    assert.ok(cuaRelease.ASSETS[key], `missing asset for ${key}`);
+    assert.equal(cuaRelease.ASSETS[key][0], "darwin-universal-binary.tar.gz");
+    assert.match(cuaRelease.ASSETS[key][1], /^[a-f0-9]{64}$/);
+  }
+
+  const target = await fs.mkdtemp(path.join(os.tmpdir(), "agpa-macos-cua-"));
+  t.after(() => fs.rm(target, { recursive: true, force: true }));
+  await macosComputerUse.extract("fake.tar.gz", target, async (_bin, args) => {
+    if (args[0] === "-tzf") return { stdout: "./cua-driver\nREADME.md\n" };
+    return { stdout: Buffer.from("#!/bin/sh\necho ok\n") };
+  });
+  const stat = await fs.stat(path.join(target, "cua-driver"));
+  assert.ok(stat.isFile());
+  assert.equal(stat.mode & 0o100, 0o100);
+});
+
+test("macOS launcher helpers resolve .app bundle and sanitize Electron env", () => {
+  assert.equal(
+    appBundleFromExecutable(
+      "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
+    ),
+    "/Applications/Antigravity.app",
+  );
+  assert.equal(appBundleFromExecutable("/usr/local/bin/Antigravity"), null);
+  const env = cleanEnvironment();
+  assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
+  assert.equal(env.NODE_OPTIONS, undefined);
+});
+
+test("macOS openPermission only invokes /usr/bin/open with allowlisted System Settings URLs", async () => {
+  const calls = [];
+  const fakeRun = async (bin, args) => {
+    calls.push([bin, args]);
+  };
+  await macosComputerUse.openPermission("accessibility", fakeRun);
+  await macosComputerUse.openPermission("screenRecording", fakeRun);
+  assert.deepEqual(calls, [
+    [
+      "/usr/bin/open",
+      [
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+      ],
+    ],
+    [
+      "/usr/bin/open",
+      [
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+      ],
+    ],
+  ]);
+  await assert.rejects(
+    () => macosComputerUse.openPermission("unknown", fakeRun),
+    /invalidAction/,
+  );
+});
+
+test("native-mcp detects antigravity-plugin-computer-use from Redux mcpServerStatesApi", async () => {
+  const vm = require("node:vm");
+  const source = await fs.readFile(
+    path.join(__dirname, "../common/native-mcp.js"),
+    "utf8",
+  );
+  const root = {
+    __reactContainer$test: {
+      current: {
+        memoizedProps: {
+          value: {
+            store: {
+              getState: () => ({
+                mcpServerStatesApi: {
+                  queries: {
+                    all: {
+                      data: {
+                        isInitialized: true,
+                        states: [
+                          {
+                            spec: {
+                              serverName: "antigravity-plugin-computer-use",
+                            },
+                            status: 2,
+                          },
+                        ],
+                      },
+                    },
+                  },
+                },
+              }),
+            },
+          },
+        },
+      },
+    },
+  };
+  const context = {
+    document: {
+      getElementById: () => root,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+  };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+  assert.deepEqual({ ...context.__AGNativeMcp.status() }, {
+    available: true,
+    detected: true,
+  });
+});
+
+test("planning-language global rule updates and cleans up without touching user content", async (t) => {
+  const rule = require("../common/planning-language-rule.cjs");
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "agpa-rule-home-"));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const geminiFile = path.join(home, ".gemini", "GEMINI.md");
+  await fs.mkdir(path.dirname(geminiFile), { recursive: true });
+  await fs.writeFile(geminiFile, "# User Custom Rules\nKeep code clean.\n");
+
+  const zhRes = await rule.sync({ enabled: true, language: "zh", home });
+  assert.equal(zhRes.changed, true);
+  let text = await fs.readFile(geminiFile, "utf8");
+  assert.ok(text.includes("# User Custom Rules"));
+  assert.ok(text.includes("Simplified Chinese (简体中文)"));
+  assert.ok(text.includes("ConversationService/UpdateConversation"));
+
+  const twRes = await rule.sync({ enabled: true, language: "zh-TW", home });
+  assert.equal(twRes.changed, true);
+  text = await fs.readFile(geminiFile, "utf8");
+  assert.ok(text.includes("# User Custom Rules"));
+  assert.ok(text.includes("Traditional Chinese (繁體中文, Taiwan usage)"));
+  assert.ok(text.includes("ConversationService/UpdateConversation"));
+  assert.ok(!text.includes("Simplified Chinese"));
+
+  const offRes = await rule.sync({ enabled: false, language: "zh-TW", home });
+  assert.equal(offRes.changed, true);
+  text = await fs.readFile(geminiFile, "utf8");
+  assert.equal(text, "# User Custom Rules\nKeep code clean.\n");
+});
+
+test("computer-use guide link targets L245T/antigravity-plugin-macos and localized docs exist", async () => {
+  const repoRoot = path.join(__dirname, "..");
+  const cuSettings = await fs.readFile(
+    path.join(repoRoot, "common", "computer-use-settings.js"),
+    "utf8",
+  );
+  assert.ok(
+    cuSettings.includes(
+      "https://github.com/L245T/antigravity-plugin-macos/blob/main/",
+    ),
+  );
+  assert.ok(cuSettings.includes("docs/zh/COMPUTER_USE.md"));
+  assert.ok(cuSettings.includes("docs/zh-TW/COMPUTER_USE.md"));
+  assert.ok(!cuSettings.includes("Riccardo-Vecchi/antigravity-plugin"));
+
+  const localizedDocs = [
+    "COMPUTER_USE.md",
+    "BROWSER_USE.md",
+    "CONFIGURATION.md",
+    "CONTEXT_BUDGET.md",
+    "LIBRARY.md",
+    "UPDATES.md",
+    "PRIVACY.md",
+  ];
+  for (const name of localizedDocs) {
+    await fs.access(path.join(repoRoot, "docs", name));
+    await fs.access(path.join(repoRoot, "docs", "zh", name));
+    await fs.access(path.join(repoRoot, "docs", "zh-TW", name));
+  }
+  await fs.access(path.join(repoRoot, "README.zh-CN.md"));
+  await fs.access(path.join(repoRoot, "README.zh-TW.md"));
+  await fs.access(path.join(repoRoot, "macos", "README.zh-CN.md"));
+  await fs.access(path.join(repoRoot, "macos", "README.zh-TW.md"));
+});

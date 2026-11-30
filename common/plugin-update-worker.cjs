@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 const path = require("node:path"),
+  os = require("node:os"),
   fs = require("node:fs/promises"),
   { execFile, spawn } = require("node:child_process"),
   { promisify } = require("node:util");
@@ -48,17 +49,62 @@ async function main(
   async function lifecycle(action) {
     if (process.platform === "linux")
       return run("systemctl", ["--user", action, service], { timeout: 15000 });
-    if (action === "stop")
-      return run(
-        process.execPath,
-        [path.join(paths.installDir, "windows/launcher.cjs"), "--stop"],
-        { env, timeout: 10000 },
-      );
-    const child = spawn(
-      process.execPath,
-      [path.join(paths.installDir, "windows/launcher.cjs"), "--watch"],
-      { env, detached: true, stdio: "ignore", windowsHide: true },
+    const launcher = path.join(
+      paths.installDir,
+      process.platform === "darwin"
+        ? "macos/launcher.cjs"
+        : "windows/launcher.cjs",
     );
+    if (process.platform === "darwin") {
+      const plist = path.join(
+        environment.HOME || os.homedir(),
+        "Library",
+        "LaunchAgents",
+        "com.antigravity-plugin.helper.plist",
+      );
+      const hasPlist = await fs
+        .stat(plist)
+        .then((s) => s.isFile())
+        .catch(() => false);
+      const domain =
+        typeof process.getuid === "function" ? `gui/${process.getuid()}` : null;
+      if (action === "stop") {
+        if (hasPlist && domain)
+          await run("/bin/launchctl", ["bootout", domain, plist], {
+            timeout: 10000,
+          }).catch(() => {});
+        await run(process.execPath, [launcher, "--stop"], {
+          env,
+          timeout: 10000,
+        }).catch(() => {});
+        return;
+      }
+      if (hasPlist && domain) {
+        const loaded = await run(
+          "/bin/launchctl",
+          ["bootstrap", domain, plist],
+          { timeout: 10000 },
+        )
+          .then(() => true)
+          .catch(() =>
+            run("/bin/launchctl", ["load", "-w", plist], { timeout: 10000 })
+              .then(() => true)
+              .catch(() => false),
+          );
+        if (loaded) return;
+      }
+    }
+    if (action === "stop")
+      return run(process.execPath, [launcher, "--stop"], {
+        env,
+        timeout: 10000,
+      });
+    const child = spawn(process.execPath, [launcher, "--watch"], {
+      env,
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
     await new Promise((r, j) => {
       child.once("spawn", r);
       child.once("error", j);

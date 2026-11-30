@@ -135,6 +135,32 @@ const PROJECT_PRESENTATION = fs.readFileSync(
   "utf8",
 );
 const computerUse = require("./computer-use.cjs").createManager();
+const planningLanguageRule = require("./planning-language-rule.cjs");
+function normalizeLocale(value) {
+  const raw = String(value || "")
+    .trim()
+    .replace(/_/g, "-")
+    .toLowerCase();
+  if (/^zh-(?:hant|tw|hk|mo)(?:-|$)/.test(raw)) return "zh-TW";
+  if (raw === "zh" || raw.startsWith("zh-")) return "zh";
+  return "en";
+}
+let lastResolvedLanguage = normalizeLocale(
+  Intl.DateTimeFormat().resolvedOptions().locale,
+);
+async function syncPlanningRule() {
+  const s = desktopIcon.getState();
+  const lang =
+    s.language && s.language !== "system"
+      ? normalizeLocale(s.language)
+      : lastResolvedLanguage;
+  await planningLanguageRule
+    .sync({
+      enabled: pluginControl.enabled && s.syncPlanningLanguage !== false,
+      language: lang,
+    })
+    .catch(() => {});
+}
 const pluginControl = require("./plugin-control.cjs").createControl({
   file: path.join(CONFIG_DIR, "plugin.json"),
   disableAccess: async () => {
@@ -147,6 +173,7 @@ const pluginControl = require("./plugin-control.cjs").createControl({
   onChange: async (enabled) => {
     if (enabled) pluginUpdate?.start();
     else pluginUpdate?.close();
+    await syncPlanningRule();
     for (const c of clients.values()) {
       c.featureState = undefined;
       await c.ensure().catch(() => {});
@@ -162,6 +189,10 @@ const {
 const I18N = fs.readFileSync(path.join(BASE, "i18n.js"), "utf8");
 const TRANSLATIONS = JSON.parse(
   fs.readFileSync(path.join(BASE, "locales.json"), "utf8"),
+);
+const NATIVE_I18N = fs.readFileSync(path.join(BASE, "native-i18n.js"), "utf8");
+const NATIVE_TRANSLATIONS = JSON.parse(
+  fs.readFileSync(path.join(BASE, "native-locales.json"), "utf8"),
 );
 const WINDOW_CHROME = fs.readFileSync(
   path.join(BASE, "window-chrome.css"),
@@ -200,6 +231,7 @@ const SIDEBAR_LAYOUT_VERSION =
     .digest("hex")
     .slice(0, 16);
 const I18N_VERSION = versions.i18n;
+const NATIVE_I18N_VERSION = versions.nativeI18n;
 const APP_SETTINGS_VERSION = versions.settings;
 const APPEARANCE_VERSION = versions.appearance;
 const SWITCH_VERSION = versions.geminiSwitch;
@@ -455,8 +487,15 @@ class Client {
         (await this.evaluate("globalThis.__AGPAI18n?.version")) !== I18N_VERSION
       ) {
         await this.evaluate(
-          `globalThis.__AGPA_TRANSLATIONS__=${JSON.stringify(TRANSLATIONS)};\n${I18N}`,
+          `globalThis.__AGPA_LANGUAGE__=${JSON.stringify(desktopIcon.getState().language || "system")};globalThis.__AGPA_TRANSLATIONS__=${JSON.stringify(TRANSLATIONS)};\n${I18N}`,
         );
+        if (
+          (await this.evaluate("globalThis.__AGPANativeI18n?.version")) !==
+          NATIVE_I18N_VERSION
+        )
+          await this.evaluate(
+            `globalThis.__AGPA_NATIVE_TRANSLATIONS__=${JSON.stringify(NATIVE_TRANSLATIONS)};\n${NATIVE_I18N}`,
+          );
         this.catalogUpdated = true;
       } else if (!this.catalogUpdated) {
         await this.evaluate(
@@ -512,7 +551,7 @@ class Client {
         SWITCH_VERSION
       ) {
         await this.evaluate(
-          `globalThis.__AGPA_SWITCH_ASSETS__=${JSON.stringify(SWITCH_ASSETS)};globalThis.__AGPA_GEMINI_CSS__=${JSON.stringify(SWITCH_CSS)};\n${SWITCH}`,
+          `globalThis.__AGPA_SWITCH_ASSETS__=${JSON.stringify(SWITCH_ASSETS)};globalThis.__AGPA_GEMINI_CSS__=${JSON.stringify(SWITCH_CSS)};globalThis.__AGPA_GEMINI_PREWARM__=${JSON.stringify(desktopIcon.getState().geminiPrewarm !== false)};\n${SWITCH}`,
         );
         log("gemini.applied");
       }
@@ -750,6 +789,10 @@ class Client {
         checkCompatibility: [true],
         repairIntegration: [true],
         setAutostart: [true, false],
+        setLanguage: ["system", "zh", "zh-TW", "en"],
+        setSyncPlanningLanguage: [true, false],
+        setGeminiPrewarm: [true, false],
+        languageResolved: ["zh", "zh-TW", "en", "de", "es", "fr", "it", "ja"],
         viewChanged: ["antigravity", "gemini"],
       };
       if (payload.action === "setToggleShortcut")
@@ -782,6 +825,31 @@ class Client {
           return desktopIcon.setStartupView(payload.value);
         if (payload.action === "setAutostart")
           return desktopIcon.setAutostart(payload.value);
+        if (payload.action === "setLanguage") {
+          const next = await desktopIcon.setLanguage(payload.value);
+          await syncPlanningRule();
+          return next;
+        }
+        if (payload.action === "setSyncPlanningLanguage") {
+          const next = await desktopIcon.setSyncPlanningLanguage(payload.value);
+          await syncPlanningRule();
+          return next;
+        }
+        if (payload.action === "setGeminiPrewarm") {
+          const next = await desktopIcon.setGeminiPrewarm(payload.value);
+          for (const c of clients.values())
+            await c
+              .evaluate(
+                `globalThis.__AGGeminiSwitch?.setPrewarm?.(${JSON.stringify(payload.value)})`,
+              )
+              .catch(() => {});
+          return next;
+        }
+        if (payload.action === "languageResolved") {
+          lastResolvedLanguage = normalizeLocale(payload.value);
+          await syncPlanningRule();
+          return desktopIcon.getState();
+        }
         return desktopIcon.setView(payload.value);
       });
       writeChain = job.catch(() => {});
@@ -1147,7 +1215,7 @@ class Client {
     this.geminiLinks = null;
     try {
       await this.evaluate(
-        '(async()=>{document.getElementById("agpa-window-chrome-styles")?.remove();globalThis.__AGLibrary?.destroy();globalThis.__AGWorkspace?.destroy();globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGPluginUpdates?.destroy();globalThis.__AGComputerUse?.destroy();globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();await globalThis.__AGGeminiInline?.destroy();globalThis.__AGHeaderPlacement?.destroy();globalThis.__AGGeminiSwitch?.destroy();if(!globalThis.__AGGeminiSwitch)globalThis.__AGGeminiOrigin?.destroy();if(!globalThis.__AGGeminiSwitch)document.getElementById("agpa-gemini-styles")?.remove();globalThis.__AGProjectAppearance?.destroy();globalThis.__AGProjectPresentation?.destroy();globalThis.__AGPAI18n?.destroy();})()',
+        '(async()=>{document.getElementById("agpa-window-chrome-styles")?.remove();globalThis.__AGLibrary?.destroy();globalThis.__AGWorkspace?.destroy();globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGPluginUpdates?.destroy();globalThis.__AGComputerUse?.destroy();globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();await globalThis.__AGGeminiInline?.destroy();globalThis.__AGHeaderPlacement?.destroy();globalThis.__AGGeminiSwitch?.destroy();if(!globalThis.__AGGeminiSwitch)globalThis.__AGGeminiOrigin?.destroy();if(!globalThis.__AGGeminiSwitch)document.getElementById("agpa-gemini-styles")?.remove();globalThis.__AGProjectAppearance?.destroy();globalThis.__AGProjectPresentation?.destroy();globalThis.__AGPANativeI18n?.destroy();globalThis.__AGPAI18n?.destroy();})()',
       );
     } catch {}
     this.connection?.close();
@@ -1181,7 +1249,11 @@ async function poll() {
       config = await readConfig();
       for (const c of clients.values()) await c.updateConfig().catch(() => {});
     }
-    if (pluginControl.enabled && platformPaths.platform === "win32") {
+    if (
+      pluginControl.enabled &&
+      (platformPaths.platform === "win32" ||
+        platformPaths.platform === "darwin")
+    ) {
       const before = desktopIcon.getState();
       const after = await desktopIcon.ensureTray();
       if (
@@ -1266,6 +1338,7 @@ let interval;
     pluginControl.enabled && workspacePreferences.current().libraryEnabled,
   );
   await desktopIcon.initialize({ suspended: !pluginControl.enabled });
+  await syncPlanningRule();
   if (process.argv.includes("--check-config")) {
     console.log(
       JSON.stringify({

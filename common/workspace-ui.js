@@ -27,9 +27,26 @@
  [data-agpa-sidebar-panel][data-agpa-hover-pane]{position:absolute!important;left:0!important;top:0!important;height:100%!important;width:var(--agpa-expanded-width,256px)!important;visibility:hidden!important;overflow:hidden!important;z-index:60!important;box-shadow:12px 0 32px #0005;background:var(--sidebar,#171717);transform:translateX(-100%);opacity:0;pointer-events:none;will-change:transform;transition:transform 240ms cubic-bezier(.22,1,.36,1),opacity 140ms ease,visibility 0s linear 240ms!important}
  [data-agpa-sidebar-panel][data-agpa-hover-pane][data-agpa-peek]{transform:translateX(0);opacity:1;visibility:visible!important;pointer-events:auto;transition:transform 240ms cubic-bezier(.22,1,.36,1),opacity 140ms ease,visibility 0s!important}
  @media(prefers-reduced-motion:reduce){[data-agpa-hover-pane]{transition:none!important}}
- .agpa-sidebar-setting{margin-top:18px;padding:16px;border:1px solid var(--border,#353535);border-radius:12px;color:var(--foreground,#eee)}
- .agpa-sidebar-setting h3{font-size:14px;font-weight:500;margin:0 0 8px}.agpa-sidebar-setting p{font-size:12px;color:var(--muted-foreground,#aaa);margin:0 0 12px}
- .agpa-sidebar-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.agpa-sidebar-choices button{font:inherit;font-size:13px;padding:10px 8px;border:1px solid var(--border,#444);border-radius:9px;color:inherit;background:transparent;cursor:pointer}.agpa-sidebar-choices button[aria-checked=true]{border-color:#398bdb;background:var(--secondary,#292929)}.agpa-sidebar-choices button:focus-visible{outline:2px solid #398bdb;outline-offset:2px}
+ .agpa-sidebar-setting{margin-top:20px;display:flex;flex-direction:column;gap:20px;color:var(--foreground,#0a0a0c)}
+ .agpa-sidebar-group{display:flex;flex-direction:column;gap:8px}
+ .agpa-sidebar-setting h3{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;line-height:1.4;margin:0;color:var(--foreground,#0a0a0c)}
+ .agpa-sidebar-setting h3::after{content:"(plugin)" / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3)}
+ .agpa-sidebar-card{border:1px solid var(--border,rgba(10,10,12,.08));border-radius:12px;background:var(--card,var(--background,#fff));overflow:hidden}
+ .agpa-sidebar-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 16px}
+ .agpa-sidebar-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+ .agpa-sidebar-title{font-size:13px;font-weight:500;line-height:1.4;color:var(--foreground,#0a0a0c);margin:0}
+ .agpa-sidebar-setting p{font-size:12px;line-height:1.45;color:var(--muted-foreground,#71717a);margin:0}
+ .agpa-sidebar-setting [role=status]:empty{display:none}
+ .agpa-sidebar-choices{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.06));flex-shrink:0}
+ .agpa-sidebar-choices button{font:500 12.5px/1.35 system-ui,-apple-system,sans-serif;padding:5px 12px;border:0;border-radius:999px;color:var(--secondary-foreground,#3f3f46);background:transparent;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s,box-shadow .15s}
+ .agpa-sidebar-choices button[aria-checked=true]{background:var(--background,#fff);color:var(--foreground,#0a0a0c);box-shadow:0 1px 2px rgba(0,0,0,.1),0 0 0 1px var(--border,rgba(10,10,12,.06))}
+ .agpa-sidebar-choices button:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
+ .agpa-library-switch-row{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;cursor:pointer}
+ .agpa-library-switch-row input{appearance:none;-webkit-appearance:none;position:relative;width:38px;height:22px;border-radius:999px;background:color-mix(in srgb,var(--foreground,#0a0a0c) 18%,transparent);cursor:pointer;flex-shrink:0;transition:background .18s;border:0;margin:0}
+ .agpa-library-switch-row input::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.22);transition:transform .18s}
+ .agpa-library-switch-row input:checked{background:var(--primary,#2f75c3)}
+ .agpa-library-switch-row input:checked::after{transform:translateX(16px)}
+ .agpa-library-switch-row input:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
  `;
   document.head.append(style);
   const on = (n, e, f, o) => {
@@ -273,38 +290,58 @@
           });
           group.append(b);
         }
-        section.append(
-          text("h3", "Sidebar"),
+        const sidebarGroup = document.createElement("div");
+        sidebarGroup.className = "agpa-sidebar-group";
+        const sidebarCard = document.createElement("div");
+        sidebarCard.className = "agpa-sidebar-card";
+        const sidebarRow = document.createElement("div");
+        sidebarRow.className = "agpa-sidebar-row";
+        const sidebarCopy = document.createElement("div");
+        sidebarCopy.className = "agpa-sidebar-copy";
+        const sidebarRowTitle = text("span", "Sidebar");
+        sidebarRowTitle.className = "agpa-sidebar-title";
+        sidebarCopy.append(
+          sidebarRowTitle,
           text(
             "p",
             "Keep it expanded, show only icons, or reveal it when the pointer reaches the left edge.",
           ),
-          group,
-          text("p", ""),
         );
-        section.lastChild.setAttribute("role", "status");
+        sidebarRow.append(sidebarCopy, group);
+        sidebarCard.append(sidebarRow);
+        sidebarGroup.append(text("h3", "Sidebar"), sidebarCard);
+
+        const libraryGroup = document.createElement("div");
+        libraryGroup.className = "agpa-sidebar-group";
+        const libraryCard = document.createElement("div");
+        libraryCard.className = "agpa-sidebar-card";
+        const libraryRow = document.createElement("div");
+        libraryRow.className = "agpa-sidebar-row";
         const label = document.createElement("label");
-        label.style.cssText =
-          "display:flex;gap:9px;align-items:center;margin-top:14px;font-size:13px;cursor:pointer";
-        const input = document.createElement("input");
-        input.type = "checkbox";
-        input.setAttribute("data-agpa-library-enabled", "");
-        input.style.accentColor = "#398bdb";
-        on(input, "change", () => choose(input.checked, "libraryEnabled"));
-        label.append(input, text("span", "Enable Library"));
-        const libraryHeading = text("h3", "Library");
-        libraryHeading.style.cssText =
-          "margin-top:20px;border-top:1px solid var(--border,#353535);padding-top:16px";
-        section.insertBefore(libraryHeading, section.lastChild);
-        label.style.marginTop = "8px";
-        section.insertBefore(label, section.lastChild);
-        section.insertBefore(
+        label.className = "agpa-library-switch-row";
+        const libraryCopy = document.createElement("div");
+        libraryCopy.className = "agpa-sidebar-copy";
+        const libraryRowTitle = text("span", "Enable Library");
+        libraryRowTitle.className = "agpa-sidebar-title";
+        libraryCopy.append(
+          libraryRowTitle,
           text(
             "p",
             "Show generated files and uploads. Disabling keeps your favorites and added files.",
           ),
-          section.lastChild,
         );
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.setAttribute("data-agpa-library-enabled", "");
+        on(input, "change", () => choose(input.checked, "libraryEnabled"));
+        label.append(libraryCopy, input);
+        libraryRow.append(label);
+        libraryCard.append(libraryRow);
+        libraryGroup.append(text("h3", "Library"), libraryCard);
+
+        const status = text("p", "");
+        status.setAttribute("role", "status");
+        section.append(sidebarGroup, libraryGroup, status);
       }
       if (section.parentElement !== host) host.append(section);
       paint();

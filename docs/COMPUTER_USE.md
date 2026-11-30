@@ -1,3 +1,7 @@
+<p align="center">
+  <strong>English</strong> · <a href="zh/COMPUTER_USE.md">简体中文</a> · <a href="zh-TW/COMPUTER_USE.md">繁體中文</a>
+</p>
+
 # 🖱️ Computer use
 
 Give the **native Antigravity agent** desktop tools through the maintained [Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver). The agent uses its existing model; the driver needs no separate model API key. The embedded Gemini website remains a separate web session and does not receive these tools.
@@ -74,6 +78,12 @@ The wizard installs the official x86-64 or ARM64 driver asset. An active graphic
 GNOME/Mutter Wayland uses the bundled WinRects Shell helper and can require portal consent. Its installer preserves newer shared helper versions and other enabled extensions. Until GNOME loads the helper, the page shows a compact **Desktop access needs activation** notice with explicit Linux logout/login steps. Installed files and an extension actively loaded by GNOME are checked separately. X11, GNOME, KDE and other compositors have different support: background input and occluded windows remain limited. See [upstream platform support](https://cua.ai/docs/cua-driver/concepts/platform-support).
 
 A successful MCP handshake checks the protocol and available tools. It does **not** prove that the OS permits capture/input or that an application task succeeded. The page keeps that distinction visible.
+
+## 🍎 macOS
+
+The wizard downloads and verifies the official macOS universal Cua Driver binary (`cua-driver-rs-0.68.0-darwin-universal-binary.tar.gz`) for both Apple Silicon (`arm64`) and Intel (`x64`) Macs, and runs the MCP bridge in direct mode (`cua-driver mcp --direct`) without requiring `CuaDriver.app` or a desktop extension.
+
+Grant **Accessibility** and **Screen Recording** permissions to Antigravity in **System Settings → Privacy & Security**. On macOS, **Settings → Computer use** provides quick **Open Settings** buttons under **macOS Permissions** to open both panes directly. After granting permissions, click **Refresh status** or **Test screen capture** under **Connection details**.
 
 ## <img src="../assets/logos/windows.svg" width="20" alt="Windows"> Windows (experimental)
 

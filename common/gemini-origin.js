@@ -39,7 +39,7 @@
     .agpa-guest-identity[hidden]{display:none!important}.agpa-guest-identity strong{flex:none;font-weight:500}.agpa-guest-origin{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;unicode-bidi:isolate}
     .agpa-guest-identity button{flex:none;border:1px solid var(--border,#444);border-radius:8px;background:transparent;color:inherit;padding:6px 10px;font:inherit;cursor:pointer}.agpa-guest-identity button:focus-visible{outline:2px solid #398bdb;outline-offset:2px}`;
   style.textContent += `
-    .agpa-guest-edit-menu{position:fixed;inset:auto;margin:0;min-width:145px;padding:4px;box-sizing:border-box;border:1px solid var(--border,#444);border-radius:9px;background:var(--popover,#232323);color:var(--popover-foreground,#eee);font:inherit;box-shadow:0 6px 24px #0005}
+    .agpa-guest-edit-menu{position:fixed;inset:auto;margin:0;min-width:145px;padding:4px;box-sizing:border-box;border:1px solid var(--border,rgba(10,10,12,.12));border-radius:10px;background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font:inherit;box-shadow:0 8px 24px rgba(0,0,0,.14)}
     .agpa-guest-edit-menu button{display:flex;align-items:center;gap:9px;width:100%;padding:6px 12px;border:0;border-radius:5px;text-align:start;background:none;color:inherit;font:inherit}
     .agpa-guest-edit-menu svg{width:15px;height:15px;flex:none;opacity:.8}
     .agpa-guest-edit-menu button:is(:hover,:focus-visible){background:var(--accent,#383838);outline:none}`;

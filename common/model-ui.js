@@ -1,6 +1,6 @@
 /* Decorate native model/permission controls; never change their selection or policy. */
 (()=>{
- 'use strict';const VERSION='1.6.2';
+ 'use strict';const VERSION='1.6.4';
  if(globalThis.__AGModelUI?.version===VERSION)return;
  globalThis.__AGModelUI?.destroy();
  const i=globalThis.__AGPAI18n,providerFor=globalThis.__AGPAProviderFor,permissionFor=globalThis.__AGPAPermissionFor,assets=globalThis.__AGPA_LAB_ICONS__;
@@ -238,20 +238,21 @@
    const label=settings.lastElementChild;
    let button=settings.parentElement.querySelector(':scope > [data-agpa-view-usage]');
    if(!button){
-   button=node('button',{type:'button',class:settings.className,'data-agpa-view-usage':'','aria-haspopup':'dialog','aria-expanded':'false',title:i.t('View Usage')});
-   button.innerHTML='<span class="shrink-0 flex items-center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 19a10 10 0 1 1 16 0H4Z"/><path d="m12 14 5-6"/><circle cx="12" cy="14" r="1"/></svg></span>';
-   button.append(node('span',{class:label?.tagName==='SPAN'?label.className:'truncate',text:'View Usage'}));
-   button.onclick=event=>openUsage(button,event.detail===0);
-   button.addEventListener('pointerenter',()=>openUsage(button));
-   button.addEventListener('pointerleave',leaveUsage);
-   settings.before(button);
+    button=node('button',{type:'button',class:settings.className,'data-agpa-view-usage':'','aria-haspopup':'dialog','aria-expanded':'false'});
+    i.set(button,'View Usage',{},'title');
+    button.innerHTML='<span class="shrink-0 flex items-center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 19a10 10 0 1 1 16 0H4Z"/><path d="m12 14 5-6"/><circle cx="12" cy="14" r="1"/></svg></span>';
+    button.append(node('span',{class:label?.tagName==='SPAN'?label.className:'truncate',text:'View Usage'}));
+    button.onclick=event=>openUsage(button,event.detail===0);
+    button.addEventListener('pointerenter',()=>openUsage(button));
+    button.addEventListener('pointerleave',leaveUsage);
+    settings.before(button);
    }
    if(button.className!==settings.className)button.className=settings.className;
    const labelClass=label?.tagName==='SPAN'?label.className:'truncate';
    if(button.lastElementChild.className!==labelClass)button.lastElementChild.className=labelClass;
   }
   for (const row of document.querySelectorAll('[data-testid=model-selector-panel] [role=menuitem][aria-haspopup=menu]')) {
-   const quota = !!row.querySelector('path[d^="M479.04-325.92"]') || row.textContent.trim() === i.t('View Usage');
+   const quota = !!row.querySelector('path[d^="M479.04-325.92"]') || ['View Usage', i.t('View Usage')].includes(row.textContent.trim());
    row.toggleAttribute('data-agpa-picker-quota', quota);
   }
  }
@@ -458,14 +459,14 @@
  .agpa-model-moves [data-move="1"]::before{transform:translateY(-2px) rotate(135deg)}
  .agpa-model-moves button:hover:enabled{background:color-mix(in srgb,currentColor 15%,transparent)}
  .agpa-model-dialog :is(button,input,select):focus-visible{outline:2px solid var(--ring,#78aafa);outline-offset:2px}
- .agpa-model-element{--element-color:#78bfff;display:inline-grid;place-items:center;flex:none;box-sizing:border-box;width:21px;height:19px;border-radius:5px;color:color-mix(in srgb,var(--element-color) 67%,currentColor);background:color-mix(in srgb,var(--element-color) 13%,transparent);border:1px solid color-mix(in srgb,var(--element-color) 40%,transparent);font:600 11px/1 system-ui}
+ .agpa-model-element{--element-color:#78bfff;display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;width:20px;height:17px;border-radius:4px;color:color-mix(in srgb,var(--element-color) 67%,currentColor);background:color-mix(in srgb,var(--element-color) 13%,transparent);border:1px solid color-mix(in srgb,var(--element-color) 40%,transparent);font:600 10px/1 system-ui,-apple-system,sans-serif}
  .agpa-model-element::before{content:attr(data-agpa-element)}
  [data-agpa-element=Ar]{--element-color:#b796ee}[data-agpa-element=Ne]{--element-color:#50c5b4}[data-agpa-element=C]{--element-color:#e4ae64}
  .agpa-model-caption{min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}
  [data-agpa-model-notice]{position:fixed;z-index:10000;bottom:76px;left:50%;transform:translateX(-50%);padding:8px 14px;background:var(--card,#27272a);color:var(--foreground,#eee);border:1px solid var(--border,#555);border-radius:10px;font:13px system-ui}
  [data-agpa-model-shortcut]{box-sizing:border-box;width:100%;min-width:0;height:28px;font:inherit;font-size:12px;color:inherit;background:var(--background,#171717);border:1px solid var(--border,#444);border-radius:7px;padding:2px 6px;cursor:pointer}
  .agpa-model-caption small{font-size:11px;color:var(--muted-foreground,#aaa)}
- .agpa-lab-icon{width:16px;height:16px;object-fit:contain;flex-shrink:0;display:inline-block;vertical-align:middle}.agpa-model-setting>span{display:flex;align-items:center;gap:9px;flex:1;min-width:0}
+ .agpa-lab-icon{width:15px;height:15px;object-fit:contain;flex-shrink:0;display:inline-block;vertical-align:middle}.agpa-model-setting>span{display:flex;align-items:center;gap:9px;flex:1;min-width:0}
  [data-agpa-model-hidden=true]{display:none!important}.agpa-model-star{margin-left:auto;flex-shrink:0;width:24px;height:24px;border:0;background:none;color:var(--muted-foreground,#aaa);cursor:pointer;font-size:17px;opacity:0}.agpa-model-star[aria-pressed=true]{color:#e6b94b;opacity:1}[role=menuitem]:hover>.agpa-model-star,[role=menuitem]:focus>.agpa-model-star,.agpa-model-star:focus-visible{opacity:1}
  [data-testid=model-selector-header]{display:flex;align-items:center;justify-content:space-between;gap:18px}.agpa-model-manage,.agpa-model-show{font:inherit;border:0;background:transparent;color:var(--muted-foreground,#aaa);cursor:pointer;font-size:12px}.agpa-model-show{padding:8px;text-align:left}.agpa-model-show[hidden]{display:none}
  .agpa-model-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(640px,calc(100vw - 40px));max-height:calc(100vh - 50px);overflow:auto;border:1px solid var(--border,#444);border-radius:14px;padding:24px;background:var(--background,#171717);color:var(--foreground,#eee);font:13px/1.6 system-ui,sans-serif}.agpa-model-dialog::backdrop{background:#0009}.agpa-model-dialog h3{margin:0;font-size:18px}.agpa-model-dialog p{color:var(--muted-foreground,#aaa)}
@@ -488,7 +489,7 @@
  [data-testid=permissions-selector-trigger][data-agpa-permission]{color:color-mix(in srgb,var(--foreground,#eee) 18%,var(--agpa-permission))!important;background:color-mix(in srgb,var(--agpa-permission) 12%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--agpa-permission) 23%,transparent)}
  [data-testid^=permissions-preset-option-][data-agpa-permission]>[data-icon],[data-testid^=permissions-preset-option-][data-agpa-permission]>span.flex.min-w-0>span:first-child{color:color-mix(in srgb,var(--foreground,#eee) 18%,var(--agpa-permission))!important}
 
- .agpa-standalone-usage{box-sizing:border-box;position:fixed;z-index:10000;width:320px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:10px;border:1px solid var(--border,#36373c);border-radius:13px;background:var(--background,#17181c);color:var(--foreground,#eee);font:12px/1.5 system-ui;box-shadow:0 12px 30px #0005}.agpa-standalone-usage header{display:flex;align-items:center;justify-content:space-between;color:var(--muted-foreground,#aaa);padding:0 2px 4px}.agpa-quota-refresh{border:0;background:transparent;color:inherit;cursor:pointer;font:18px system-ui}.agpa-quota-refresh:disabled{opacity:.4}.agpa-standalone-usage section+section{margin-top:10px}.agpa-standalone-usage strong{display:block;font-weight:500;padding:2px}.agpa-quota-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 12px;padding:4px 2px;color:var(--muted-foreground,#aaa)}.agpa-quota-row small{grid-column:1/-1;text-align:right;font-size:11px}.agpa-quota-value{display:flex;align-items:center;gap:6px}.agpa-quota-ring{width:14px;height:14px;display:inline-block;border-radius:50%;background:conic-gradient(var(--quota-color) var(--quota-left),#62636b var(--quota-left));mask:radial-gradient(circle,transparent 48%,#000 52%)}.agpa-quota-row[aria-disabled=true]{opacity:.5}
+ .agpa-standalone-usage{box-sizing:border-box;position:fixed;z-index:10000;width:320px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:12px;border:1px solid var(--border,rgba(10,10,12,.12));border-radius:13px;background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font:12px/1.5 system-ui,-apple-system,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,.14)}.agpa-standalone-usage header{display:flex;align-items:center;justify-content:space-between;color:var(--muted-foreground,#71717a);padding:0 2px 4px}.agpa-quota-refresh{border:0;background:transparent;color:inherit;cursor:pointer;font:18px system-ui}.agpa-quota-refresh:disabled{opacity:.4}.agpa-standalone-usage section+section{margin-top:10px}.agpa-standalone-usage strong{display:block;font-weight:500;padding:2px}.agpa-quota-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 12px;padding:4px 2px;color:var(--muted-foreground,#71717a)}.agpa-quota-row small{grid-column:1/-1;text-align:right;font-size:11px}.agpa-quota-value{display:flex;align-items:center;gap:6px}.agpa-quota-ring{width:14px;height:14px;display:inline-block;border-radius:50%;background:conic-gradient(var(--quota-color) var(--quota-left),color-mix(in srgb,var(--foreground,#0a0a0c) 14%,transparent) var(--quota-left));mask:radial-gradient(circle,transparent 48%,#000 52%)}.agpa-quota-row[aria-disabled=true]{opacity:.5}
  @media(max-width:640px){[data-agpa-model-list]{grid-template-columns:minmax(0,1fr) max-content}.agpa-model-setting{row-gap:6px}.agpa-model-actions{grid-column:1/-1;justify-content:flex-end}}
  `});document.head.append(style);
  const watched=automationPickers+', '+orchestratorRows+', [data-testid=settings-button],[role=menu][data-nested],[data-testid=model-selector-trigger],[data-testid=model-selector-panel],[data-testid^=permissions-]';

@@ -9,10 +9,10 @@ const {VERSION, ASSETS} = require('../common/computer-use-release.cjs');
 const {connectionChecks} = require('../common/computer-use-checks.cjs');
 const {helperStatus} = require('../linux/computer-use.cjs');
 async function fixture(t, options = {}) {
- const root = await fs.mkdtemp(path.join(os.tmpdir(),'agpa-cu-reset-'));
+ const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'agpa-cu-reset-')));
  t.after(() => fs.rm(root,{recursive:true,force:true}));
  const adapter = {executable:'cua-driver',environment:async()=>({session:'wayland',needsHelper:true,helperInstalled:true,helperState:'signInRequired'}),defaultApps:async()=>[]};
- const manager = createManager({home:root,configDir:path.join(root,'plugin'),adapter,...options});
+ const manager = createManager({platform:'linux',home:root,configDir:path.join(root,'plugin'),adapter,...options});
  await fs.mkdir(manager.paths.driverDirectory,{recursive:true});
  await fs.writeFile(manager.paths.driver,'fixture driver');
  await fs.writeFile(path.join(manager.paths.driverDirectory,'receipt.json'),JSON.stringify({version:VERSION,sha256:ASSETS[`linux-${process.arch}`][1]}));

@@ -10,8 +10,15 @@ function json(bytes) {
     throw Error("invalidUpdate");
   }
 }
-const REPO = "Riccardo-Vecchi/antigravity-plugin",
+const REPO = "L245T/antigravity-plugin-macos",
   LIMIT = 40 * 1024 * 1024;
+function packageArch(platform) {
+  return platform === "darwin" ? "universal" : "x64";
+}
+function isSupportedTarget(platform, arch) {
+  if (platform === "darwin") return arch === "arm64" || arch === "x64";
+  return ["linux", "win32"].includes(platform) && arch === "x64";
+}
 const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
 function version(value) {
   const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-z.-]+))?$/.exec(
@@ -49,23 +56,27 @@ function safePath(value) {
           p !== "." &&
           p !== "..",
       ) &&
-    (/^(common|linux|windows|docs|assets|icons)\//.test(value) ||
+    (/^(common|linux|windows|macos|docs|assets|icons)\//.test(value) ||
       ["README.md", "LICENSE", "NOTICE.md"].includes(value)) &&
     !/^(icons\/(?:current|original)|.*\.agpa-lock)/.test(value)
   );
 }
+function platformKey(platform) {
+  return platform === "win32"
+    ? "windows"
+    : platform === "darwin"
+      ? "macos"
+      : "linux";
+}
 function targets(manifest, platform) {
   if (
     manifest?.version !== 1 ||
-    !["linux", "win32"].includes(platform) ||
+    !["linux", "win32", "darwin"].includes(platform) ||
     !Array.isArray(manifest.common) ||
-    !Array.isArray(manifest[platform === "win32" ? "windows" : "linux"])
+    !Array.isArray(manifest[platformKey(platform)])
   )
     throw Error("invalidUpdate");
-  const files = [
-    ...manifest.common,
-    ...manifest[platform === "win32" ? "windows" : "linux"],
-  ];
+  const files = [...manifest.common, ...manifest[platformKey(platform)]];
   if (files.length > 400) throw Error("invalidUpdate");
   const output = files.map((file) => {
     if (!safePath(file)) throw Error("invalidUpdate");
@@ -81,12 +92,13 @@ function targets(manifest, platform) {
   return output;
 }
 function validatePackage(data, expected) {
+  const expectedArch = packageArch(data?.platform);
   if (
     !data ||
     data.schema !== 1 ||
     data.version !== expected.version ||
     data.platform !== expected.platform ||
-    data.arch !== "x64" ||
+    data.arch !== expectedArch ||
     version(data.version).preview ||
     !Array.isArray(data.files) ||
     data.files.length > 400
@@ -262,9 +274,11 @@ async function body(url, limit = 2 * 1024 * 1024, fetcher = fetch) {
   });
   if (!response.ok)
     throw Error(
-      response.status === 403 || response.status === 429
-        ? "rateLimited"
-        : "network",
+      response.status === 404
+        ? "noRelease"
+        : response.status === 403 || response.status === 429
+          ? "rateLimited"
+          : "network",
     );
   if (response.url) {
     const final = new URL(response.url);
@@ -320,18 +334,19 @@ async function latest(current, platform, fetcher) {
   const manifest = json(
     await body(asset(release, "plugin-update.json"), 200000, fetcher),
   );
-  const spec = manifest?.packages?.[platform];
+  const spec = manifest?.packages?.[platform],
+    expectedArch = packageArch(platform);
   if (
     manifest?.schema !== 1 ||
     manifest.repository !== REPO ||
     manifest.version !== next ||
     !spec ||
-    spec.arch !== "x64" ||
+    spec.arch !== expectedArch ||
     !Number.isInteger(spec.size) ||
     spec.size <= 0 ||
     spec.size > 15 * 1024 * 1024 ||
     !/^[a-f0-9]{64}$/.test(spec.sha256) ||
-    spec.name !== `antigravity-plugin-${next}-${platform}-x64.json.gz`
+    spec.name !== `antigravity-plugin-${next}-${platform}-${expectedArch}.json.gz`
   )
     throw Error("invalidUpdate");
   return {
@@ -361,6 +376,8 @@ async function download(spec, fetcher) {
 module.exports = {
   REPO,
   LIMIT,
+  packageArch,
+  isSupportedTarget,
   hash,
   version,
   newer,

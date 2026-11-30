@@ -85,7 +85,7 @@ function createUpdater({
           : result?.phase === "error"
             ? result
             : null,
-      supported: ["linux", "win32"].includes(platform) && arch === "x64",
+      supported: core.isSupportedTarget(platform, arch),
     };
   }
   async function check() {
@@ -93,15 +93,18 @@ function createUpdater({
     checking = (async () => {
       error = null;
       try {
-        if (arch !== "x64") throw Error("unsupported");
+        if (!core.isSupportedTarget(platform, arch)) throw Error("unsupported");
         candidate = await core.latest(current, platform, fetcher);
         prefs.lastChecked = Date.now();
         prefs.latest = candidate.version;
         await persist();
       } catch (e) {
-        error = ["invalidUpdate", "rateLimited", "unsupported"].includes(
-          e.message,
-        )
+        error = [
+          "invalidUpdate",
+          "rateLimited",
+          "unsupported",
+          "noRelease",
+        ].includes(e.message)
           ? e.message
           : "network";
         prefs.lastChecked = Date.now();

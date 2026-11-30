@@ -25,7 +25,9 @@
     localChanges:
       "Local plugin files were changed. Automatic installation is paused.",
     busy: "Close project editors and finish Computer use setup before updating.",
-    unsupported: "Automatic updates support Linux x86-64 and Windows x64.",
+    noRelease: "No stable release has been published in this repository yet.",
+    unsupported:
+      "Automatic updates support Linux x86-64, macOS, and Windows x64.",
   };
   function node(tag, key, attrs = {}) {
     const e = document.createElement(tag);
@@ -241,7 +243,17 @@
           "data-pu-automatic": "",
         });
       input.addEventListener("change", () => act("automatic", input.checked));
-      label.append(input, node("span", "Automatically install plugin updates"));
+      const autoCopy = node("div", null, { class: "agpa-pu-copy" });
+      autoCopy.append(
+        node("span", "Automatically install plugin updates", {
+          class: "agpa-pu-title",
+        }),
+        node(
+          "p",
+          "Checks every 24 hours. Updates preserve your settings and open pages.",
+        ),
+      );
+      label.append(autoCopy, input);
       const check = node("button", null, {
           type: "button",
           "data-pu-check": "",
@@ -252,6 +264,7 @@
       check.onclick = () => act("check");
       const install = node("button", "Install update", {
         type: "button",
+        class: "agpa-pu-primary",
         "data-pu-install": "",
       });
       install.onclick = () => act("install");
@@ -297,25 +310,26 @@
           cancel.focus();
         }
       };
-      const control = node("div", null, { class: "agpa-pu-control" }),
-        controlLabel = node("label", null, { class: "agpa-pu-toggle" });
-      controlLabel.append(enabled, node("span", "Enable plugin"));
-      control.append(
-        controlLabel,
+      const control = node("div", null, {
+          class: "agpa-pu-row agpa-pu-control",
+        }),
+        controlLabel = node("label", null, { class: "agpa-pu-toggle" }),
+        controlCopy = node("div", null, { class: "agpa-pu-copy" });
+      controlCopy.append(
+        node("span", "Enable plugin", { class: "agpa-pu-title" }),
         node("p", null, { "data-pu-enabled-description": "" }),
       );
-      section.append(
-        node("h3", "Plugin updates"),
-        control,
-        disableDialog,
-        node("p", null, { "data-pu-current": "" }),
+      controlLabel.append(controlCopy, enabled);
+      control.append(controlLabel);
+      const autoRow = node("div", null, { class: "agpa-pu-row" });
+      autoRow.append(label);
+      const statusRow = node("div", null, {
+          class: "agpa-pu-row agpa-pu-status-row",
+        }),
+        statusCopy = node("div", null, { class: "agpa-pu-copy" });
+      statusCopy.append(
+        node("p", null, { "data-pu-current": "", class: "agpa-pu-title" }),
         node("p", null, { "data-pu-latest": "" }),
-        label,
-        node(
-          "p",
-          "Checks every 24 hours. Updates preserve your settings and open pages.",
-        ),
-        actions,
         node("p", null, {
           "data-pu-summary": "",
           role: "status",
@@ -323,6 +337,10 @@
         }),
         node("p", null, { "data-pu-checked": "" }),
       );
+      statusRow.append(statusCopy, actions);
+      const card = node("div", null, { class: "agpa-pu-card" });
+      card.append(control, autoRow, statusRow);
+      section.append(node("h3", "Plugin updates"), card, disableDialog);
       refresh();
     }
     // Native Application keeps its version/about block last. Place the plugin below it.
@@ -331,9 +349,9 @@
   }
   const style = node("style");
   style.textContent =
-    ".agpa-plugin-update-section{display:flex;flex-direction:column;gap:12px;border:1px solid var(--border,#353535);border-radius:12px;padding:15px;margin-top:18px;font-size:13px;color:var(--foreground,#eee)}.agpa-plugin-update-section h3{font-size:14px;font-weight:500;margin:0}.agpa-plugin-update-section p{font-size:12px;line-height:1.6;color:var(--muted-foreground,#aaa);margin:0}.agpa-pu-toggle,.agpa-pu-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.agpa-pu-actions button{display:flex;gap:6px;align-items:center;background:transparent;color:inherit;font:inherit;border:1px solid #444;border-radius:8px;padding:8px 12px;cursor:pointer}.agpa-pu-actions button[hidden]{display:none}.agpa-pu-actions button:disabled{opacity:.5;cursor:wait}.agpa-pu-spin{display:inline-block;animation:agpa-plugin-update-spin 1s linear infinite}@keyframes agpa-plugin-update-spin{to{transform:rotate(360deg)}}";
+    ".agpa-plugin-update-section{display:flex;flex-direction:column;gap:8px;margin-top:20px;font-size:13px;color:var(--foreground,#0a0a0c)}.agpa-plugin-update-section>h3{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;line-height:1.4;margin:0;color:var(--foreground,#0a0a0c)}.agpa-plugin-update-section>h3::after{content:'(plugin)' / '';font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3)}.agpa-pu-card{display:flex;flex-direction:column;border:1px solid var(--border,rgba(10,10,12,.08));border-radius:12px;background:var(--card,var(--background,#fff));overflow:hidden}.agpa-pu-row{padding:13px 16px}.agpa-pu-row+.agpa-pu-row{border-top:1px solid var(--border,rgba(10,10,12,.08))}.agpa-pu-status-row{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.agpa-pu-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}.agpa-pu-title{font-size:13px;font-weight:500;line-height:1.4;color:var(--foreground,#0a0a0c);margin:0}.agpa-plugin-update-section p{font-size:12px;line-height:1.45;color:var(--muted-foreground,#71717a);margin:0}.agpa-plugin-update-section p.agpa-pu-title{font-size:13px;color:var(--foreground,#0a0a0c)}.agpa-plugin-update-section p:empty{display:none}.agpa-pu-toggle{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;cursor:pointer}.agpa-pu-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0}.agpa-pu-actions button{display:inline-flex;gap:6px;align-items:center;background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c);font:500 12.5px/1.35 system-ui,-apple-system,sans-serif;border:0;border-radius:999px;padding:6px 14px;cursor:pointer}.agpa-pu-actions button:hover:not(:disabled){background:color-mix(in srgb,var(--foreground,#0a0a0c) 11%,transparent)}.agpa-pu-actions button.agpa-pu-primary{background:var(--primary,#2f75c3);color:var(--primary-foreground,#fff);border-radius:8px}.agpa-pu-actions button[hidden]{display:none}.agpa-pu-actions button:disabled{opacity:.5;cursor:wait}.agpa-pu-spin{display:inline-block;animation:agpa-plugin-update-spin 1s linear infinite}@keyframes agpa-plugin-update-spin{to{transform:rotate(360deg)}}";
   style.textContent +=
-    "body[data-agpa-plugin-disabled] [data-agpa-open-gemini]{display:none!important}.agpa-pu-control{display:grid;gap:8px;border-bottom:1px solid var(--border,#353535);padding-bottom:14px}.agpa-pu-control label{cursor:pointer}.agpa-pu-toggle input{accent-color:#398bdb}.agpa-pu-confirm{width:min(460px,calc(100vw - 40px));padding:24px;border-radius:14px;border:1px solid var(--border,#444);background:var(--background,#171717);color:var(--foreground,#eee);font:13px/1.6 system-ui,sans-serif}.agpa-pu-confirm h3{font-size:17px;margin:0}.agpa-pu-confirm::backdrop{background:#0009}.agpa-pu-confirm .agpa-pu-actions{justify-content:flex-end;margin-top:20px}.agpa-pu-danger{background:#b4232c!important;color:white!important}";
+    "body[data-agpa-plugin-disabled] [data-agpa-open-gemini]{display:none!important}.agpa-pu-toggle input{appearance:none;-webkit-appearance:none;position:relative;width:38px;height:22px;border-radius:999px;background:color-mix(in srgb,var(--foreground,#0a0a0c) 18%,transparent);cursor:pointer;flex-shrink:0;transition:background .18s;border:0;margin:0}.agpa-pu-toggle input::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.22);transition:transform .18s}.agpa-pu-toggle input:checked{background:var(--primary,#2f75c3)}.agpa-pu-toggle input:checked::after{transform:translateX(16px)}.agpa-pu-toggle input:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:2px}.agpa-pu-confirm{width:min(460px,calc(100vw - 40px));padding:24px;border-radius:14px;border:1px solid var(--border,rgba(10,10,12,.12));background:var(--background,#fff);color:var(--foreground,#0a0a0c);font:13px/1.6 system-ui,-apple-system,sans-serif;box-shadow:0 16px 40px rgba(0,0,0,.18)}.agpa-pu-confirm h3{font-size:16px;font-weight:600;margin:0}.agpa-pu-confirm::backdrop{background:#0006}.agpa-pu-confirm .agpa-pu-actions{justify-content:flex-end;margin-top:20px}.agpa-pu-danger{background:#dc2626!important;color:#fff!important;border-radius:8px!important}";
   document.head.append(style);
   const observer = new MutationObserver(() => {
     if (queued) return;

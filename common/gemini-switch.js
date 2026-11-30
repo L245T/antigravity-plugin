@@ -5,19 +5,27 @@
   const i18n = globalThis.__AGPAI18n;
   const icons = globalThis.__AGPA_SWITCH_ASSETS__;
   const css = globalThis.__AGPA_GEMINI_CSS__;
+  let prewarmEnabled = globalThis.__AGPA_GEMINI_PREWARM__ !== false;
   delete globalThis.__AGPA_GEMINI_CSS__;
   delete globalThis.__AGPA_SWITCH_ASSETS__;
-  if (globalThis.__AGGeminiSwitch?.version === VERSION) return;
+  delete globalThis.__AGPA_GEMINI_PREWARM__;
+  if (globalThis.__AGGeminiSwitch?.version === VERSION) {
+    globalThis.__AGGeminiSwitch.setPrewarm?.(prewarmEnabled);
+    return;
+  }
   globalThis.__AGGeminiSwitch?.destroy();
   if (!icons?.gemini || !icons?.antigravity) return;
   const GEMINI = "https://gemini.google.com/";
   const PARTITION = "persist:agpa-gemini";
   let destroyed = false,
     button = null,
+    buttonIcon = null,
+    buttonLabel = null,
     dialog = null,
     guest = null,
     ready = false,
     opener = null,
+    prewarmTimer = null,
     lastURL = GEMINI,
     lastError = null;
   let statusText = null,
@@ -51,6 +59,25 @@
   }
   const styles = el("style", { id: "agpa-gemini-styles", text: css });
   document.head.append(styles);
+  function syncButton() {
+    if (!button || !buttonIcon || !buttonLabel) return;
+    const inGemini = !!dialog?.open;
+    button.setAttribute("data-agpa-view", inGemini ? "gemini" : "antigravity");
+    buttonIcon.src = inGemini ? icons.antigravity : icons.gemini;
+    buttonLabel.textContent = inGemini ? "Antigravity" : "Gemini";
+    i18n.set(
+      button,
+      inGemini ? "Return to Antigravity" : "Open Gemini in this window",
+      {},
+      "aria-label",
+    );
+    i18n.set(
+      button,
+      inGemini ? "Return to Antigravity" : "Gemini",
+      {},
+      "title",
+    );
+  }
   function applyButton() {
     if (destroyed) return;
     const anchor = document.querySelector(
@@ -61,6 +88,8 @@
     );
     if (!anchor && !toolbar) return;
     if (!button) {
+      buttonIcon = icon("gemini");
+      buttonLabel = el("span", { text: "Gemini" });
       button = el(
         "button",
         {
@@ -70,10 +99,14 @@
           "aria-label": "Open Gemini in this window",
           title: "Gemini",
         },
-        icon("gemini"),
-        el("span", { text: "Gemini" }),
+        buttonIcon,
+        buttonLabel,
       );
-      listen(button, "click", open);
+      listen(button, "click", () => {
+        if (dialog?.open) hide();
+        else open();
+      });
+      syncButton();
     }
     if (anchor) {
       if (button.parentElement !== anchor.parentElement) anchor.before(button);
@@ -99,6 +132,7 @@
   function hide() {
     if (!dialog?.open) return;
     dialog.close();
+    syncButton();
     // Do not remove the guest: its page, draft, and session survive switching.
     if (opener?.isConnected) opener.focus();
     else button?.focus();
@@ -236,6 +270,18 @@
     document.body.append(dialog);
     guest.src = GEMINI;
   }
+  function prewarm() {
+    if (destroyed || !prewarmEnabled || dialog || guest) return;
+    create();
+    dialog.setAttribute("data-agpa-prewarm", "");
+  }
+  function schedulePrewarm() {
+    if (destroyed || !prewarmEnabled || dialog || guest || prewarmTimer) return;
+    prewarmTimer = setTimeout(() => {
+      prewarmTimer = null;
+      prewarm();
+    }, 1200);
+  }
   function open() {
     if (destroyed) return;
     opener = document.activeElement;
@@ -243,19 +289,31 @@
       dialog?.remove();
       create();
     }
-    if (!dialog.open) dialog.showModal();
+    dialog.removeAttribute("data-agpa-prewarm");
+    if (!dialog.open) dialog.show();
+    syncButton();
     update();
   }
   const observer = new MutationObserver(applyButton);
   observer.observe(document.body, { subtree: true, childList: true });
   globalThis.__AGGeminiSwitch = {
     version: VERSION,
+    setPrewarm(enabled) {
+      prewarmEnabled = enabled !== false;
+      if (prewarmEnabled) schedulePrewarm();
+      else if (prewarmTimer) {
+        clearTimeout(prewarmTimer);
+        prewarmTimer = null;
+      }
+    },
     status() {
       return {
         version: VERSION,
         buttonInstalled: !!button?.isConnected,
         visible: !!dialog?.open,
         guestCreated: !!guest,
+        prewarmed: !!dialog?.hasAttribute("data-agpa-prewarm"),
+        prewarmEnabled,
         ready,
         origin: (() => {
           try {
@@ -270,6 +328,10 @@
     },
     destroy() {
       destroyed = true;
+      if (prewarmTimer) {
+        clearTimeout(prewarmTimer);
+        prewarmTimer = null;
+      }
       observer.disconnect();
       for (const remove of listeners) remove();
       hide();
@@ -280,4 +342,5 @@
     },
   };
   applyButton();
+  schedulePrewarm();
 })();

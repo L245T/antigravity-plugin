@@ -6,7 +6,9 @@ const test = require("node:test"),
   path = require("node:path");
 const { createLibrary, MAX_FILE, filterItems } = require("../common/library.cjs");
 async function fixture(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "agpa-library-"));
+  const root = await fs.realpath(
+    await fs.mkdtemp(path.join(os.tmpdir(), "agpa-library-")),
+  );
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const brain = path.join(root, "brain"),
     configDir = path.join(root, "config"),

@@ -12,7 +12,10 @@
     "common/gemini-switch.js",
     "common/i18n.js",
     "common/locales.json",
+    "common/native-i18n.js",
+    "common/native-locales.json",
     "common/platform-paths.cjs",
+    "common/planning-language-rule.cjs",
     "common/prepare-reload.cjs",
     "common/renderer.js",
     "common/session-state.cjs",
@@ -27,6 +30,7 @@
     "assets/icons/antigravity.png",
     "assets/icons/gemini-512.png",
     "windows/README.md",
+    "macos/README.md",
     "assets/logos/antigravity.svg",
     "assets/logos/gemini.png",
     "docs/CONFIGURATION.md",
@@ -149,6 +153,17 @@
     "windows/browser.cjs",
     "windows/migration.cjs",
     "windows/migrate.ps1"
+  ],
+  "macos": [
+    "macos/desktop.cjs",
+    "macos/launcher.cjs",
+    "macos/native-attach.cjs",
+    "macos/native-controller.cjs",
+    "macos/computer-use.cjs",
+    "macos/browser.cjs",
+    "macos/migration.cjs",
+    "macos/start.sh",
+    "macos/disable.sh"
   ],
   "mappings": {
     "assets/icons/": "icons/"

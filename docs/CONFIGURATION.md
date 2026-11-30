@@ -1,3 +1,7 @@
+<p align="center">
+  <strong>English</strong> · <a href="zh/CONFIGURATION.md">简体中文</a> · <a href="zh-TW/CONFIGURATION.md">繁體中文</a>
+</p>
+
 # Configuration and development reference
 
 See the [README](../README.md), [Linux guide](../linux/README.md) and [Windows guide](../windows/README.md) for installation.

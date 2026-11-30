@@ -30,10 +30,10 @@ function validate(data){
 function providerFor(name){if(/^\s*(?:Claude|Anthropic)\b/i.test(name))return 'anthropic';if(/^\s*(?:Gemini|Google|Orchestrator)\b/i.test(name))return 'google';if(/^\s*(?:GPT|OpenAI|o[134](?:\b|-))/i.test(name))return 'openai';return null;}
 function permissionFor(name){
  const key=String(name).trim().toLowerCase();
- if(/^(request review|richiedi revisione|revisione richiesta|prüfung anfordern|solicitar revisión|demander une révision|请求审核|レビューを要求)$/.test(key))return 'review';
- if(/^(default|predefinito|standard|predeterminado|par défaut|默认|デフォルト)$/.test(key))return 'default';
+ if(/^(request review|richiedi revisione|revisione richiesta|prüfung anfordern|solicitar revisión|demander une révision|请求审核|请求审查|請求審核|請求審查|レビューを要求)$/.test(key))return 'review';
+ if(/^(default|predefinito|standard|predeterminado|par défaut|默认|預設|デフォルト)$/.test(key))return 'default';
  if(/^(auto|automatico|automatisch|automático|automatique|自动|自動)(\b|\s|\(|$)/i.test(key))return 'auto';
- return /^(turbo|极速|ターボ)$/.test(key)?'turbo':null;
+ return /^(turbo|极速|極速|ターボ)$/.test(key)?'turbo':null;
 }
 function createStore(file){
  let current={version:1,models:{}};
