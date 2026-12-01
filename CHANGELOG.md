@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.24.1
+
+- Preserve the dropdown chevron on the composer permissions pill while a conversation is running (`aria-disabled="true"`) via pure CSS `::after`, preventing asymmetric width shrinkage.
+- Switch the macOS menu bar tray icon to native monochrome Template Images (`app.asar/trayTemplate.png` for Antigravity and a `@2x` monochrome silhouette for Gemini) while keeping full-color Dock icons.
+- Add built-in self-installing bootstrap (`macos/bootstrap.cjs`) and standalone `.app`/`.dmg` packager (`macos/build-app.sh`) so `Antigravity (Customized).app` automatically installs/syncs on launch without re-running `install.sh` (with downgrade protection and optional `--source-sync` / `--sign` / `--dmg`).
+
 ## 1.24.0
 
 - Full macOS port (`macos/`) for Apple Silicon (`arm64`) and Intel (`x64`): LaunchAgent helper and autostart, dynamic Dock & menu bar tray icons, Chrome DevTools MCP browser discovery, Unix socket path-length compatibility, and non-invasive `Antigravity (Customized).app` launcher.

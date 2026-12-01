@@ -328,3 +328,81 @@ test("computer-use guide link targets L245T/antigravity-plugin-macos and localiz
   await fs.access(path.join(repoRoot, "macos", "README.zh-CN.md"));
   await fs.access(path.join(repoRoot, "macos", "README.zh-TW.md"));
 });
+
+test("macOS native controller uses monochrome template images for menu bar tray icons", async () => {
+  const { installNativeController } = require("../macos/native-controller.cjs");
+  const src = installNativeController.toString();
+  assert.ok(src.includes("trayTemplate.png"));
+  assert.ok(src.includes("setTemplateImage(true)"));
+  assert.ok(src.includes("scaleFactor: 2"));
+});
+
+test("macOS bootstrap installs runtime once, skips when up-to-date, and never downgrades newer runtime", async (t) => {
+  const bootstrap = require("../macos/bootstrap.cjs");
+  const root = await fs.realpath(
+    await fs.mkdtemp(path.join(os.tmpdir(), "agpa-bootstrap-")),
+  );
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const repoRoot = path.join(__dirname, "..");
+  const configDir = path.join(root, "config");
+  const home = path.join(root, "home");
+  const calls = [];
+  const fakeExec = (cmd, args) => {
+    calls.push([cmd, ...args]);
+    return { status: 0 };
+  };
+
+  // 1. Fresh install deploys runtime, installation.json, and LaunchAgent plist
+  const first = bootstrap.syncRuntime({
+    sourceDir: repoRoot,
+    configDir,
+    appExe: "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
+    home,
+    sourceKind: "bundle",
+    manageLaunchd: true,
+    execRunner: fakeExec,
+  });
+  assert.equal(first.synced, true);
+  assert.equal(first.reason, "fresh-install");
+  await fs.access(path.join(configDir, "runtime", "macos", "launcher.cjs"));
+  await fs.access(
+    path.join(
+      home,
+      "Library",
+      "LaunchAgents",
+      "com.antigravity-plugin.helper.plist",
+    ),
+  );
+
+  // 2. Second launch with identical payload is a fast no-op
+  const second = bootstrap.syncRuntime({
+    sourceDir: repoRoot,
+    configDir,
+    appExe: "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
+    home,
+    sourceKind: "bundle",
+    manageLaunchd: true,
+    execRunner: fakeExec,
+  });
+  assert.equal(second.synced, false);
+  assert.equal(second.reason, "up-to-date");
+
+  // 3. Simulate in-app Plugin Update to a newer version (9.9.9) -> older bundle must NOT downgrade it
+  const versionsFile = path.join(configDir, "runtime", "common", "versions.cjs");
+  const versionsText = await fs.readFile(versionsFile, "utf8");
+  await fs.writeFile(
+    versionsFile,
+    versionsText.replace(/suite:\s*["'][^"']+["']/, 'suite: "9.9.9"'),
+  );
+  const third = bootstrap.syncRuntime({
+    sourceDir: repoRoot,
+    configDir,
+    appExe: "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
+    home,
+    sourceKind: "bundle",
+    manageLaunchd: true,
+    execRunner: fakeExec,
+  });
+  assert.equal(third.synced, false);
+  assert.equal(third.reason, "installed-newer");
+});

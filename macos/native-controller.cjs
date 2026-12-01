@@ -23,8 +23,45 @@ function installNativeController(options) {
   const gemini = nativeImage.createFromPath(options.geminiPng);
   if (!original || original.isEmpty() || gemini.isEmpty())
     throw Error("Application icons are unavailable.");
-  const trayOriginal = original.resize({ width: 18, height: 18 });
-  const trayGemini = gemini.resize({ width: 18, height: 18 });
+  function toMacTemplate(img, size = 18) {
+    const px = size * 2;
+    const resized = img.resize({ width: px, height: px, quality: "best" });
+    if (
+      typeof resized.toBitmap === "function" &&
+      typeof nativeImage.createFromBitmap === "function"
+    ) {
+      const bitmap = Buffer.from(resized.toBitmap());
+      for (let i = 0; i < bitmap.length; i += 4) {
+        bitmap[i] = 0;
+        bitmap[i + 1] = 0;
+        bitmap[i + 2] = 0;
+      }
+      const out = nativeImage.createFromBitmap(bitmap, {
+        width: px,
+        height: px,
+        scaleFactor: 2,
+      });
+      if (typeof out.setTemplateImage === "function")
+        out.setTemplateImage(true);
+      return out;
+    }
+    const fallback = img.resize({ width: size, height: size });
+    if (typeof fallback.setTemplateImage === "function")
+      fallback.setTemplateImage(true);
+    return fallback;
+  }
+  const nativeTrayPath = path.join(
+    process.resourcesPath,
+    "app.asar",
+    "trayTemplate.png",
+  );
+  let trayOriginal = nativeImage.createFromPath(nativeTrayPath);
+  if (!trayOriginal || trayOriginal.isEmpty()) {
+    trayOriginal = toMacTemplate(original, 18);
+  } else if (typeof trayOriginal.setTemplateImage === "function") {
+    trayOriginal.setTemplateImage(true);
+  }
+  const trayGemini = toMacTemplate(gemini, 18);
   let stopped = false,
     choice = "antigravity",
     restore = false,

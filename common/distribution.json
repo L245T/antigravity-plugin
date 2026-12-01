@@ -155,6 +155,7 @@
     "windows/migrate.ps1"
   ],
   "macos": [
+    "macos/bootstrap.cjs",
     "macos/desktop.cjs",
     "macos/launcher.cjs",
     "macos/native-attach.cjs",

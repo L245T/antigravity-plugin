@@ -10,7 +10,7 @@
 
 # 🧩 Antigravity Plugin for macOS
 
-[![Version 1.24.0](https://img.shields.io/badge/version-1.24.0-blue)](CHANGELOG.md)
+[![Version 1.24.1](https://img.shields.io/badge/version-1.24.1-blue)](CHANGELOG.md)
 [![Checks](https://github.com/L245T/antigravity-plugin-macos/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/L245T/antigravity-plugin-macos/actions/workflows/checks.yml)
 [![macOS verified](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-blue)](macos/README.zh-TW.md)
 [![Upstream Linux & Windows](https://img.shields.io/badge/Linux%20%26%20Windows-upstream%20repo-lightgrey)](https://github.com/Riccardo-Vecchi/antigravity-plugin)

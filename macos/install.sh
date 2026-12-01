@@ -6,6 +6,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 APP_PATH=""
 LAUNCH=0
+SOURCE_SYNC=0
 NO_APP_WRAPPER=0
 NO_LAUNCHD=0
 
@@ -17,6 +18,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --launch)
       LAUNCH=1
+      shift
+      ;;
+    --source-sync)
+      SOURCE_SYNC=1
       shift
       ;;
     --no-app-wrapper)
@@ -34,6 +39,7 @@ Usage: ./macos/install.sh [options]
 Options:
   --app-path <path>   Path to Antigravity.app (default: auto-detect)
   --launch            Launch Antigravity (Customized) after installation
+  --source-sync       Link Antigravity (Customized).app to auto-sync from this repo on launch
   --no-app-wrapper    Skip creating ~/Applications/Antigravity (Customized).app
   --no-launchd        Skip installing the background launchd helper agent
 EOF
@@ -68,133 +74,41 @@ fi
 
 APP_EXE="${APP_PATH}/Contents/MacOS/Antigravity"
 CONFIG_DIR="${HOME}/Library/Application Support/antigravity-plugin"
-INSTALL_DIR="${CONFIG_DIR}/runtime"
-HELPER_LABEL="com.antigravity-plugin.helper"
-HELPER_PLIST="${HOME}/Library/LaunchAgents/${HELPER_LABEL}.plist"
+RUNTIME_DIR="${CONFIG_DIR}/runtime"
 
-mkdir -p "${CONFIG_DIR}" "${INSTALL_DIR}"
-chmod 700 "${CONFIG_DIR}" "${INSTALL_DIR}"
-
-# Stop any previously running helper cleanly before replacing runtime files.
-if [[ -f "${INSTALL_DIR}/macos/launcher.cjs" ]]; then
-  ELECTRON_RUN_AS_NODE=1 "${APP_EXE}" "${INSTALL_DIR}/macos/launcher.cjs" --stop >/dev/null 2>&1 || true
+BOOTSTRAP_ARGS=(
+  --source "${REPO_ROOT}"
+  --source-kind "source"
+  --app-exe "${APP_EXE}"
+  --config-dir "${CONFIG_DIR}"
+)
+if [[ "${NO_LAUNCHD}" -eq 1 ]]; then
+  BOOTSTRAP_ARGS+=(--no-launchd)
 fi
 
-# Deploy files listed in common/distribution.json (common + macos).
-ELECTRON_RUN_AS_NODE=1 "${APP_EXE}" -e '
-const fs = require("node:fs");
-const path = require("node:path");
-const repo = process.argv[1];
-const dest = process.argv[2];
-const manifest = JSON.parse(fs.readFileSync(path.join(repo, "common/distribution.json"), "utf8"));
-const entries = [...manifest.common, ...manifest.macos];
-for (const rel of entries) {
-  const mapping = Object.entries(manifest.mappings || {}).find(([prefix]) => rel.startsWith(prefix));
-  const outRel = mapping ? mapping[1] + rel.slice(mapping[0].length) : rel;
-  const src = path.join(repo, rel);
-  const dst = path.join(dest, outRel);
-  fs.mkdirSync(path.dirname(dst), { recursive: true, mode: 0o700 });
-  fs.copyFileSync(src, dst);
-  fs.chmodSync(dst, outRel.endsWith(".sh") ? 0o700 : 0o600);
-}
-' "${REPO_ROOT}" "${INSTALL_DIR}"
+ELECTRON_RUN_AS_NODE=1 "${APP_EXE}" "${REPO_ROOT}/macos/bootstrap.cjs" "${BOOTSTRAP_ARGS[@]}"
 
-# Write installation.json atomically.
-ELECTRON_RUN_AS_NODE=1 "${APP_EXE}" -e '
-const fs = require("node:fs");
-const path = require("node:path");
-const configDir = process.argv[1];
-const appExe = process.argv[2];
-const target = path.join(configDir, "installation.json");
-const tmp = target + "." + process.pid + ".tmp";
-const record = { version: 1, appExe, nativeIconsSupported: true };
-fs.writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
-fs.renameSync(tmp, target);
-' "${CONFIG_DIR}" "${APP_EXE}"
-
-# Generate update receipt for integrity verification.
-ELECTRON_RUN_AS_NODE=1 "${APP_EXE}" "${INSTALL_DIR}/common/plugin-update-cli.cjs" receipt "${INSTALL_DIR}" >/dev/null 2>&1 || true
-
-# Create ~/Applications/Antigravity (Customized).app wrapper for Spotlight/Dock launching.
 if [[ "${NO_APP_WRAPPER}" -eq 0 ]]; then
-  WRAPPER_APP="${HOME}/Applications/Antigravity (Customized).app"
-  mkdir -p "${WRAPPER_APP}/Contents/MacOS" "${WRAPPER_APP}/Contents/Resources"
-  if [[ -f "${APP_PATH}/Contents/Resources/icon.icns" ]]; then
-    cp "${APP_PATH}/Contents/Resources/icon.icns" "${WRAPPER_APP}/Contents/Resources/icon.icns"
+  mkdir -p "${HOME}/Applications"
+  BUILD_ARGS=(--output "${HOME}/Applications" --app-path "${APP_PATH}")
+  if [[ "${SOURCE_SYNC}" -eq 1 ]]; then
+    BUILD_ARGS+=(--source-sync "${REPO_ROOT}")
   fi
-  cat > "${WRAPPER_APP}/Contents/Info.plist" <<'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleDisplayName</key>
-  <string>Antigravity (Customized)</string>
-  <key>CFBundleExecutable</key>
-  <string>AntigravityCustomized</string>
-  <key>CFBundleIconFile</key>
-  <string>icon.icns</string>
-  <key>CFBundleIdentifier</key>
-  <string>com.antigravity-plugin.launcher</string>
-  <key>CFBundleName</key>
-  <string>Antigravity (Customized)</string>
-  <key>CFBundlePackageType</key>
-  <string>APPL</string>
-  <key>CFBundleShortVersionString</key>
-  <string>1.0</string>
-  <key>LSUIElement</key>
-  <true/>
-</dict>
-</plist>
-EOF
-  cat > "${WRAPPER_APP}/Contents/MacOS/AntigravityCustomized" <<EOF
-#!/usr/bin/env bash
-set -euo pipefail
-exec env ELECTRON_RUN_AS_NODE=1 "${APP_EXE}" "${INSTALL_DIR}/macos/launcher.cjs" --launch
-EOF
-  chmod 755 "${WRAPPER_APP}/Contents/MacOS/AntigravityCustomized"
-fi
-
-# Install and start the launchd helper agent so the daemon stays ready.
-if [[ "${NO_LAUNCHD}" -eq 0 ]]; then
-  mkdir -p "${HOME}/Library/LaunchAgents"
-  launchctl bootout "gui/$(id -u)" "${HELPER_PLIST}" >/dev/null 2>&1 || true
-  cat > "${HELPER_PLIST}" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>${HELPER_LABEL}</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>${APP_EXE}</string>
-    <string>${INSTALL_DIR}/macos/launcher.cjs</string>
-    <string>--watch</string>
-  </array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>ELECTRON_RUN_AS_NODE</key>
-    <string>1</string>
-  </dict>
-  <key>RunAtLoad</key>
-  <true/>
-  <key>KeepAlive</key>
-  <true/>
-</dict>
-</plist>
-EOF
-  chmod 644 "${HELPER_PLIST}"
-  launchctl bootstrap "gui/$(id -u)" "${HELPER_PLIST}" >/dev/null 2>&1 || launchctl load -w "${HELPER_PLIST}" >/dev/null 2>&1 || true
+  bash "${SCRIPT_DIR}/build-app.sh" "${BUILD_ARGS[@]}" >/dev/null
 fi
 
 echo "Antigravity Plugin for macOS installed to:"
-echo "  ${INSTALL_DIR}"
+echo "  ${RUNTIME_DIR}"
 if [[ "${NO_APP_WRAPPER}" -eq 0 ]]; then
-  echo "Launcher app created at:"
+  echo "Self-installing launcher app created at:"
   echo "  ${HOME}/Applications/Antigravity (Customized).app"
+  if [[ "${SOURCE_SYNC}" -eq 1 ]]; then
+    echo "Launch-time source sync enabled for:"
+    echo "  ${REPO_ROOT}"
+  fi
 fi
 
 if [[ "${LAUNCH}" -eq 1 ]]; then
   echo "Launching Antigravity (Customized)..."
-  ELECTRON_RUN_AS_NODE=1 "${APP_EXE}" "${INSTALL_DIR}/macos/launcher.cjs" --launch
+  ELECTRON_RUN_AS_NODE=1 "${APP_EXE}" "${RUNTIME_DIR}/macos/launcher.cjs" --launch
 fi
