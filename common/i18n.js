@@ -1,7 +1,7 @@
 /* Translation applies only to this integration's controls, never user content. */
 (() => {
  'use strict';
- const VERSION='1.8.7';
+ const VERSION='1.8.8';
  let catalogs=globalThis.__AGPA_TRANSLATIONS__;
  delete globalThis.__AGPA_TRANSLATIONS__;
  if(globalThis.__AGPAI18n?.version===VERSION){globalThis.__AGPAI18n.setCatalogs(catalogs);return;}
@@ -19,8 +19,10 @@
  function normalize(value){return matchCatalog(value)||'en';}
  function detect(){
   if(preference&&preference!=='system')return normalize(preference);
+  const doc=matchCatalog(document.documentElement.getAttribute('lang'));
+  if(doc&&doc!=='en')return doc;
   const sys=(typeof navigator!=='undefined'&&(Array.isArray(navigator.languages)&&navigator.languages[0]||navigator.language))||'';
-  return matchCatalog(sys)||matchCatalog(document.documentElement.getAttribute('lang'))||'en';
+  return matchCatalog(sys)||doc||'en';
  }
  let language=detect();
  function t(key,params={}){

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.25.1
+
+- Fix `common/i18n.js` (`1.8.8`) in `system` mode so explicit non-English `<html lang>` changes from the native app take precedence over an English `navigator.language`, while preserving OS display-language priority when `<html lang>` is English or unset.
+- Fix Extra effort colors in `common/model-controls.js` (`1.3.16`) so dark mode preserves `#a464f6` / `#d4b1ff` while light mode (`:root.light` / `:root[data-theme="light"]`) uses crisp `#7c3aed`.
+
 ## 1.25.0
 
 - Port launch-time self-install and incremental source sync across all three platforms via the shared `common/bootstrap-core.cjs` engine (`macos/bootstrap.cjs`, `windows/bootstrap.cjs` + `windows/start.ps1` / `install.ps1 -SourceSync`, and `linux/bootstrap.cjs` + `linux/start.sh` / `install.sh --source-sync`), with SHA-256 fingerprinting and anti-downgrade protection.

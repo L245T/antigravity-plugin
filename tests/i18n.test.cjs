@@ -32,6 +32,8 @@ test('system display language takes priority in system mode, with Simplified/Tra
  twSys.api.setPreference('en');assert.equal(twSys.api.language,'en');assert.equal(twSys.api.t('Language'),'Language');
  twSys.api.setPreference('zh');assert.equal(twSys.api.language,'zh');assert.equal(twSys.api.t('Accessibility'),'辅助功能');
  twSys.api.setPreference('system');assert.equal(twSys.api.language,'zh-TW');
+ const enSysItDoc=await fixture('it','en-US');assert.equal(enSysItDoc.api.language,'it');assert.equal(enSysItDoc.api.t('Save'),'Salva');
+ await enSysItDoc.language('de');assert.equal(enSysItDoc.api.language,'de');assert.equal(enSysItDoc.api.t('Save'),'Speichern');
  const f=await fixture('it-IT','');assert.equal(f.api.t('Save'),'Salva');
  await f.language('fr_CA');assert.equal(f.api.t('Save'),'Enregistrer');
  await f.language('zh-Hans-CN');assert.equal(f.api.t('Save'),'保存');
