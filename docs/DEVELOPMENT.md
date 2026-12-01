@@ -2,8 +2,8 @@
 
 ## Layout and runtime
 
-- `common/`: platform-independent daemon, settings, browser sharing and renderer controls.
-- `linux/`, `windows/`: installation, desktop identity, autostart and computer-use adapters.
+- `common/`: platform-independent daemon, settings, localization, bootstrap core, browser sharing and renderer controls.
+- `macos/`, `linux/`, `windows/`: installation, bootstrapper, desktop identity, autostart and computer-use adapters.
 - `assets/`: logos, icons and the prebuilt, standalone viewer bundle with its notices.
 - `scripts/`: development builds and release packaging.
 - `tests/`: Node regression tests, Python packaging checks and `browser/` Chromium tests.

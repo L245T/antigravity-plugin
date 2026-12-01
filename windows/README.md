@@ -23,6 +23,14 @@ Clone or download this repository. From its directory, run:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -Launch
 ```
 
+To enable launch-time incremental sync from your local repository (so updating the repo automatically syncs when you open **Antigravity (customized)** from the Start menu, without re-running `install.ps1`):
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -SourceSync -Launch
+```
+
+You can also run `.\windows\start.ps1 -Launch` directly from an unpacked folder for portable first-run self-install; unchanged launches skip copying and never downgrade a newer runtime installed via in-app Plugin Updates.
+
 For a nonstandard application location:
 
 ```powershell
@@ -35,9 +43,9 @@ Use **Antigravity (customized)** in the Start menu. From Antigravity 2.33.0, the
 
 The shared controls remain in the same locations:
 
-- **Settings → Appearance:** Antigravity, Gemini, or Dynamic icons.
-- **Settings → Application → Startup:** startup view, Remember last view, and launch at sign-in.
-- **Settings → Application → Plugin updates → Plugin customizations:** helper version, interface checks, and UI reapplication.
+- **Settings → Appearance:** Antigravity, Gemini, or Dynamic icons; interface language selector (**System / English / 简体中文 / 繁體中文**) with reversible native UI localization and optional **Sync agent planning & title language**.
+- **Settings → Application → Startup:** startup view, Remember last view, **Preload Gemini in background**, and launch at sign-in.
+- **Settings → Application → Plugin updates:** automatic/manual updates and reversible plugin enable/pause toggle.
 - **Settings → Shortcuts:** configurable view switching (Ctrl+Alt+G by default), including reset and disable.
 - **Project ⋯ → Edit:** project icons, emoji, colors, and search.
 
@@ -67,6 +75,7 @@ The app's **Launch at desktop sign-in** checkbox independently creates/removes i
 %APPDATA%\antigravity-plugin\projects.json  project styles
 %APPDATA%\antigravity-plugin\session.json   last view only
 %APPDATA%\antigravity-plugin\installation.json
+%APPDATA%\antigravity-plugin\bootstrap-state.json
 %APPDATA%\antigravity-plugin\windows-icon-request.json
 %APPDATA%\antigravity-plugin\windows-native-status.json
 %APPDATA%\antigravity-plugin\helper.log

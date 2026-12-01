@@ -33,3 +33,11 @@ test('pausing Windows icons keeps saved preferences and resuming reapplies their
  await c.pause();assert.equal(JSON.parse(await fs.readFile(path.join(f.dir,'windows-icon-request.json'))).choice,'antigravity');assert.deepEqual(await fs.readFile(path.join(f.dir,'app.json')),before);
  await c.resume();assert.equal(JSON.parse(await fs.readFile(path.join(f.dir,'windows-icon-request.json'))).choice,'gemini');assert.equal(c.getState().autostart,true);
 });
+test('Windows persists language, planning-language sync, and Gemini prewarm preferences',async t=>{
+ const f=await fixture(t),c=f.make();await c.initialize();
+ assert.equal(c.getState().language,'system');assert.equal(c.getState().syncPlanningLanguage,true);assert.equal(c.getState().geminiPrewarm,true);
+ await c.setLanguage('zh-TW');await c.setSyncPlanningLanguage(false);await c.setGeminiPrewarm(false);
+ const next=f.make();await next.initialize();
+ assert.equal(next.getState().language,'zh-TW');assert.equal(next.getState().syncPlanningLanguage,false);assert.equal(next.getState().geminiPrewarm,false);
+ await assert.rejects(next.setLanguage('fr'));await assert.rejects(next.setSyncPlanningLanguage('yes'));await assert.rejects(next.setGeminiPrewarm('no'));
+});

@@ -294,7 +294,7 @@ test("planning-language global rule updates and cleans up without touching user 
   assert.equal(text, "# User Custom Rules\nKeep code clean.\n");
 });
 
-test("computer-use guide link targets L245T/antigravity-plugin-macos and localized docs exist", async () => {
+test("computer-use guide link targets L245T/antigravity-plugin and localized docs exist", async () => {
   const repoRoot = path.join(__dirname, "..");
   const cuSettings = await fs.readFile(
     path.join(repoRoot, "common", "computer-use-settings.js"),
@@ -302,7 +302,7 @@ test("computer-use guide link targets L245T/antigravity-plugin-macos and localiz
   );
   assert.ok(
     cuSettings.includes(
-      "https://github.com/L245T/antigravity-plugin-macos/blob/main/",
+      "https://github.com/L245T/antigravity-plugin/blob/main/",
     ),
   );
   assert.ok(cuSettings.includes("docs/zh/COMPUTER_USE.md"));

@@ -4,7 +4,7 @@
 
 # Antigravity Plugin on macOS
 
-**Experimental macOS port** of [Antigravity Plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin) for Apple Silicon (`arm64`) and Intel (`x64`) Macs.
+Full macOS port of [Antigravity Plugin](https://github.com/L245T/antigravity-plugin) (derived from [Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)) for Apple Silicon (`arm64`) and Intel (`x64`) Macs.
 
 ## Requirements
 
@@ -15,16 +15,26 @@
 ## Install
 
 ```bash
-git clone https://github.com/L245T/antigravity-plugin-macos.git
-cd antigravity-plugin-macos
-chmod +x macos/install.sh macos/disable.sh macos/start.sh
+git clone https://github.com/L245T/antigravity-plugin.git
+cd antigravity-plugin
+chmod +x macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
 ./macos/install.sh --launch
 ```
 
-If Antigravity is installed in a non-standard location:
+Useful installer options:
+
+- `--app-path "/path/to/Antigravity.app"`: select a non-standard official app location.
+- `--source-sync`: link `~/Applications/Antigravity (Customized).app` to your local git checkout so reopening the app incrementally syncs changed runtime files on launch (no need to re-run `install.sh` after pulling updates).
+- `--no-app-wrapper` / `--no-launchd`: skip building the wrapper app or LaunchAgent.
+
+### Standalone Self-Installing `.app` / `.dmg`
+
+`Antigravity (Customized).app` embeds the plugin payload and `macos/bootstrap.cjs`. On first launch (or when updated), it installs/syncs into `~/Library/Application Support/antigravity-plugin/runtime` automatically while refusing to downgrade a newer runtime installed via in-app Plugin Updates.
 
 ```bash
-./macos/install.sh --app-path "/path/to/Antigravity.app" --launch
+./macos/build-app.sh --output ./dist --dmg
+# Optional Apple Developer signing:
+./macos/build-app.sh --output ./dist --sign "Developer ID Application: Your Name (TEAMID)" --dmg
 ```
 
 ## Launching Antigravity with the Plugin
@@ -40,11 +50,13 @@ After installation, launch **Antigravity (Customized)** from:
 
 ## Features on macOS
 
-- **Core UI & Gemini view**: Embedded Gemini view, model & reasoning-effort controls, Swarm/Boost/Teamwork selector, live usage popup, Context window & token budget, Artifact Library, compact/hover sidebar, and project icons/colors.
-- **Dynamic Dock & Tray icons**: Attaches briefly via local loopback inspector (`--inspect=127.0.0.1:0`, closed immediately after setup) to update the macOS Dock icon (`app.dock.setIcon`) and menu bar tray icon.
-- **Autostart**: Managed via `~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`.
+- **Native macOS UI & i18n**: Grouped card styling with `(plugin)` badges, light-mode polish, `System` / `简体中文` / `繁體中文` / `English` selector, 446+ native UI translations, and Agent planning/title language sync.
+- **Instant Gemini switching**: Background silent prewarm (default ON) with a dynamic top-bar **Gemini / Antigravity** toggle.
+- **Dynamic Dock & monochrome menu bar tray icons**: Attaches briefly via local loopback inspector (`--inspect=127.0.0.1:0`, closed immediately after setup) to update the Dock icon (`app.dock.setIcon`) and monochrome macOS template menu bar icon (`setTemplateImage(true)`).
+- **Autostart & helper daemon**: Managed via user LaunchAgents (`com.antigravity-plugin.helper.plist` and `com.antigravity-plugin.autostart.plist`).
 - **External browser**: Detects Brave, Chrome, Edge, Vivaldi, Opera, and Chromium in `/Applications` and `~/Applications` and connects via Chrome DevTools MCP without extensions.
-- **Computer Use**: Downloads and verifies the official macOS universal `cua-driver` binary (`cua-driver-rs-0.68.0-darwin-universal-binary.tar.gz`). Grant **Accessibility** and **Screen Recording** permissions in **System Settings → Privacy & Security** when prompted.
+- **Computer Use**: Downloads and verifies the official macOS universal `cua-driver` binary (`cua-driver-rs-0.68.0-darwin-universal-binary.tar.gz`) running via `cua-driver mcp --direct`, with one-click **Accessibility** and **Screen Recording** System Settings buttons. See [Computer Use Guide](../docs/COMPUTER_USE.md).
+- **Plugin updates**: Verified `darwin-universal` updates from `L245T/antigravity-plugin` with `launchctl` restart and rollback. See [Plugin Updates](../docs/UPDATES.md).
 
 ## Data Locations
 

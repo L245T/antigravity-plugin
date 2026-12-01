@@ -1,7 +1,7 @@
 /* Guided desktop access in a dedicated native Settings page. */
 (() => {
  'use strict';
- const VERSION = '1.5.3';
+ const VERSION = '1.5.4';
  if (globalThis.__AGComputerUse?.version === VERSION) return;
  globalThis.__AGComputerUse?.destroy();
  const i18n = globalThis.__AGPAI18n;
@@ -181,7 +181,7 @@
   if (guideLink) {
    const lang = i18n.language;
    const docPath = lang === 'zh' ? 'docs/zh/COMPUTER_USE.md' : lang === 'zh-TW' ? 'docs/zh-TW/COMPUTER_USE.md' : 'docs/COMPUTER_USE.md';
-   guideLink.href = 'https://github.com/L245T/antigravity-plugin-macos/blob/main/' + docPath;
+   guideLink.href = 'https://github.com/L245T/antigravity-plugin/blob/main/' + docPath;
   }
   const updateButton=section.querySelector('[data-cu-updates]');if(updateButton)updateButton.disabled=working||!!update?.checking;
   section.querySelector('[data-cu-progress-close]').disabled=false;section.querySelector('[data-cu-update-close]').disabled=false;
@@ -299,7 +299,7 @@
    node('ul', {class:'agpa-cu-checks', 'data-cu-checks':'', 'aria-label':'Connection checks'}),
    advancedActions,
    node('div', {class: 'agpa-cu-maintenance'},
-    node('a', {'data-cu-guide-link': '', href: 'https://github.com/L245T/antigravity-plugin-macos/blob/main/docs/COMPUTER_USE.md', target: '_blank', rel: 'noopener noreferrer', text: 'Computer-use setup guide'}), remove));
+    node('a', {'data-cu-guide-link': '', href: 'https://github.com/L245T/antigravity-plugin/blob/main/docs/COMPUTER_USE.md', target: '_blank', rel: 'noopener noreferrer', text: 'Computer-use setup guide'}), remove));
   const openChecks = node('button', {type:'button', class:'agpa-cu-text-action', 'data-cu-open-checks':'', hidden:''});
   openChecks.addEventListener('click', () => {
    details.open = true;

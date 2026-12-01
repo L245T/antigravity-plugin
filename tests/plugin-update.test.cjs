@@ -363,8 +363,8 @@ test('update payload validation handles viewer-sized Base64 and rejects malforme
   assert.throws(()=>core.validatePackage(data,f.data),/invalidUpdate/);
  }
 });
-test("macOS universal update packages build, verify, and check against L245T/antigravity-plugin-macos", async (t) => {
-  assert.equal(core.REPO, "L245T/antigravity-plugin-macos");
+test("macOS universal update packages build, verify, and check against L245T/antigravity-plugin", async (t) => {
+  assert.equal(core.REPO, "L245T/antigravity-plugin");
   assert.equal(core.isSupportedTarget("darwin", "arm64"), true);
   assert.equal(core.isSupportedTarget("darwin", "x64"), true);
   assert.equal(core.isSupportedTarget("linux", "arm64"), false);

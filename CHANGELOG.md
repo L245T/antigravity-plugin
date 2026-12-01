@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.25.0
+
+- Port launch-time self-install and incremental source sync across all three platforms via the shared `common/bootstrap-core.cjs` engine (`macos/bootstrap.cjs`, `windows/bootstrap.cjs` + `windows/start.ps1` / `install.ps1 -SourceSync`, and `linux/bootstrap.cjs` + `linux/start.sh` / `install.sh --source-sync`), with SHA-256 fingerprinting and anti-downgrade protection.
+- Complete cross-platform parity for Linux and Windows: initialize `language`, `syncPlanningLanguage`, and `geminiPrewarm` defaults in `linux/desktop.cjs` (plus localized zh/zh-TW disconnect notifications), handle Windows CRLF line endings in `common/planning-language-rule.cjs`, and dynamically measure the native titlebar height (`--agpa-titlebar-height`) in `common/gemini-switch.js` / `common/gemini-switch.css`.
+- Rename repository and updater endpoints from `L245T/antigravity-plugin-macos` to `L245T/antigravity-plugin` to reflect unified macOS, Linux, and Windows support, and refresh trilingual README, platform guides, configuration, update, and development docs.
+
 ## 1.24.1
 
 - Preserve the dropdown chevron on the composer permissions pill while a conversation is running (`aria-disabled="true"`) via pure CSS `::after`, preventing asymmetric width shrinkage.

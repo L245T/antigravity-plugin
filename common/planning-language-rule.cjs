@@ -33,8 +33,8 @@ function stripBlock(content) {
   if (start < 0) return content;
   const end = content.indexOf(END_MARKER, start);
   if (end < 0) return content;
-  const before = content.slice(0, start).replace(/\n+$/, "");
-  const after = content.slice(end + END_MARKER.length).replace(/^\n+/, "");
+  const before = content.slice(0, start).replace(/(?:\r?\n)+$/, "");
+  const after = content.slice(end + END_MARKER.length).replace(/^(?:\r?\n)+/, "");
   if (!before && !after) return "";
   if (!before) return after + "\n";
   if (!after) return before + "\n";
@@ -42,7 +42,7 @@ function stripBlock(content) {
 }
 
 function applyBlock(content, block) {
-  const cleaned = stripBlock(content).replace(/\n+$/, "");
+  const cleaned = stripBlock(content).replace(/(?:\r?\n)+$/, "");
   if (!cleaned) return block + "\n";
   return `${cleaned}\n\n${block}\n`;
 }

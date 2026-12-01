@@ -4,7 +4,7 @@
 
 # Configuration and development reference
 
-See the [README](../README.md), [Linux guide](../linux/README.md) and [Windows guide](../windows/README.md) for installation.
+See the [README](../README.md), [macOS guide](../macos/README.md), [Linux guide](../linux/README.md) and [Windows guide](../windows/README.md) for installation.
 
 ## Settings
 
@@ -14,14 +14,16 @@ See the [README](../README.md), [Linux guide](../linux/README.md) and [Windows g
 
 ![Patch status and recovery](images/integration.png)
 
-Open **Settings → Appearance** for visual options:
+Open **Settings → Appearance** for visual and language options:
 
 - **Application icon:** fixed Antigravity, fixed Gemini, or Dynamic.
+- **Language:** native dropdown to choose **System**, **English**, **简体中文**, or **繁體中文** (prioritizing system display language), plus **Sync agent planning & title language** (maintains a marked rule in `~/.gemini/GEMINI.md` and removes it cleanly when disabled).
 
 Open **Settings → Application → Startup** for launch behavior:
 
 - **Start in:** Antigravity, Gemini, or **Remember last view**. The last view is shared across app windows and survives helper/app restarts. With no saved view, Antigravity is used.
 - **Launch at desktop sign-in:** whether the desktop should launch the app after you sign in.
+- **Preload Gemini in background:** enabled by default; silently prewarms the embedded Gemini webview after startup so the first switch is instant.
 
 These choices are independent. For example, you can start in Gemini, use a fixed Antigravity icon, and keep autostart disabled.
 
@@ -57,11 +59,11 @@ The helper checks native interface hooks internally and periodically restores mi
 
 ## Languages
 
-The additions follow the native page's declared interface language (`<html lang>`), including changes while the app is open. If the page declares no language, the additions stay in English; the operating system/browser language is not used to create a mixed interface. Regional variants map to their base language, and unsupported languages fall back to English.
+Under **Settings → Appearance → Language**, choose **System** (default, prioritizing the operating system display language), **English**, **简体中文**, or **繁體中文**. Unsupported languages fall back cleanly to English.
 
-Translations cover settings, project editing, the compact sidebar, accessibility labels, tooltips, status/error messages, and the Antigravity return button in Gemini. Icon names can be searched in the selected language; stable icon IDs remain unchanged. Changing language preserves open inputs and unsaved project appearance choices. Project names, user text, and Google's website content are not translated by this helper.
+Translations cover both plugin controls (settings, project editor, compact sidebar, tooltips, status/error messages, icon search) and **446+ native Antigravity UI strings plus dynamic chat chrome** (settings, permissions, shortcuts, sidebar, step summaries, diff bar, and placeholders). Switching back to English restores original native text without modifying any official app files. Project names, user text, and Google's website content are never translated.
 
-The initial localization inspection on Antigravity 2.26.0 found an English interface without a native display-language selector. The current tested Linux compatibility baseline is 2.28.0. This integration does not add a separate language preference or translate the native app. Live language checks change the native document's language temporarily, then restore it; following an upstream language preference depends on the app declaring that language.
+Optionally enable **Sync agent planning & title language** to maintain a marked block inside `~/.gemini/GEMINI.md` (with CRLF compatibility on Windows) so agent planning checklists, live status summaries, and initial conversation titles follow your chosen UI language. Disabling the toggle removes only the plugin-owned block.
 
 ## Gemini sessions and switching
 
@@ -76,7 +78,7 @@ Only the return button is added to the Gemini page, in an isolated JavaScript wo
 ```bash
 node --test tests/*.test.cjs
 node --check common/daemon.cjs
-bash -n linux/install.sh linux/disable.sh
+bash -n linux/install.sh linux/disable.sh linux/start.sh macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
 python3 -m py_compile linux/refresh-icon-theme.py linux/sync-tray-icon.py
 ```
 
@@ -92,9 +94,10 @@ See [NOTICE.md](../NOTICE.md) and [asset sources](../assets/SOURCES.md). Google 
 
 ## Source layout
 
-- `common/`: shared renderer, settings, localization, preferences and runtime.
-- `linux/`: GNOME/tray integration and Linux installer/disable scripts.
-- `windows/`: native icon attachment, launcher, autostart and PowerShell scripts.
+- `common/`: shared renderer, settings, localization, bootstrap core, preferences and runtime.
+- `macos/`: LaunchAgent helper, Dock/menu bar icon attachment, self-installing `.app` builder and shell scripts.
+- `linux/`: GNOME/tray integration, bootstrapper and Linux install/start/disable scripts.
+- `windows/`: native icon attachment, launcher, bootstrapper, autostart and PowerShell scripts.
 - `tests/`: shared and platform-adapter fixtures; `common/distribution.json` defines deployment payloads.
 
 Installation commands live in their platform folders. Owned Windows shortcuts from older installations are migrated, while deployed icon paths remain stable. Configuration directories, the service name and icon/backup paths retain their existing names so upgrades keep user preferences.

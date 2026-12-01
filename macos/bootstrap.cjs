@@ -2,86 +2,31 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
-const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
+const core = require("../common/bootstrap-core.cjs");
 
 const HELPER_LABEL = "com.antigravity-plugin.helper";
-
-function compareSemver(a, b) {
-  const pa = String(a || "0.0.0")
-    .split("-")[0]
-    .split(".")
-    .map((n) => Number.parseInt(n, 10) || 0);
-  const pb = String(b || "0.0.0")
-    .split("-")[0]
-    .split(".")
-    .map((n) => Number.parseInt(n, 10) || 0);
-  for (let i = 0; i < 3; i++) {
-    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
-  }
-  return 0;
-}
-
-function readSuiteVersion(dir) {
-  try {
-    const file = path.join(dir, "common", "versions.cjs");
-    const src = fs.readFileSync(file, "utf8");
-    const m = /suite\s*:\s*["']([^"']+)["']/.exec(src);
-    return m ? m[1] : null;
-  } catch {
-    return null;
-  }
-}
-
-function manifestEntries(sourceDir) {
-  const manifestPath = path.join(sourceDir, "common", "distribution.json");
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  const entries = [...manifest.common, ...manifest.macos];
-  const mappings = Object.entries(manifest.mappings || {});
-  return entries.map((rel) => {
-    const mapping = mappings.find(([prefix]) => rel.startsWith(prefix));
-    const outRel = mapping ? mapping[1] + rel.slice(mapping[0].length) : rel;
-    return {
-      rel,
-      outRel,
-      src: path.join(sourceDir, rel),
-      bundledSrc: path.join(sourceDir, outRel),
-    };
-  });
-}
-
-function resolveSourceFile(item) {
-  if (fs.existsSync(item.src)) return item.src;
-  if (fs.existsSync(item.bundledSrc)) return item.bundledSrc;
-  return null;
-}
+const PLATFORM_KEY = "macos";
+const MARKER_REL_PATH = "macos/launcher.cjs";
 
 function computeSourceFingerprint(sourceDir) {
-  const hash = crypto.createHash("sha256");
-  const items = manifestEntries(sourceDir);
-  for (const item of items) {
-    const file = resolveSourceFile(item);
-    if (!file) throw Error(`Missing source file: ${item.outRel}`);
-    hash.update(item.outRel + "\0");
-    hash.update(fs.readFileSync(file));
-    hash.update("\0");
-  }
-  return hash.digest("hex");
+  return core.computeSourceFingerprint(sourceDir, PLATFORM_KEY);
 }
 
-function readJsonSafe(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function atomicWrite(file, content, mode = 0o600) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, content, { mode });
-  fs.renameSync(tmp, file);
+function shouldSyncRuntime({
+  sourceDir,
+  runtimeDir,
+  stateFile,
+  sourceKind = "bundle",
+}) {
+  return core.shouldSyncRuntime({
+    sourceDir,
+    runtimeDir,
+    stateFile,
+    platformKey: PLATFORM_KEY,
+    markerRelPath: MARKER_REL_PATH,
+    sourceKind,
+  });
 }
 
 function renderHelperPlist({ appExe, runtimeDir }) {
@@ -116,38 +61,6 @@ function renderHelperPlist({ appExe, runtimeDir }) {
 </dict>
 </plist>
 `;
-}
-
-function shouldSyncRuntime({
-  sourceDir,
-  runtimeDir,
-  stateFile,
-  sourceKind = "bundle",
-}) {
-  const launcherExists = fs.existsSync(
-    path.join(runtimeDir, "macos", "launcher.cjs"),
-  );
-  if (!launcherExists) return { sync: true, reason: "fresh-install" };
-  const sourceVersion = readSuiteVersion(sourceDir);
-  const installedVersion = readSuiteVersion(runtimeDir);
-  if (sourceVersion && installedVersion) {
-    const cmp = compareSemver(sourceVersion, installedVersion);
-    if (cmp < 0 && sourceKind === "bundle") {
-      // Never downgrade a runtime that was already upgraded via in-app Plugin Updates.
-      return { sync: false, reason: "installed-newer" };
-    }
-    if (cmp > 0) return { sync: true, reason: "version-upgrade" };
-  }
-  const currentFingerprint = computeSourceFingerprint(sourceDir);
-  const saved = readJsonSafe(stateFile);
-  if (!saved || saved.fingerprint !== currentFingerprint) {
-    return {
-      sync: true,
-      reason: "content-changed",
-      fingerprint: currentFingerprint,
-    };
-  }
-  return { sync: false, reason: "up-to-date", fingerprint: currentFingerprint };
 }
 
 function syncRuntime({
@@ -191,34 +104,19 @@ function syncRuntime({
         timeout: 5000,
       });
     }
-    for (const item of manifestEntries(sourceDir)) {
-      const src = resolveSourceFile(item);
-      if (!src) throw Error(`Missing source file: ${item.outRel}`);
-      const dst = path.join(runtimeDir, item.outRel);
-      fs.mkdirSync(path.dirname(dst), { recursive: true, mode: 0o700 });
-      fs.copyFileSync(src, dst);
-      fs.chmodSync(dst, item.outRel.endsWith(".sh") ? 0o700 : 0o600);
-    }
+    core.copyManifestFiles({ sourceDir, runtimeDir, platformKey: PLATFORM_KEY });
     const fingerprint =
       decision.fingerprint || computeSourceFingerprint(sourceDir);
-    atomicWrite(
+    core.writeBootstrapState({
       stateFile,
-      JSON.stringify(
-        {
-          version: 1,
-          suite: readSuiteVersion(sourceDir),
-          fingerprint,
-          sourceKind,
-          syncedAt: new Date().toISOString(),
-        },
-        null,
-        2,
-      ) + "\n",
-      0o600,
-    );
+      sourceDir,
+      fingerprint,
+      sourceKind,
+      platformKey: PLATFORM_KEY,
+    });
   }
 
-  atomicWrite(
+  core.atomicWrite(
     path.join(configDir, "installation.json"),
     JSON.stringify(
       {
@@ -251,7 +149,11 @@ function syncRuntime({
         timeout: 5000,
       });
     }
-    atomicWrite(plistFile, renderHelperPlist({ appExe, runtimeDir }), 0o644);
+    core.atomicWrite(
+      plistFile,
+      renderHelperPlist({ appExe, runtimeDir }),
+      0o644,
+    );
     if (uid) {
       const boot = execRunner(
         "launchctl",
@@ -267,7 +169,12 @@ function syncRuntime({
     }
   }
 
-  return { synced: decision.sync, plistUpdated: manageLaunchd, reason: decision.reason, runtimeDir };
+  return {
+    synced: decision.sync,
+    plistUpdated: manageLaunchd,
+    reason: decision.reason,
+    runtimeDir,
+  };
 }
 
 function main() {
@@ -281,7 +188,12 @@ function main() {
   const sourceKind = getArg("--source-kind") || "bundle";
   const configDir =
     getArg("--config-dir") ||
-    path.join(os.homedir(), "Library", "Application Support", "antigravity-plugin");
+    path.join(
+      os.homedir(),
+      "Library",
+      "Application Support",
+      "antigravity-plugin",
+    );
   const noLaunchd = args.includes("--no-launchd");
   syncRuntime({
     sourceDir,
@@ -302,8 +214,8 @@ if (require.main === module) {
 }
 
 module.exports = {
-  compareSemver,
-  readSuiteVersion,
+  compareSemver: core.compareSemver,
+  readSuiteVersion: core.readSuiteVersion,
   computeSourceFingerprint,
   shouldSyncRuntime,
   syncRuntime,

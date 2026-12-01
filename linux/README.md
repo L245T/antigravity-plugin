@@ -32,10 +32,19 @@ The launcher must point directly to that AppImage. Quoted paths and arguments ar
 After an Antigravity AppImage update, the automatic restart can omit the launcher’s local debugging flags. When the plugin shows a desktop notification, finish your work, choose **Quit** from Antigravity’s menu, then reopen it from the applications menu. The plugin reconnects automatically.
 
 ```bash
-gh repo clone Riccardo-Vecchi/antigravity-plugin
+git clone https://github.com/L245T/antigravity-plugin.git
 cd antigravity-plugin
 ./linux/install.sh
 ```
+
+To enable launch-time incremental sync from your local repository (so pulling updates no longer requires re-running `install.sh`), install with `--source-sync` and launch via `linux/start.sh`:
+
+```bash
+./linux/install.sh --source-sync
+~/.local/share/antigravity-plugin/linux/start.sh
+```
+
+Running `./linux/start.sh` directly from a cloned or unpacked repository also self-installs on first launch and skips copying when files are unchanged (never downgrading a newer in-app update).
 
 The installer uses the current `node` executable and creates a user service. No root privileges or npm dependencies are required. Keep the selected Node.js runtime available.
 
@@ -64,8 +73,10 @@ Tray support uses the existing Zorin/GNOME AppIndicator `custom-icons` setting f
 ~/.config/antigravity-plugin/icon-originals/
 ~/.config/antigravity-plugin/asset-originals/
 ~/.config/antigravity-plugin/tray-settings-original.json
+~/.config/antigravity-plugin/installation.json
+~/.config/antigravity-plugin/bootstrap-state.json
 ~/.config/systemd/user/antigravity-plugin.service
-~/.config/autostart/antigravity-linux-customizations.desktop  only while enabled
+~/.config/autostart/antigravity-plugin.desktop  only while enabled
 ~/.config/Antigravity/Partitions/agpa-gemini/         Chromium-managed Gemini session
 ```
 

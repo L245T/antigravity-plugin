@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$AppExe,[switch]$Launch)
+param([string]$AppExe,[switch]$Launch,[switch]$SourceSync)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if(!$AppExe){
@@ -60,7 +60,12 @@ foreach($file in $files){
  [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination))
  Copy-Item -LiteralPath (Join-Path $root $file) -Destination $destination -Force
 }
-[IO.File]::WriteAllText((Join-Path $config 'installation.json'),(@{version=1;appExe=$AppExe;nativeIconsSupported=$nativeIcons}|ConvertTo-Json),(New-Object Text.UTF8Encoding($false)))
+$installRecord=@{version=1;appExe=$AppExe;nativeIconsSupported=$nativeIcons;runtimeDir=$target}
+if($SourceSync){$installRecord['sourceDir']=$root;$installRecord['sourceKind']='source'}
+[IO.File]::WriteAllText((Join-Path $config 'installation.json'),($installRecord|ConvertTo-Json),(New-Object Text.UTF8Encoding($false)))
+$bootstrapArgs='--source "'+$root+'" --runtime-dir "'+$target+'" --config-dir "'+$config+'" --app-exe "'+$AppExe+'" --source-kind "source"'
+if($SourceSync){$bootstrapArgs=$bootstrapArgs+' --record-source'}
+Invoke-PluginScript (Join-Path $target 'windows\bootstrap.cjs') $bootstrapArgs
 Invoke-PluginScript (Join-Path $target 'common\plugin-update-cli.cjs') ('receipt "'+$target+'"')
 $psExe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $start=Join-Path $target 'windows\start.ps1'

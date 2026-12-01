@@ -17,19 +17,19 @@
 ### 外觀（Settings → Appearance）
 
 - **應用圖示（Application icon）**：支援固定為 Antigravity、固定為 Gemini，或**動態（Dynamic）**模式。在動態模式下，任務欄/Dock（macOS Dock）與系統托盤圖示會自動跟隨目前所處視圖切換。
-- **側邊欄（Sidebar）**：支援展開、緊湊（僅保留導航與專案圖示）或**游標停駐展開**模式。
-- **資料庫（Library）**：可開啟或隱藏側邊欄的「資料庫」入口，關閉時仍會保留收藏與手動添加的檔案路徑。
+- **語言（Language）**：
+  - **介面語言（Interface language）**：透過下拉選單選擇**跟隨系統**、**English**、**简体中文**或**繁體中文**。預設優先匹配作業系統顯示語言，並同步在地化外掛介面與 Antigravity 原生常見介面元素（可隨時切回原語言且不改動官方應用程式檔案）。
+  - **同步Agent規劃、狀態與對話標題語言**：開啟後會在 `~/.gemini/GEMINI.md` 中維護一段帶標記的全域規則，使Agent的步驟規劃清單與即時狀態摘要自動跟隨目前介面語言，並於新對話首輪自動將非目標語言的預設對話標題更新為簡潔的目前語言標題（不會覆蓋你手動重新命名的標題）；關閉開關時自動移除，不影響你原有的其他全域規則。
+- **側邊欄（Sidebar）**：支援展開、精簡（僅保留導覽與專案圖示）或**游標停駐展開**模式。
+- **資料庫（Library）**：可開啟或隱藏側邊欄的「資料庫」入口，關閉時仍會保留收藏與手動新增的檔案路徑。
 
 ### 應用（Settings → Application）
 
 - **啟動（Startup）**：
   - **啟動視圖（Start in）**：可選擇 Antigravity、Gemini 或**記住上次視圖**（跨視窗共享並在重新啟動後保留）。
-  - **登入時啟動（Launch at desktop sign-in）**：配置開機/登入桌面時是否自動啟動應用（macOS 通過 `~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist` 管理；Linux 通過 `~/.config/autostart/` 管理）。
-  - **背景預熱 Gemini（Preload Gemini in background）**：預設開啟。應用啟動後在背景靜默載入內嵌 Gemini 頁面，首次按一下頂部 Gemini 按鈕時無需等待 5–10 秒冷啟動。
-- **語言（Language）**：
-  - **介面語言（Interface language）**：通過下拉框選擇**跟隨系統**、**English**、**简体中文**或**繁體中文**。預設優先匹配作業系統顯示語言，並同步漢化外掛程式介面與 Antigravity 原生常見介面元素（可隨時切回原語言且不改動官方應用檔案）。
-  - **同步Agent規劃、狀態與對話標題語言**：開啟後會在 `~/.gemini/GEMINI.md` 中維護一段帶標記的全域規則，使Agent的步驟規劃清單與即時狀態摘要自動跟隨目前介面語言，並於新對話首輪自動將非目標語言的預設對話標題更新為簡潔的目前語言標題（不會覆蓋你手動重新命名的標題）；關閉開關時自動移除，不影響你原有的其他全域規則。
-- **外掛程式更新（Plugin updates）**：控制是否自動檢查/安裝更新、立即檢查更新，以及一鍵啟用/暫停外掛程式。
+  - **登入時啟動（Launch at desktop sign-in）**：設定開機/登入桌面時是否自動啟動應用程式（macOS 透過 `~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist` 管理；Linux 透過 `~/.config/autostart/` 管理；Windows 透過使用者啟動資料夾捷徑管理）。
+  - **背景預載 Gemini（Preload Gemini in background）**：預設開啟。應用程式啟動後在背景靜音載入內嵌 Gemini 頁面，首次點選頂部 Gemini 按鈕時無需等待 5–10 秒冷啟動。
+- **外掛更新（Plugin updates）**：控制是否自動檢查/安裝更新、立即檢查更新，以及一鍵啟用/暫停外掛。
 
 ### 快捷鍵（Settings → Shortcuts）
 

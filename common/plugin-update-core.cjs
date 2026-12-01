@@ -10,7 +10,7 @@ function json(bytes) {
     throw Error("invalidUpdate");
   }
 }
-const REPO = "L245T/antigravity-plugin-macos",
+const REPO = "L245T/antigravity-plugin",
   LIMIT = 40 * 1024 * 1024;
 function packageArch(platform) {
   return platform === "darwin" ? "universal" : "x64";

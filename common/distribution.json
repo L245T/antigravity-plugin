@@ -3,6 +3,7 @@
   "common": [
     "common/app-preferences.cjs",
     "common/app-settings.js",
+    "common/bootstrap-core.cjs",
     "common/cdp-connection.cjs",
     "common/compatibility.cjs",
     "common/daemon.cjs",
@@ -120,9 +121,11 @@
     "common/browser-engine-release.cjs"
   ],
   "linux": [
+    "linux/bootstrap.cjs",
     "linux/desktop.cjs",
     "linux/refresh-icon-theme.py",
     "linux/sync-tray-icon.py",
+    "linux/start.sh",
     "linux/disable.sh",
     "assets/icons/gemini.png",
     "assets/icons/gemini-16.png",
@@ -139,6 +142,7 @@
     "linux/window-identity.cjs"
   ],
   "windows": [
+    "windows/bootstrap.cjs",
     "windows/desktop.cjs",
     "windows/launcher.cjs",
     "windows/native-attach.cjs",

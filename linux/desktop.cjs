@@ -21,7 +21,7 @@ const ORIGINALS=path.join(DIRECTORY,'icon-originals');
 const SIZES=[16,24,32,48,64,128,256,512];
 const AUTOSTART=path.join(os.homedir(),'.config','autostart','antigravity-plugin.desktop');
 const ICON_ROOT=path.join(os.homedir(),'.local','share','icons','hicolor');
-let state={version:2,taskbarIcon:'antigravity',startupView:'antigravity',autostart:false,toggleShortcut:'Ctrl+Alt+G'};
+let state={version:2,taskbarIcon:'antigravity',startupView:'antigravity',autostart:false,language:'system',syncPlanningLanguage:true,geminiPrewarm:true,toggleShortcut:'Ctrl+Alt+G'};
 let currentView='antigravity',effectiveIcon=null,trayAvailable=false,paused=false;
 const {validate}=require('../common/app-preferences.cjs');
 
@@ -172,13 +172,29 @@ async function checkMissingDebugPort() {
  }
  if (Date.now() - waitingProcess.since < 6000) return;
  notifiedProcess = pid;
- const italian = /^it\b/i.test(process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || '');
+ const sysLocale = process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || '';
+ const prefLang = state.language && state.language !== 'system' ? state.language : sysLocale;
+ const isZhTw = /^zh[-_](?:hant|tw|hk|mo)\b/i.test(prefLang);
+ const isZh = !isZhTw && /^zh\b/i.test(prefLang);
+ const italian = !isZhTw && !isZh && /^it\b/i.test(prefLang);
+ const title = isZhTw
+  ? 'Antigravity 外掛已中斷連線'
+  : isZh
+   ? 'Antigravity 插件已断开连接'
+   : italian
+    ? 'Collegamento con Antigravity interrotto'
+    : 'Antigravity plugin disconnected';
+ const body = isZhTw
+  ? '目前工作完成後，請從 Antigravity 選單選擇結束（Quit），再從應用程式選單重新開啟。'
+  : isZh
+   ? '当前工作完成后，请从 Antigravity 菜单选择退出（Quit），再从应用菜单重新打开。'
+   : italian
+    ? 'Quando hai finito le attività in corso, chiudi Antigravity dal suo menu (Quit) e riaprilo dal menu delle applicazioni.'
+    : 'When your work is done, choose Quit in Antigravity and reopen it from the applications menu.';
  await run('/usr/bin/notify-send', [
   '--app-name=Antigravity Plugin',
-  italian ? 'Collegamento con Antigravity interrotto' : 'Antigravity plugin disconnected',
-  italian
-   ? 'Quando hai finito le attività in corso, chiudi Antigravity dal suo menu (Quit) e riaprilo dal menu delle applicazioni.'
-   : 'When your work is done, choose Quit in Antigravity and reopen it from the applications menu.',
+  title,
+  body,
  ], {timeout: 2000}).catch(() => {});
  return true;
 }

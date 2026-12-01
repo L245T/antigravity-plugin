@@ -2,7 +2,7 @@
     .agpa-app-switch:hover {background:color-mix(in srgb,var(--foreground,#0a0a0c) 11%,transparent)}
     .agpa-app-switch img {width:16px;height:16px;object-fit:contain;flex-shrink:0}
     .agpa-app-switch:focus-visible,.agpa-gemini-tool:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
-    .agpa-gemini {position:fixed;box-sizing:border-box;inset:35px 0 0;width:100vw;height:calc(100vh - 35px);max-width:none;max-height:none;margin:0;padding:0;border:0;z-index:9000;background:var(--background,#111);color:var(--foreground,#eee);overflow:hidden;outline:none;font:13px system-ui,sans-serif}
+    .agpa-gemini {position:fixed;box-sizing:border-box;inset:var(--agpa-titlebar-height,35px) 0 0;width:100vw;height:calc(100vh - var(--agpa-titlebar-height,35px));max-width:none;max-height:none;margin:0;padding:0;border:0;z-index:9000;background:var(--background,#111);color:var(--foreground,#eee);overflow:hidden;outline:none;font:13px system-ui,sans-serif}
     .agpa-gemini[open] {display:flex;flex-direction:column}
     .agpa-gemini:not([open]):not([data-agpa-prewarm]) {display:none!important}
     .agpa-gemini[data-agpa-prewarm]:not([open]) {display:flex!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;z-index:-1!important}

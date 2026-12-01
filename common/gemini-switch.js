@@ -1,7 +1,7 @@
 /* Same-window Gemini guest. The native Antigravity page stays mounted. */
 (() => {
   "use strict";
-  const VERSION = "1.2.0";
+  const VERSION = "1.2.1";
   const i18n = globalThis.__AGPAI18n;
   const icons = globalThis.__AGPA_SWITCH_ASSETS__;
   const css = globalThis.__AGPA_GEMINI_CSS__;
@@ -78,6 +78,41 @@
       "title",
     );
   }
+  function measureTitlebarHeight() {
+    const probes = [
+      document.querySelector('[data-testid="pane-titlebar-toolbar"]'),
+      document.querySelector('[data-testid="titlebar-more-actions"]'),
+      button,
+    ];
+    let bottom = 0;
+    for (const probe of probes) {
+      if (!probe || typeof probe.getBoundingClientRect !== "function") continue;
+      let node = probe;
+      for (let depth = 0; node && depth < 5; depth++) {
+        const rect = node.getBoundingClientRect();
+        if (
+          rect &&
+          rect.top >= -2 &&
+          rect.top <= 12 &&
+          rect.bottom >= 28 &&
+          rect.bottom <= 64
+        ) {
+          bottom = Math.max(bottom, Math.ceil(rect.bottom));
+        }
+        node = node.parentElement;
+      }
+    }
+    return bottom >= 28 && bottom <= 64 ? bottom : 0;
+  }
+  function syncTopOffset() {
+    if (!dialog) return;
+    const height = measureTitlebarHeight();
+    if (height) {
+      dialog.style.setProperty("--agpa-titlebar-height", `${height}px`);
+    } else {
+      dialog.style.removeProperty("--agpa-titlebar-height");
+    }
+  }
   function applyButton() {
     if (destroyed) return;
     const anchor = document.querySelector(
@@ -115,6 +150,7 @@
         toolbar.querySelector(":scope > .flex.items-center.gap-1") || toolbar;
       if (button.parentElement !== host) host.append(button);
     }
+    syncTopOffset();
   }
   function update() {
     if (!guest || !ready) return;
@@ -268,6 +304,7 @@
     });
     dialog.append(bar, guest);
     document.body.append(dialog);
+    syncTopOffset();
     guest.src = GEMINI;
   }
   function prewarm() {
@@ -290,10 +327,12 @@
       create();
     }
     dialog.removeAttribute("data-agpa-prewarm");
+    syncTopOffset();
     if (!dialog.open) dialog.show();
     syncButton();
     update();
   }
+  listen(window, "resize", syncTopOffset);
   const observer = new MutationObserver(applyButton);
   observer.observe(document.body, { subtree: true, childList: true });
   globalThis.__AGGeminiSwitch = {
