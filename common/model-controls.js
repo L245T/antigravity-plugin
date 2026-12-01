@@ -1,7 +1,7 @@
 /* Separate model/effort controls, delegating selection to native menu items. */
 (() => {
   "use strict";
-  const VERSION = "1.3.16";
+  const VERSION = "1.4.2";
   if (globalThis.__AGModelControls?.version === VERSION) return;
   globalThis.__AGModelControls?.destroy();
   const rules = globalThis.__AGPA_MODEL_CONTROLS__;
@@ -65,6 +65,10 @@
     session = null;
     document.documentElement.removeAttribute("data-agpa-effort-bridge");
     if (!current) return;
+    clearTimeout(current.commitTimer);
+    current.commitTimer = null;
+    current.cleanupSpring?.();
+    current.cleanupSpring = null;
     try {
       current.popup?.hidePopover();
     } catch {
@@ -100,6 +104,29 @@
       }
     } else current.group?.focus();
   }
+  function releaseNativeBridge(current) {
+    if (!current) return;
+    current.menu = null;
+    if (Array.isArray(current.options)) {
+      for (const item of current.options) item.row = null;
+    }
+    if (
+      current.trigger.isConnected &&
+      current.trigger.getAttribute("aria-expanded") === "true"
+    ) {
+      current.closingNative = true;
+      current.trigger.click();
+    }
+    if (
+      current.trigger.getAttribute("aria-expanded") !== "true" &&
+      !document.querySelector("[data-testid=model-selector-panel]")
+    ) {
+      current.closingNative = false;
+      document.documentElement.removeAttribute("data-agpa-effort-bridge");
+    } else {
+      current.closingNative = true;
+    }
+  }
   function sameSelection(selection, origin) {
     return (
       selection?.base === origin.base &&
@@ -108,10 +135,14 @@
         : selection.effortLabel === origin.effortLabel)
     );
   }
-  async function commit(current, index) {
-    if (session !== current || current.committing) return;
-    const option = current.options[index];
-    if (!option?.row?.isConnected || !current.trigger.isConnected) {
+  async function commit(current, index, { keepOpen = false } = {}) {
+    if (session !== current) return;
+    if (current.committing) {
+      if (keepOpen) current.pendingIndex = index;
+      return;
+    }
+    const targetOption = current.options[index];
+    if (!targetOption || !current.trigger.isConnected) {
       close();
       return;
     }
@@ -120,13 +151,36 @@
       close();
       return;
     }
-    if (current.base === before.base && option.label === current.activeLevel) {
-      close({ focus: true });
+    if (
+      current.base === before.base &&
+      targetOption.label === current.activeLevel
+    ) {
+      if (!keepOpen) close({ focus: true });
       return;
     }
     current.committing = true;
-    if (current.range) current.range.disabled = true;
+    current.pendingIndex = null;
+    if (!keepOpen && current.range) current.range.disabled = true;
+    let succeeded = false;
     try {
+      let option = current.options[index];
+      if (!option?.row?.isConnected) {
+        const acquired = await acquireMenu(current);
+        if (!acquired || session !== current) {
+          if (session === current) close();
+          return;
+        }
+        option =
+          current.options.find(
+            (item) =>
+              item.value === targetOption.value ||
+              item.label === targetOption.label,
+          ) || current.options[index];
+      }
+      if (!option?.row?.isConnected) {
+        close();
+        return;
+      }
       option.row.click();
       await until(() => {
         const selected = selectedModel(current.trigger);
@@ -135,10 +189,36 @@
           ? selected.masterSummary === current.master + " " + option.label
           : selected.effortLabel === option.label;
       }, current);
-      close({ focus: !current.preferred });
-      if (!current.master) await remember(current.base, option.value);
+      succeeded = true;
+      if (keepOpen) {
+        const updated = selectedModel(current.trigger);
+        if (updated) current.origin = updated;
+        current.activeLevel = option.label;
+        for (const item of current.options) {
+          item.selected = item.label === option.label;
+        }
+        releaseNativeBridge(current);
+        if (!current.master) await remember(current.base, option.value);
+      } else {
+        close({ focus: !current.preferred });
+        if (!current.master) await remember(current.base, option.value);
+      }
     } finally {
-      if (session === current) close({ focus: !current.preferred });
+      if (session === current) {
+        if (!keepOpen) {
+          close({ focus: !current.preferred });
+        } else {
+          current.committing = false;
+          if (!current.menu?.isConnected) {
+            releaseNativeBridge(current);
+          }
+          const nextIndex = current.pendingIndex;
+          current.pendingIndex = null;
+          if (succeeded && nextIndex !== null) {
+            commit(current, nextIndex, { keepOpen: true }).catch(() => close());
+          }
+        }
+      }
       schedule();
     }
   }
@@ -160,51 +240,77 @@
         Math.min(anchor.bottom + 8, window.innerHeight - popup.height - 8) +
         "px";
   }
-  function paintValue(current, index) {
-    const option = current.options[index];
-    current.value.textContent = option.label;
+  const isHighEffort = (option) =>
+    option?.value === "high" || /^high$/i.test(option?.label || "");
+  const isExtraEffort = (option) =>
+    option?.value === "xhigh" ||
+    option?.value === "extra" ||
+    /^extra(?: high)?$/i.test(option?.label || "");
+  const stopDisplayLabel = (label, total) =>
+    total >= 5 && /^extra high$/i.test(label) ? "Extra" : label;
+  function rubberBand(over, dimension = 56, coeff = 0.55) {
+    const abs = Math.abs(over);
+    return (
+      Math.sign(over) * ((dimension * abs * coeff) / (dimension + coeff * abs))
+    );
+  }
+  function stepSpring(val, vel, target, response, dampingRatio, dt) {
+    const omega = (2 * Math.PI) / response;
+    const stiffness = omega * omega;
+    const damping = 2 * dampingRatio * omega;
+    const h = dt / 4;
+    for (let step = 0; step < 4; step++) {
+      const acc = -stiffness * (val - target) - damping * vel;
+      vel += acc * h;
+      val += vel * h;
+    }
+    return [val, vel];
+  }
+  function paintValue(
+    current,
+    index,
+    { syncSpring = true, instant = false } = {},
+  ) {
+    const safeIndex = Math.max(0, Math.min(current.options.length - 1, index));
+    const option = current.options[safeIndex];
+    current.activeIndex = safeIndex;
+    current.popup.toggleAttribute(
+      "data-agpa-high-effort",
+      isHighEffort(option),
+    );
     current.popup.toggleAttribute(
       "data-agpa-extra-effort",
-      option.value === "xhigh" || option.value === "extra",
+      isExtraEffort(option),
     );
     current.range.setAttribute("aria-valuetext", option.label);
-    current.range.style.setProperty(
-      "--effort-fill",
-      (index / Math.max(1, current.options.length - 1)) * 100 + "%",
-    );
     for (const [n, dot] of [...current.dots.children].entries())
-      dot.toggleAttribute("data-active", n <= index);
+      dot.toggleAttribute("data-active", n <= safeIndex);
+    if (current.stops) {
+      for (const [n, stop] of current.stops.entries())
+        stop.toggleAttribute("data-active", n === safeIndex);
+    }
+    if (syncSpring && current.snapTo) current.snapTo(safeIndex, instant);
   }
   function showSlider(current) {
+    const count = current.options.length;
     const popup = element("div", {
       popover: "manual",
       role: "dialog",
       "aria-label": t("Reasoning effort"),
       class: "agpa-effort-popup",
+      "data-agpa-stops": String(count),
     });
-    const heading = element("div", { class: "agpa-effort-heading" });
-    const labels = element("div", { class: "agpa-effort-labels" });
-    current.value = element("strong");
-    labels.append(
-      current.value,
-      element(
-        "span",
-        { class: "agpa-effort-model" },
-        current.master || current.base,
-      ),
-    );
-    const dismiss = element(
-      "button",
-      { type: "button", class: "agpa-effort-close", "aria-label": t("Close") },
-      "×",
-    );
-    dismiss.addEventListener("click", () => close({ focus: true }));
-    heading.append(labels, dismiss);
     const track = element("div", { class: "agpa-effort-track" });
+    track.style.setProperty("--agpa-stop-count", String(count));
+    track.style.setProperty("--agpa-stop-min", count >= 5 ? "54px" : "62px");
+    const thumb = element("div", {
+      class: "agpa-effort-thumb",
+      "aria-hidden": "true",
+    });
     current.range = element("input", {
       type: "range",
       min: "0",
-      max: String(current.options.length - 1),
+      max: String(count - 1),
       step: "1",
       "aria-label": t("Reasoning effort"),
     });
@@ -212,22 +318,251 @@
       class: "agpa-effort-dots",
       "aria-hidden": "true",
     });
-    for (const option of current.options)
+    current.stops = [];
+    track.append(thumb, current.range, current.dots);
+    for (const [n, option] of current.options.entries()) {
       current.dots.append(element("span", { title: option.label }));
-    track.append(current.range, current.dots);
-    const extremes = element("div", {
-      class: "agpa-effort-extremes",
-      "aria-hidden": "true",
-    });
-    extremes.append(
-      element("span", {}, current.options[0].label),
-      element("span", {}, current.options.at(-1).label),
-    );
-    popup.append(heading, track, extremes);
+      const tone = isExtraEffort(option)
+        ? "extra"
+        : isHighEffort(option)
+          ? "high"
+          : "neutral";
+      const displayLabel = stopDisplayLabel(option.label, count);
+      const stop = element(
+        "span",
+        {
+          class: "agpa-effort-stop",
+          "data-index": String(n),
+          "data-tone": tone,
+          "data-label": displayLabel,
+          title: option.label,
+          "aria-hidden": "true",
+        },
+        displayLabel,
+      );
+      current.stops.push(stop);
+      track.append(stop);
+    }
+    popup.append(track);
     current.popup = popup;
-    // Keeping this a DOM descendant of the native submenu preserves its focus /
-    // outside-dismiss behavior. The top layer paints it above the cloaked menus.
-    current.menu.append(popup);
+    // Mount in the top layer on document.body so committing a stop (which
+    // unmounts the cloaked native menu) keeps the effort dock open and steady.
+    popup.addEventListener("pointerdown", (event) => event.stopPropagation());
+    document.body.append(popup);
+
+    const spring = {
+      x: 0,
+      vx: 0,
+      targetX: 0,
+      lift: 0,
+      vLift: 0,
+      targetLift: 0,
+      dragging: false,
+      raf: 0,
+      lastTime: 0,
+    };
+    const geometry = () => {
+      const pad = 3;
+      const innerW = Math.max(1, track.clientWidth - pad * 2);
+      const segW = innerW / count;
+      return { pad, innerW, segW, maxX: Math.max(0, innerW - segW) };
+    };
+    const paintThumb = () => {
+      const { segW, maxX } = geometry();
+      thumb.style.width = segW + "px";
+      const speedNorm = Math.min(Math.abs(spring.vx) / 1600, 1);
+      const stretchX = speedNorm * 0.13;
+      const squashY = speedNorm * 0.075;
+      const overEdge =
+        spring.x < 0 ? -spring.x : spring.x > maxX ? spring.x - maxX : 0;
+      const edgeStretch = Math.min(overEdge / 90, 0.12);
+      const liftScale = 1 + spring.lift * 0.045;
+      const scaleX = (liftScale + stretchX + edgeStretch).toFixed(4);
+      const scaleY = (liftScale - squashY - edgeStretch * 0.45).toFixed(4);
+      thumb.style.transform = `translate3d(${spring.x.toFixed(2)}px,0,0) scale(${scaleX},${scaleY})`;
+    };
+    const loop = (now) => {
+      const dt = Math.min(
+        Math.max((now - spring.lastTime) / 1000, 0.001),
+        0.04,
+      );
+      spring.lastTime = now;
+      const posResp = spring.dragging ? 0.075 : 0.34;
+      const posZeta = spring.dragging ? 0.94 : 0.78;
+      [spring.x, spring.vx] = stepSpring(
+        spring.x,
+        spring.vx,
+        spring.targetX,
+        posResp,
+        posZeta,
+        dt,
+      );
+      [spring.lift, spring.vLift] = stepSpring(
+        spring.lift,
+        spring.vLift,
+        spring.targetLift,
+        0.24,
+        0.76,
+        dt,
+      );
+      if (spring.dragging) {
+        const { segW } = geometry();
+        const nearest = Math.max(
+          0,
+          Math.min(count - 1, Math.round(spring.x / segW)),
+        );
+        if (nearest !== current.activeIndex) {
+          current.range.value = String(nearest);
+          paintValue(current, nearest, { syncSpring: false });
+        }
+      }
+      paintThumb();
+      const settled =
+        !spring.dragging &&
+        Math.abs(spring.x - spring.targetX) < 0.08 &&
+        Math.abs(spring.vx) < 0.5 &&
+        Math.abs(spring.lift - spring.targetLift) < 0.002 &&
+        Math.abs(spring.vLift) < 0.02;
+      if (settled) {
+        spring.x = spring.targetX;
+        spring.vx = 0;
+        spring.lift = spring.targetLift;
+        spring.vLift = 0;
+        paintThumb();
+        spring.raf = 0;
+      } else {
+        spring.raf = requestAnimationFrame(loop);
+      }
+    };
+    const startLoop = () => {
+      if (spring.raf || session !== current) return;
+      spring.lastTime = performance.now();
+      spring.raf = requestAnimationFrame(loop);
+    };
+    current.snapTo = (idx, instant = false) => {
+      const { segW } = geometry();
+      const safe = Math.max(0, Math.min(count - 1, idx));
+      spring.targetX = safe * segW;
+      spring.targetLift = 0;
+      if (instant) {
+        if (spring.raf) {
+          cancelAnimationFrame(spring.raf);
+          spring.raf = 0;
+        }
+        spring.x = spring.targetX;
+        spring.vx = 0;
+        spring.lift = 0;
+        spring.vLift = 0;
+        paintThumb();
+      } else {
+        startLoop();
+      }
+    };
+    current.cleanupSpring = () => {
+      if (spring.raf) {
+        cancelAnimationFrame(spring.raf);
+        spring.raf = 0;
+      }
+    };
+
+    // Apple pointer drag + velocity projection + UIKit rubber-banding
+    let pointerId = null,
+      downX = 0,
+      downTime = 0,
+      moved = false,
+      grabOffset = 0,
+      samples = [];
+    const rawXFromClient = (clientX) => {
+      const rect = track.getBoundingClientRect();
+      const { pad, segW, maxX } = geometry();
+      const raw = clientX - rect.left - pad - grabOffset;
+      if (raw < 0) return rubberBand(raw, segW * 0.9, 0.55);
+      if (raw > maxX) return maxX + rubberBand(raw - maxX, segW * 0.9, 0.55);
+      return raw;
+    };
+    const recordSample = (x, t) => {
+      samples.push({ x, t });
+      const cutoff = t - 90;
+      while (samples.length > 2 && samples[0].t < cutoff) samples.shift();
+    };
+    const pointerVelocity = () => {
+      if (samples.length < 2) return spring.vx;
+      const first = samples[0],
+        last = samples[samples.length - 1];
+      const dt = (last.t - first.t) / 1000;
+      if (dt < 0.004) return spring.vx;
+      return Math.max(-2800, Math.min(2800, (last.x - first.x) / dt));
+    };
+    track.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      clearTimeout(current.commitTimer);
+      current.commitTimer = null;
+      const rect = track.getBoundingClientRect();
+      const { pad, segW } = geometry();
+      const localX = event.clientX - rect.left - pad;
+      pointerId = event.pointerId;
+      downX = event.clientX;
+      downTime = performance.now();
+      moved = false;
+      samples = [];
+      const onThumb = localX >= spring.x && localX <= spring.x + segW;
+      grabOffset = onThumb ? localX - spring.x : segW / 2;
+      try {
+        track.setPointerCapture(pointerId);
+      } catch {
+        /* Synthetic pointer events may not carry an active capture id. */
+      }
+      track.classList.add("dragging");
+      spring.dragging = true;
+      spring.targetLift = 1;
+      spring.targetX = rawXFromClient(event.clientX);
+      recordSample(spring.targetX, downTime);
+      startLoop();
+    });
+    track.addEventListener("pointermove", (event) => {
+      if (!spring.dragging || event.pointerId !== pointerId) return;
+      if (Math.abs(event.clientX - downX) > 4) moved = true;
+      spring.targetX = rawXFromClient(event.clientX);
+      recordSample(spring.targetX, performance.now());
+      startLoop();
+    });
+    const finishPointer = (event, cancelled = false) => {
+      if (!spring.dragging || event.pointerId !== pointerId) return;
+      spring.dragging = false;
+      spring.targetLift = 0;
+      track.classList.remove("dragging");
+      try {
+        track.releasePointerCapture(pointerId);
+      } catch {
+        /* Already released. */
+      }
+      const { segW, pad } = geometry();
+      const rect = track.getBoundingClientRect();
+      let targetIdx;
+      if (cancelled) {
+        targetIdx = current.activeIndex;
+      } else if (!moved && performance.now() - downTime < 260) {
+        targetIdx = Math.floor((event.clientX - rect.left - pad) / segW);
+      } else {
+        const v = pointerVelocity();
+        spring.vx = v;
+        targetIdx = Math.round((spring.x + v * 0.095) / segW);
+      }
+      targetIdx = Math.max(0, Math.min(count - 1, targetIdx));
+      current.range.value = String(targetIdx);
+      paintValue(current, targetIdx, { syncSpring: true, instant: false });
+      if (!cancelled) {
+        clearTimeout(current.commitTimer);
+        current.commitTimer = null;
+        commit(current, targetIdx, { keepOpen: true }).catch(() => close());
+      }
+    };
+    track.addEventListener("pointerup", (event) => finishPointer(event, false));
+    track.addEventListener("pointercancel", (event) =>
+      finishPointer(event, true),
+    );
+
     const chosen = current.options.findIndex((option) => option.selected);
     const index = Math.max(
       0,
@@ -238,9 +573,11 @@
         : chosen,
     );
     current.range.value = String(index);
-    paintValue(current, index);
     current.range.addEventListener("input", () =>
-      paintValue(current, Number(current.range.value)),
+      paintValue(current, Number(current.range.value), {
+        syncSpring: true,
+        instant: false,
+      }),
     );
     current.range.addEventListener("change", () => {
       if (!current.keyboardEditing)
@@ -248,6 +585,7 @@
     });
     popup.showPopover();
     position(current);
+    paintValue(current, index, { syncSpring: true, instant: true });
     current.range.focus({ preventScroll: true });
     current.button.removeAttribute("aria-busy");
     current.button.setAttribute("aria-expanded", "true");
@@ -304,6 +642,36 @@
     options.forEach(({ label }) => masterLevels.add(label));
     return { menu, master, activeLevel, options };
   }
+  async function acquireMenu(current) {
+    document.documentElement.setAttribute("data-agpa-effort-bridge", "");
+    if (current.trigger.getAttribute("aria-expanded") !== "true")
+      current.trigger.click();
+    current.group = await until(() => {
+      const panel = document.querySelector(
+        "[data-testid=model-selector-panel]",
+      );
+      if (!current.preferred && current.origin.masterSummary)
+        return panel?.querySelector(
+          "[data-testid=model-selector-orchestrator]",
+        );
+      return [
+        ...(panel?.querySelectorAll(
+          "[data-testid=model-selector-effort-group]",
+        ) || []),
+      ]
+        .find((node) => node.dataset.modelBase === current.base)
+        ?.closest("[role=menuitem]");
+    }, current);
+    if (!current.preferred && current.origin.masterSummary) {
+      const native = await openMasterEffort(current);
+      if (!native) return false;
+      Object.assign(current, native);
+    } else {
+      current.menu = await openSubmenu(current.group, current);
+      current.options = rules.optionsFor(current.menu);
+    }
+    return current.options.length > 0;
+  }
   async function open(trigger, button, preferred, group) {
     close();
     const origin = selectedModel(trigger);
@@ -323,35 +691,8 @@
     button?.setAttribute("aria-busy", "true");
     document.documentElement.setAttribute("data-agpa-effort-bridge", "");
     try {
-      if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();
-      current.group = await until(() => {
-        const panel = document.querySelector(
-          "[data-testid=model-selector-panel]",
-        );
-        if (!preferred && origin.masterSummary)
-          return panel?.querySelector(
-            "[data-testid=model-selector-orchestrator]",
-          );
-        return [
-          ...(panel?.querySelectorAll(
-            "[data-testid=model-selector-effort-group]",
-          ) || []),
-        ]
-          .find((node) => node.dataset.modelBase === current.base)
-          ?.closest("[role=menuitem]");
-      }, current);
-      if (!preferred && origin.masterSummary) {
-        const native = await openMasterEffort(current);
-        if (!native) {
-          fallback(current);
-          return;
-        }
-        Object.assign(current, native);
-      } else {
-        current.menu = await openSubmenu(current.group, current);
-        current.options = rules.optionsFor(current.menu);
-      }
-      if (!current.options.length) {
+      const acquired = await acquireMenu(current);
+      if (!acquired) {
         fallback(current);
         return;
       }
@@ -403,12 +744,31 @@
       const selected = selectedModel(session.trigger);
       if (
         !session.trigger.isConnected ||
-        (session.popup &&
-          (!session.menu.isConnected ||
-            session.trigger.getAttribute("aria-expanded") !== "true" ||
-            !sameSelection(selected, session.origin)))
-      )
+        (session.popup && !sameSelection(selected, session.origin))
+      ) {
         close({ native: false });
+      } else if (session.popup) {
+        if (
+          session.menu &&
+          (!session.menu.isConnected ||
+            session.trigger.getAttribute("aria-expanded") !== "true")
+        ) {
+          releaseNativeBridge(session);
+        } else if (session.closingNative) {
+          if (
+            session.trigger.getAttribute("aria-expanded") !== "true" &&
+            !document.querySelector("[data-testid=model-selector-panel]")
+          ) {
+            session.closingNative = false;
+            document.documentElement.removeAttribute("data-agpa-effort-bridge");
+          }
+        } else if (
+          !session.menu &&
+          session.trigger.getAttribute("aria-expanded") === "true"
+        ) {
+          close({ native: false });
+        }
+      }
     }
     for (const [trigger, button] of controls) {
       const selection = trigger.isConnected && selectedModel(trigger);
@@ -498,6 +858,7 @@
           ? t("Reasoning effort: {effort}", { effort: label })
           : t("Reasoning effort"),
       );
+      button.toggleAttribute("data-agpa-high-effort", /^high$/i.test(label));
       button.toggleAttribute(
         "data-agpa-extra-effort",
         /^extra(?: high)?$/i.test(label),
@@ -788,6 +1149,19 @@
   // The host's click selects the master with its native effort. Only the
   // dedicated slider should open the third level of the picker.
   const masterRowSelector = "[data-testid=orchestrator-picker-row]";
+  function composerOrchestratorRow(target) {
+    const row = target?.closest?.(masterRowSelector);
+    if (!row) return null;
+    const menu = row.closest("[role=menu]");
+    const ownerId = menu?.getAttribute("aria-labelledby");
+    const owner = ownerId ? document.getElementById(ownerId) : null;
+    if (
+      owner?.matches("[data-testid=model-selector-orchestrator]") ||
+      (!owner && document.querySelector("[data-testid=model-selector-panel]"))
+    )
+      return row;
+    return null;
+  }
   const masterHoverEvents = [
     "pointerover",
     "pointerenter",
@@ -797,12 +1171,23 @@
     "mousemove",
   ];
   function suppressMasterHover(event) {
-    if (!session && event.target.closest?.(masterRowSelector))
+    if (!session && composerOrchestratorRow(event.target))
       event.stopImmediatePropagation();
+  }
+  function outsidePointerDown(event) {
+    const current = session;
+    if (!current?.popup) return;
+    const target = event.target;
+    if (
+      target instanceof Node &&
+      (current.popup.contains(target) || current.button?.contains(target))
+    )
+      return;
+    close();
   }
   function keyboard(event) {
     const current = session;
-    const master = !current && event.target.closest?.(masterRowSelector);
+    const master = !current && composerOrchestratorRow(event.target);
     if (master && !event.altKey && !event.ctrlKey && !event.metaKey) {
       const submenuKey =
         getComputedStyle(master).direction === "rtl"
@@ -820,13 +1205,13 @@
         return;
       }
     }
+    if (current?.popup && event.key === "Escape") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      close({ focus: true });
+      return;
+    }
     if (current?.popup && event.target.closest?.("[data-agpa-effort-ui]")) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        close({ focus: true });
-        return;
-      }
       if (
         event.target === current.range &&
         [
@@ -845,8 +1230,9 @@
       if (event.key === "Tab") {
         event.preventDefault();
         event.stopImmediatePropagation();
-        (event.target === current.range
-          ? current.popup.querySelector("button")
+        const extraButton = current.popup.querySelector("button");
+        (event.target === current.range && extraButton
+          ? extraButton
           : current.range
         ).focus();
         return;
@@ -901,12 +1287,14 @@
   [data-agpa-native-model-row] [data-testid=model-selector-effort-group]+span{display:none!important}
   [data-testid=model-selector-panel] [role=menuitem]:has([data-testid=model-selector-effort-group]):not([data-agpa-keep-effort-chevron])
   > span:has(> svg path[d^="M517.85-480l-184-184"]){display:none!important}
-  [data-testid=orchestrator-picker-row] > span:has(> svg path[d^="M517.85-480l-184-184"]),
-  [data-testid=orchestrator-picker-row] > span > span.shrink-0:not(:has(*)),
-  :root:not([data-agpa-effort-bridge]) [role=menu]:has([data-testid=orchestrator-picker-effort]){
+  body:has([data-testid=model-selector-panel]) [data-testid=orchestrator-picker-row] > span:has(> svg path[d^="M517.85-480l-184-184"]){
+    visibility:hidden!important;pointer-events:none!important
+  }
+  body:has([data-testid=model-selector-panel]) [data-testid=orchestrator-picker-row] > span > span.shrink-0:not(:has(*)),
+  :root:not([data-agpa-effort-bridge]) body:has([data-testid=model-selector-panel]) [role=menu]:has([data-testid=orchestrator-picker-effort]){
     display:none!important
   }
-  [data-testid=orchestrator-picker-row]:hover:not([data-disabled],[aria-disabled=true]){
+  body:has([data-testid=model-selector-panel]) [data-testid=orchestrator-picker-row]:hover:not([data-disabled],[aria-disabled=true]){
     background:var(--secondary,#303030)
   }
   .agpa-effort-trigger{display:inline-flex;align-items:center;justify-content:center;gap:3px;order:21;height:28px;flex-shrink:0;border:0;border-radius:999px;background:transparent;color:var(--muted-foreground,#71717a);font:500 12px/16px system-ui,-apple-system,sans-serif;padding:0 8px;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s}
@@ -927,19 +1315,32 @@
   .agpa-multi-agent-menu button{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:8px;background:none;color:var(--foreground,#0a0a0c);font:13px/1.35 system-ui,-apple-system,sans-serif;text-align:start;cursor:pointer}
   .agpa-multi-agent-menu button:is(:hover,:focus-visible){background:var(--secondary,rgba(10,10,12,.06))}
   .agpa-multi-agent-menu button[aria-checked=true]::after{content:"✓";margin-inline-start:auto;color:var(--primary,#2f75c3);font-weight:600}
-  :root[data-agpa-effort-bridge] [role=menu]{opacity:0!important;pointer-events:none!important}
-  .agpa-effort-popup{position:fixed;inset:auto;margin:0;width:252px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:12px;border:1px solid var(--border,rgba(10,10,12,.12));border-radius:16px;background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font:12px/1.4 system-ui,-apple-system,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,.14);pointer-events:auto!important;opacity:1!important;visibility:visible!important}
+  :root[data-agpa-effort-bridge] [role=menu],
+  :root[data-agpa-effort-bridge] [data-testid=model-selector-panel]{opacity:0!important;visibility:hidden!important;pointer-events:none!important}
+  .agpa-effort-popup{--effort-track:color-mix(in srgb,var(--foreground,#0a0a0c) 6.5%,var(--card,var(--background,#fff)));--effort-thumb:var(--card,var(--background,#fff));--effort-thumb-border:color-mix(in srgb,var(--foreground,#0a0a0c) 10%,transparent);--effort-thumb-shadow:0 2px 7px rgba(15,23,42,.12),0 1px 2px rgba(15,23,42,.06);--effort-thumb-drag-shadow:0 7px 18px rgba(15,23,42,.18),0 2px 5px rgba(15,23,42,.1);--effort-high-fg:var(--primary,#2563eb);--effort-high-border:color-mix(in srgb,var(--primary,#2563eb) 30%,transparent);--effort-high-thumb:color-mix(in srgb,var(--primary,#2563eb) 9%,var(--effort-thumb));--effort-extra-fg:#7c3aed;--effort-extra-border:rgba(124,58,237,.3);--effort-extra-thumb:color-mix(in srgb,#a464f6 10%,var(--effort-thumb));position:fixed;inset:auto;margin:0;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;padding:4px;border:1px solid var(--border,rgba(10,10,12,.12));border-radius:16px;background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font:12px/1.4 system-ui,-apple-system,sans-serif;box-shadow:0 12px 32px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.05);pointer-events:auto!important;opacity:1!important;visibility:visible!important;overflow:visible;transition:border-color .22s ease}
+  :is(:root.dark,:root[data-theme="dark"]) .agpa-effort-popup{--effort-track:color-mix(in srgb,#000 32%,var(--card,#1d1f24));--effort-thumb:color-mix(in srgb,#fff 10%,var(--card,#1d1f24));--effort-thumb-border:rgba(255,255,255,.12);--effort-thumb-shadow:0 2px 8px rgba(0,0,0,.44),0 1px 2px rgba(0,0,0,.3);--effort-thumb-drag-shadow:0 9px 22px rgba(0,0,0,.58),0 2px 6px rgba(0,0,0,.4);--effort-high-fg:var(--primary,#60a5fa);--effort-extra-fg:#d4b1ff;--effort-extra-border:rgba(164,100,246,.38);--effort-extra-thumb:color-mix(in srgb,#a464f6 18%,var(--effort-thumb));box-shadow:0 16px 38px rgba(0,0,0,.54),0 2px 8px rgba(0,0,0,.32)}
+  .agpa-effort-trigger[data-agpa-high-effort]{color:var(--primary,#2563eb);background:color-mix(in srgb,var(--primary,#2563eb) 11%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--primary,#2563eb) 26%,transparent)}
+  .agpa-effort-trigger[data-agpa-high-effort]:is(:hover,[aria-expanded=true]){background:color-mix(in srgb,var(--primary,#2563eb) 18%,transparent)}
   .agpa-effort-trigger[data-agpa-extra-effort]{color:#d4b1ff;background:#8f46df1f;box-shadow:inset 0 0 0 1px #8f46df3d}
   :is(:root.light,:root[data-theme="light"]) .agpa-effort-trigger[data-agpa-extra-effort]{color:#7c3aed}
   .agpa-effort-trigger[data-agpa-extra-effort]:is(:hover,[aria-expanded=true]){background:#8f46df33}
-  .agpa-effort-popup[data-agpa-extra-effort]{border-color:#9c65df80;--effort-color:#a464f6}
-  .agpa-effort-popup[data-agpa-extra-effort] .agpa-effort-labels strong{color:#d4b1ff}
-  :is(:root.light,:root[data-theme="light"]) .agpa-effort-popup[data-agpa-extra-effort] .agpa-effort-labels strong{color:#7c3aed}
-  .agpa-effort-popup[data-agpa-extra-effort] .agpa-effort-dots span[data-active]{background:rgba(255,255,255,.82)}
+  .agpa-effort-popup[data-agpa-high-effort]{border-color:var(--effort-high-border);--effort-color:var(--effort-high-fg)}
+  .agpa-effort-popup[data-agpa-extra-effort]{border-color:var(--effort-extra-border);--effort-color:#a464f6}
   .agpa-effort-popup::backdrop{background:transparent}
-  .agpa-effort-heading{display:grid;grid-template-columns:22px minmax(0,1fr) 22px;align-items:center;gap:6px;margin-bottom:9px}.agpa-effort-labels{grid-column:2;min-width:0;text-align:center;display:grid;gap:1px}.agpa-effort-labels strong{font-size:13px;font-weight:600;color:var(--primary,#2f75c3)}.agpa-effort-model{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted-foreground,#71717a);font-size:11px}.agpa-effort-close{grid-column:3;border:0;background:transparent;color:var(--muted-foreground,#71717a);font:18px/1 system-ui;cursor:pointer;padding:3px;border-radius:6px}.agpa-effort-close:hover{background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c)}.agpa-effort-close:focus-visible{outline:2px solid var(--primary,#2f75c3)}
-  .agpa-effort-track{position:relative;height:28px;display:flex;align-items:center}.agpa-effort-track input{appearance:none;width:100%;height:24px;margin:0;border:0;border-radius:999px;background:linear-gradient(to right,var(--effort-color,var(--primary,#2f75c3)) 0 var(--effort-fill),color-mix(in srgb,var(--foreground,#0a0a0c) 12%,transparent) var(--effort-fill) 100%);cursor:pointer;position:relative;z-index:1;outline:none}.agpa-effort-track input::-webkit-slider-thumb{appearance:none;width:24px;height:24px;border-radius:50%;background:#fff;border:1px solid var(--border,rgba(10,10,12,.12));box-shadow:0 1px 3px rgba(0,0,0,.2)}.agpa-effort-track input:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:3px}.agpa-effort-track input:disabled{cursor:wait}
-  .agpa-effort-dots{position:absolute;inset:0 12px;display:flex;align-items:center;justify-content:space-between;pointer-events:none;z-index:2}.agpa-effort-dots span{width:4px;height:4px;border-radius:50%;background:color-mix(in srgb,var(--foreground,#0a0a0c) 28%,transparent)}.agpa-effort-dots span[data-active]{background:rgba(255,255,255,.8)}.agpa-effort-extremes{display:flex;justify-content:space-between;color:var(--muted-foreground,#71717a);font-size:10.5px;margin-top:4px}
+  .agpa-effort-track{position:relative;display:grid;grid-template-columns:repeat(var(--agpa-stop-count,4),minmax(var(--agpa-stop-min,62px),1fr));align-items:center;padding:3px;border-radius:12px;background:var(--effort-track);touch-action:none;cursor:grab;user-select:none;overflow:visible}
+  .agpa-effort-track.dragging{cursor:grabbing}
+  .agpa-effort-track:has(input:focus-visible){outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
+  .agpa-effort-track input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none;z-index:0}
+  .agpa-effort-thumb{position:absolute;top:3px;bottom:3px;left:3px;border-radius:9px;background:var(--effort-thumb);border:1px solid var(--effort-thumb-border);box-shadow:var(--effort-thumb-shadow);pointer-events:none;z-index:1;will-change:transform;transform-origin:center center;transition:background .2s ease,border-color .2s ease,box-shadow .18s ease}
+  .agpa-effort-track.dragging .agpa-effort-thumb{box-shadow:var(--effort-thumb-drag-shadow)}
+  .agpa-effort-popup[data-agpa-high-effort] .agpa-effort-thumb{background:var(--effort-high-thumb);border-color:var(--effort-high-border)}
+  .agpa-effort-popup[data-agpa-extra-effort] .agpa-effort-thumb{background:var(--effort-extra-thumb);border-color:var(--effort-extra-border)}
+  .agpa-effort-stop{position:relative;z-index:2;height:32px;padding:0 11px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;font:500 12px/1 system-ui,-apple-system,sans-serif;color:var(--muted-foreground,#71717a);white-space:nowrap;pointer-events:none;transition:color .16s ease}
+  .agpa-effort-stop::after{content:attr(data-label);font-weight:600;height:0;overflow:hidden;visibility:hidden;user-select:none;pointer-events:none}
+  .agpa-effort-stop[data-active]{color:var(--foreground,#0a0a0c);font-weight:600}
+  .agpa-effort-stop[data-tone=high][data-active]{color:var(--effort-high-fg)}
+  .agpa-effort-stop[data-tone=extra][data-active]{color:var(--effort-extra-fg)}
+  .agpa-effort-dots{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
   `;
   document.head.append(style);
   const observer = new MutationObserver((records) => {
@@ -960,6 +1361,7 @@
         )
           return false;
         return (
+          session?.closingNative ||
           target?.closest(
             "[data-testid=model-selector-trigger],[data-testid=model-selector-panel],[role=menu],[contenteditable=true]",
           ) ||
@@ -967,10 +1369,10 @@
             (node) =>
               node.nodeType === 1 &&
               (node.matches(
-                "[data-testid=model-selector-trigger],[data-testid=permissions-selector-trigger],[role=menu],[contenteditable=true]",
+                "[data-testid=model-selector-trigger],[data-testid=model-selector-panel],[data-testid=permissions-selector-trigger],[role=menu],[contenteditable=true]",
               ) ||
                 node.querySelector(
-                  "[data-testid=model-selector-trigger],[data-testid=permissions-selector-trigger],[contenteditable=true]",
+                  "[data-testid=model-selector-trigger],[data-testid=model-selector-panel],[data-testid=permissions-selector-trigger],[role=menu],[contenteditable=true]",
                 )),
           )
         );
@@ -985,13 +1387,17 @@
     attributes: true,
     attributeFilter: ["aria-expanded", "aria-label", "disabled"],
   });
+  document.addEventListener("pointerdown", outsidePointerDown, true);
   document.addEventListener("click", click, true);
   for (const event of masterHoverEvents)
     window.addEventListener(event, suppressMasterHover, true);
   window.addEventListener("keydown", keyboard, true);
   window.addEventListener("keyup", keyup, true);
   const reposition = () => {
-    if (session) position(session);
+    if (session) {
+      position(session);
+      session.snapTo?.(session.activeIndex ?? 0, true);
+    }
     for (const control of swarmControls.values())
       if (control.menu.matches(":popover-open")) control.positionMenu();
   };
@@ -1012,6 +1418,7 @@
       swarm.destroy();
       observer.disconnect();
       unsubscribe();
+      document.removeEventListener("pointerdown", outsidePointerDown, true);
       document.removeEventListener("click", click, true);
       for (const event of masterHoverEvents)
         window.removeEventListener(event, suppressMasterHover, true);

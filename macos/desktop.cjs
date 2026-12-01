@@ -70,6 +70,7 @@ function createController({
     language: "system",
     syncPlanningLanguage: true,
     geminiPrewarm: true,
+    nativeWorkarounds: true,
     toggleShortcut: "Ctrl+Alt+G",
   };
   let currentView = "antigravity",
@@ -240,6 +241,11 @@ function createController({
       throw Error("Invalid Gemini prewarm preference.");
     return save({ geminiPrewarm: value });
   }
+  async function setNativeWorkarounds(value) {
+    if (typeof value !== "boolean")
+      throw Error("Invalid native workarounds preference.");
+    return save({ nativeWorkarounds: value });
+  }
   async function setView(view) {
     if (!["antigravity", "gemini"].includes(view))
       throw Error("Unknown view.");
@@ -280,6 +286,7 @@ function createController({
     setLanguage,
     setSyncPlanningLanguage,
     setGeminiPrewarm,
+    setNativeWorkarounds,
     setToggleShortcut,
     setView,
     ensureTray,

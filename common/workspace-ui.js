@@ -1,7 +1,7 @@
 /* Branding, title and optional hover sidebar. Native documents stay mounted. */
 (() => {
   "use strict";
-  const VERSION = "1.2.0";
+  const VERSION = "1.2.1";
   globalThis.__AGWorkspace?.destroy();
   const i18n = globalThis.__AGPAI18n,
     icon = globalThis.__AGPA_BRAND_ICON__,
@@ -30,7 +30,7 @@
  .agpa-sidebar-setting{margin-top:20px;display:flex;flex-direction:column;gap:20px;color:var(--foreground,#0a0a0c)}
  .agpa-sidebar-group{display:flex;flex-direction:column;gap:8px}
  .agpa-sidebar-setting h3{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;line-height:1.4;margin:0;color:var(--foreground,#0a0a0c)}
- .agpa-sidebar-setting h3::after{content:"(plugin)" / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3)}
+ .agpa-sidebar-setting h3::after{content:var(--agpa-plugin-badge,"(plugin)") / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3)}
  .agpa-sidebar-card{border:1px solid var(--border,rgba(10,10,12,.08));border-radius:12px;background:var(--card,var(--background,#fff));overflow:hidden}
  .agpa-sidebar-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 16px}
  .agpa-sidebar-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}

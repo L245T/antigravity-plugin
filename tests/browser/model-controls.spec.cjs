@@ -413,3 +413,167 @@ test("the multi-agent control follows the draft and defaults to Swarm in a fresh
   await expect(primary).toHaveAttribute("aria-pressed", "false");
   expect(await page.evaluate(() => window.fixture.getSends())).toBe(0);
 });
+
+test("draggable snap dock stays open on pointer tap/drag, keeps constant width on Extra High, and dismisses outside", async ({
+  page,
+}) => {
+  await setup(page);
+  const trigger = page.locator(".agpa-effort-trigger");
+  await expect(trigger).toHaveAttribute("data-agpa-high-effort", "");
+  await trigger.click();
+  const popup = page.locator(".agpa-effort-popup");
+  await expect(popup).toHaveAttribute("data-agpa-high-effort", "");
+  await expect(popup.locator(".agpa-effort-stop")).toHaveCount(3);
+  await expect(popup.locator(".agpa-effort-thumb")).toBeVisible();
+  const track = popup.locator(".agpa-effort-track");
+  const box = await track.boundingBox();
+  const popupBefore = await popup.boundingBox();
+  // Tap the first stop ("Low") on the dock track — popup stays open
+  await page.mouse.move(box.x + box.width * 0.16, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(trigger).toHaveText("Low");
+  await expect(trigger).not.toHaveAttribute("data-agpa-high-effort");
+  await expect(popup).toBeVisible();
+  // Immediately drag from Low back to High without reopening
+  await page.mouse.move(box.x + box.width * 0.16, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.84, box.y + box.height / 2, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  await expect(trigger).toHaveText("High");
+  await expect(trigger).toHaveAttribute("data-agpa-high-effort", "");
+  await expect(popup).toBeVisible();
+  const popupAfter = await popup.boundingBox();
+  expect(Math.abs(popupAfter.width - popupBefore.width)).toBeLessThan(0.5);
+  expect(Math.abs(popupAfter.height - popupBefore.height)).toBeLessThan(0.5);
+  // Clicking outside dismisses the dock cleanly
+  await page.locator("#outside").click();
+  await expect(popup).toHaveCount(0);
+  // Verify 4-stop model with "Extra High" label keeps constant width across stops
+  await page.evaluate(() => {
+    window.fixture.external("Gemini 4 Hydrogen", "high");
+  });
+  await trigger.click();
+  await expect(popup).toBeVisible();
+  await page.evaluate(() => {
+    const lastStop = document.querySelector(".agpa-effort-stop:last-of-type");
+    if (lastStop) {
+      lastStop.textContent = "Extra High";
+      lastStop.setAttribute("data-label", "Extra High");
+    }
+  });
+  const widthOnHigh = (await popup.boundingBox()).width;
+  const track4 = await track.boundingBox();
+  await page.mouse.move(
+    track4.x + track4.width * 0.88,
+    track4.y + track4.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(popup).toHaveAttribute("data-agpa-extra-effort", "");
+  await expect(popup).toBeVisible();
+  const widthOnExtra = (await popup.boundingBox()).width;
+  expect(Math.abs(widthOnExtra - widthOnHigh)).toBeLessThan(0.5);
+});
+
+test("Settings Executor/Orchestrator pickers keep native chevrons, effort submenus, and steady width", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const trigger = document.createElement("button");
+    trigger.id = "settings-executor-trigger";
+    trigger.textContent = "Gemini 4 Hydrogen High";
+    document.body.append(trigger);
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-labelledby", trigger.id);
+    menu.style.display = "inline-flex";
+    menu.style.flexDirection = "column";
+    for (const [name, selected] of [
+      ["Gemini 4 Neon", false],
+      ["Gemini 4 Hydrogen", true],
+    ]) {
+      const row = document.createElement("div");
+      row.setAttribute("role", "menuitem");
+      row.dataset.testid = "orchestrator-picker-row";
+      row.dataset.modelBase = name;
+      row.style.display = "flex";
+      row.style.alignItems = "center";
+      row.style.gap = "8px";
+      row.innerHTML =
+        '<span><span></span><span class="shrink-0">High</span></span><span class="tail"></span>';
+      row.firstElementChild.firstElementChild.textContent = name;
+      const tail = row.querySelector(".tail");
+      const setChevron = () => {
+        tail.innerHTML =
+          '<svg width="12" height="12"><path d="M517.85-480l-184-184"/></svg>';
+      };
+      const setCheck = () => {
+        tail.innerHTML = selected
+          ? '<svg width="12" height="12"><path d="M2 6l3 3 5-5"/></svg>'
+          : "";
+      };
+      setCheck();
+      row.addEventListener("pointerenter", () => {
+        setChevron();
+        const sub = document.createElement("div");
+        sub.setAttribute("role", "menu");
+        sub.dataset.testid = "settings-effort-submenu";
+        sub.innerHTML =
+          '<div role="menuitem"><span data-testid="orchestrator-picker-effort">High</span></div>';
+        document.body.append(sub);
+      });
+      row.addEventListener("pointerleave", () => {
+        setCheck();
+      });
+      menu.append(row);
+    }
+    document.body.append(menu);
+  });
+  const menu = page.locator(
+    '[role=menu][aria-labelledby="settings-executor-trigger"]',
+  );
+  const hydrogen = menu.locator('[data-model-base="Gemini 4 Hydrogen"]');
+  const widthBefore = (await menu.boundingBox()).width;
+  await expect(hydrogen.getByText("High")).toBeVisible();
+  await hydrogen.hover();
+  await expect(hydrogen.locator("svg")).toBeVisible();
+  await expect(page.getByTestId("settings-effort-submenu")).toBeVisible();
+  const widthOnHover = (await menu.boundingBox()).width;
+  expect(Math.abs(widthOnHover - widthBefore)).toBeLessThan(0.5);
+});
+
+test("opening the effort dock never reveals the native model selector panel even if the nested submenu unmounts on focus", async ({
+  page,
+}) => {
+  await setup(page);
+  // Simulate Base UI closing only the nested effort submenu when focus moves
+  // to the effort dock slider while leaving the parent model panel open.
+  await page.evaluate(() => {
+    document.addEventListener("focusin", (event) => {
+      if (event.target?.closest?.(".agpa-effort-popup")) {
+        document.querySelector("[data-nested]")?.remove();
+      }
+    });
+  });
+  const effortTrigger = page.locator(".agpa-effort-trigger");
+  const modelTrigger = page.getByTestId("model-selector-trigger");
+  const popup = page.locator(".agpa-effort-popup");
+  const panel = page.getByTestId("model-selector-panel");
+  await effortTrigger.click();
+  await expect(popup).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await expect(modelTrigger).toHaveAttribute("aria-expanded", "false");
+  // Effort dock still commits selections seamlessly without exposing the model panel
+  const track = popup.locator(".agpa-effort-track");
+  const box = await track.boundingBox();
+  await page.mouse.move(box.x + box.width * 0.16, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(effortTrigger).toHaveText("Low");
+  await expect(popup).toBeVisible();
+  await expect(panel).toHaveCount(0);
+});

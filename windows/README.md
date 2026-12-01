@@ -1,3 +1,7 @@
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a>
+</p>
+
 # <img src="../assets/logos/windows.svg" width="24" alt="Windows"> Windows installation (experimental)
 
 This is the Windows companion for Antigravity Plugin. The interface code is shared with Linux. Google's application, ASAR resources, security fuses, account data, and conversation databases are not patched.
@@ -43,10 +47,11 @@ Use **Antigravity (customized)** in the Start menu. From Antigravity 2.33.0, the
 
 The shared controls remain in the same locations:
 
-- **Settings → Appearance:** Antigravity, Gemini, or Dynamic icons; interface language selector (**System / English / 简体中文 / 繁體中文**) with reversible native UI localization and optional **Sync agent planning & title language**.
-- **Settings → Application → Startup:** startup view, Remember last view, **Preload Gemini in background**, and launch at sign-in.
+- **Settings → Appearance:** Antigravity, Gemini, or Dynamic icons; interface language selector (**System / English / 简体中文 / 繁體中文**) with zero-flicker reversible native UI localization (720+ strings, live timers, tooltips, and built-in slash/mention menus) and optional **Sync agent planning & title language**.
+- **Settings → Application → Startup:** startup view, Remember last view, **Preload Gemini in background** (with bidirectional input auto-focus when switching views), launch at sign-in, and optional **Fix known native UI issues** toggle (default on).
 - **Settings → Application → Plugin updates:** automatic/manual updates and reversible plugin enable/pause toggle.
-- **Settings → Shortcuts:** configurable view switching (Ctrl+Alt+G by default), including reset and disable.
+- **Settings → Shortcuts:** configurable view switching (`Ctrl+Alt+G` by default), including reset and disable.
+- **Composer & Model Picker:** streamlined model rows with automatic group dividers, spring-physics draggable snap reasoning-effort dock, and quick multi-agent mode selector.
 - **Project ⋯ → Edit:** project icons, emoji, colors, and search.
 
 Translations and English fallback behave as described in the main README.

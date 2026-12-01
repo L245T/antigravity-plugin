@@ -15,6 +15,7 @@
     "common/locales.json",
     "common/native-i18n.js",
     "common/native-locales.json",
+    "common/native-workarounds.js",
     "common/platform-paths.cjs",
     "common/planning-language-rule.cjs",
     "common/prepare-reload.cjs",

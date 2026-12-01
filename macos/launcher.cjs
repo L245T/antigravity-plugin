@@ -189,6 +189,26 @@ function send(command) {
   });
 }
 
+async function connectAndSend(command, retries = 0, delayMs = 150) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      await send(command);
+      return true;
+    } catch (error) {
+      if (!["ENOENT", "ECONNREFUSED"].includes(error.code)) throw error;
+      if (attempt < retries) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      } else {
+        if (error.code === "ECONNREFUSED") {
+          await fsp.rm(socketPath, { force: true }).catch(() => {});
+        }
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
 async function shutdown() {
   if (server) {
     const active = server;
@@ -206,15 +226,29 @@ async function main() {
     : process.argv.includes("--launch")
       ? "launch"
       : "watch";
-  try {
-    await send(command);
+  if (command === "stop") {
+    await connectAndSend("stop", 0);
     return;
-  } catch (error) {
-    if (!["ENOENT", "ECONNREFUSED"].includes(error.code)) throw error;
-    if (error.code === "ECONNREFUSED")
-      await fsp.rm(socketPath, { force: true }).catch(() => {});
   }
-  if (command === "stop") return;
+  if (command === "launch") {
+    // Wait briefly in case LaunchAgent is restarting right after bootstrap sync.
+    if (await connectAndSend("launch", 12, 150)) return;
+    // Fallback when LaunchAgent is not installed (--no-launchd): spawn a detached
+    // watcher so the short-lived .app launcher process always exits immediately
+    // instead of lingering without a Cocoa/AppleEvent loop.
+    const data = await installation();
+    const watcher = spawn(data.appExe, [__filename, "--watch"], {
+      cwd: __dirname,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      detached: true,
+      stdio: "ignore",
+    });
+    watcher.unref();
+    if (await connectAndSend("launch", 20, 150)) return;
+    await launch();
+    return;
+  }
+  if (await connectAndSend("watch", 0)) return;
   await fsp.mkdir(paths.configDir, { recursive: true, mode: 0o700 });
   server = net.createServer((socket) => {
     let data = "";
@@ -246,7 +280,6 @@ async function main() {
     shutdown().finally(() => process.exit(0));
   });
   await startDaemon();
-  if (command === "launch") await launch();
 }
 
 if (require.main === module) {

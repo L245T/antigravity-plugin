@@ -93,6 +93,32 @@ test('native-i18n translates native UI chrome for zh and zh-TW, skips user conte
  assert.equal(navText.nodeValue,'New Conversation');
  assert.equal(planText.nodeValue,'Your plan: Google AI Ultra');
 });
+test('native-i18n translates newly inserted tooltip popups synchronously without waiting for debounce timer',()=>{
+ const nativeCatalogs=require('../common/native-locales.json');
+ const nativeScript=fs.readFileSync(path.join(__dirname,'../common/native-i18n.js'),'utf8');
+ let observerCb=null,scheduledTimers=0;
+ const tooltipText={nodeValue:'Permissions cannot be changed while the agent is running',parentElement:{closest:sel=>sel.includes('[role=tooltip]')?{}:null}};
+ const tooltipEl={nodeType:1,matches:sel=>sel.includes('[role=tooltip]'),closest:sel=>sel.includes('[role=tooltip]')?{}:null,querySelectorAll:()=>[]};
+ const context={
+  __AGPA_NATIVE_TRANSLATIONS__:nativeCatalogs,
+  __AGPAI18n:{get language(){return 'zh';},subscribe:()=>()=>{}},
+  NodeFilter:{SHOW_TEXT:4},
+  WeakRef,
+  setTimeout:()=>{scheduledTimers++;return 1;},
+  clearTimeout:()=>{},
+  MutationObserver:class{constructor(cb){observerCb=cb;}observe(){}disconnect(){}},
+  document:{
+   body:{},
+   querySelectorAll:()=>[],
+   createTreeWalker:root=>{let i=0;const list=root===tooltipEl?[tooltipText]:[];return{nextNode:()=>list[i++]||null};},
+  },
+ };
+ vm.createContext(context);vm.runInContext(nativeScript,context);
+ observerCb([{type:'childList',target:{nodeType:1,closest:()=>null},addedNodes:[tooltipEl]}]);
+ assert.equal(tooltipText.nodeValue,'Agent运行时无法更改权限');
+ assert.equal(scheduledTimers,0);
+ context.__AGPANativeI18n.destroy();
+});
 test('zh and zh-TW catalogs omit unnecessary CJK-Latin/digit spaces and keep developer terms and Taiwan zh-TW phrasing',()=>{
  const nativeCatalogs=require('../common/native-locales.json');
  const cjkSpace=/[\u4e00-\u9fff] [A-Za-z0-9{/\\~@#%]|[A-Za-z0-9}%] [\u4e00-\u9fff]/;
@@ -204,4 +230,108 @@ test('native-i18n localizes main-pane step summaries, diff bar, timestamps, plac
  assert.equal(mainNodes[0].nodeValue,'5 files changed');
  assert.equal(mainNodes[5].nodeValue,'Explored files, ran commands, edited files');
  assert.equal(composer.getAttribute('placeholder'),'Ask anything, @ to mention, / for actions');
+});
+test('native-i18n translates step actions, live thinking timers synchronously, Base UI tooltips, and model panel chrome safely',()=>{
+ const nativeCatalogs=require('../common/native-locales.json');
+ const nativeScript=fs.readFileSync(path.join(__dirname,'../common/native-i18n.js'),'utf8');
+ let observerCb=null,scheduledTimers=0;
+ const makeNode=(value,{sidebarSplit=false,popup=false,prose=false,modelPanel=false,menuItem=false}={})=>({
+  nodeValue:value,
+  parentElement:{
+   closest(sel){
+    if(prose&&sel.includes('.prose'))return {};
+    if(popup&&(sel.includes('[data-tooltip-popup]')||sel.includes('[data-preview-card-popup]')))return {};
+    if(sidebarSplit&&sel.includes('sidebar-split'))return {};
+    if(modelPanel&&sel.includes('model-selector-panel'))return {};
+    if(menuItem&&sel.includes('[role=menuitem]'))return {};
+    return null;
+   },
+  },
+ });
+ const thinkingNode=makeNode('Thinking for 1s',{sidebarSplit:true});
+ const stepNodes=[
+  makeNode('Searched iOS 26 spring physics',{sidebarSplit:true}),
+  makeNode('Edited',{sidebarSplit:true}),
+  makeNode('Analyzed model-controls.js',{sidebarSplit:true}),
+  makeNode('Ran npm test',{sidebarSplit:true}),
+  makeNode('· Exited with code 128',{sidebarSplit:true}),
+  thinkingNode,
+  makeNode('Working for 2m 5s',{sidebarSplit:true}),
+  makeNode('Searched iOS 26 in prose',{sidebarSplit:true,prose:true}),
+  makeNode('Select Model',{popup:true}),
+  makeNode('Outside of Project',{popup:true}),
+  makeNode('Updated 20:37',{popup:true}),
+  makeNode('Mark Unread',{popup:true}),
+  makeNode('Split Right',{popup:true}),
+  makeNode('Model',{modelPanel:true}),
+  makeNode('Upgrade',{modelPanel:true}),
+  makeNode('Gemini 4 Neon',{modelPanel:true,menuItem:true}),
+  makeNode('For speed and efficiency in execution tasks',{modelPanel:true,popup:true}),
+  makeNode('For your hardest, long-horizon tasks',{modelPanel:true,popup:true}),
+  makeNode('Quote',{popup:true}),
+  makeNode('Side Question',{popup:true}),
+  makeNode('Queued Messages',{sidebarSplit:true}),
+  makeNode('Sends after agent finishes working',{sidebarSplit:true}),
+  makeNode('Conversation Name',{popup:true}),
+  makeNode('Conversation ID',{popup:true}),
+  makeNode('Display Options',{popup:true}),
+  makeNode('Group By',{popup:true}),
+  makeNode('Sort Conversations',{popup:true}),
+  makeNode('Archived Only',{popup:true}),
+  makeNode('Manage Antigravity app settings.',{sidebarSplit:true}),
+  makeNode('Advanced Settings',{sidebarSplit:true}),
+ ];
+ let lang='zh';
+ const context={
+  __AGPA_NATIVE_TRANSLATIONS__:nativeCatalogs,
+  __AGPAI18n:{get language(){return lang;},subscribe:()=>()=>{}},
+  NodeFilter:{SHOW_TEXT:4},
+  WeakRef,
+  setTimeout:()=>{scheduledTimers++;return 1;},
+  clearTimeout:()=>{},
+  MutationObserver:class{constructor(cb){observerCb=cb;}observe(){}disconnect(){}},
+  document:{
+   body:{nodeType:1},
+   querySelectorAll:sel=>sel.includes('placeholder')?[]:[{closest:()=>null}],
+   createTreeWalker:()=>{let i=0;return{nextNode:()=>stepNodes[i++]||null};},
+  },
+ };
+ vm.createContext(context);vm.runInContext(nativeScript,context);
+ assert.equal(stepNodes[0].nodeValue,'已搜索iOS 26 spring physics');
+ assert.equal(stepNodes[1].nodeValue,'已编辑');
+ assert.equal(stepNodes[2].nodeValue,'已分析model-controls.js');
+ assert.equal(stepNodes[3].nodeValue,'已运行npm test');
+ assert.equal(stepNodes[4].nodeValue,'· 退出码128');
+ assert.equal(thinkingNode.nodeValue,'思考中1秒');
+ assert.equal(stepNodes[6].nodeValue,'处理中2分5秒');
+ assert.equal(stepNodes[7].nodeValue,'Searched iOS 26 in prose');
+ assert.equal(stepNodes[8].nodeValue,'选择模型');
+ assert.equal(stepNodes[9].nodeValue,'未归属项目');
+ assert.equal(stepNodes[10].nodeValue,'更新于20:37');
+ assert.equal(stepNodes[11].nodeValue,'标为未读');
+ assert.equal(stepNodes[12].nodeValue,'向右分屏');
+ assert.equal(stepNodes[13].nodeValue,'模型');
+ assert.equal(stepNodes[14].nodeValue,'升级');
+ assert.equal(stepNodes[15].nodeValue,'Gemini 4 Neon');
+ assert.equal(stepNodes[16].nodeValue,'专为高速高效的执行任务打造');
+ assert.equal(stepNodes[17].nodeValue,'应对最复杂、长周期的深度任务');
+ assert.equal(stepNodes[18].nodeValue,'引用');
+ assert.equal(stepNodes[19].nodeValue,'侧边提问');
+ assert.equal(stepNodes[20].nodeValue,'排队消息');
+ assert.equal(stepNodes[21].nodeValue,'将在Agent完成当前任务后发送');
+ assert.equal(stepNodes[22].nodeValue,'对话名称');
+ assert.equal(stepNodes[23].nodeValue,'对话ID');
+ assert.equal(stepNodes[24].nodeValue,'显示选项');
+ assert.equal(stepNodes[25].nodeValue,'分组方式');
+ assert.equal(stepNodes[26].nodeValue,'对话排序');
+ assert.equal(stepNodes[27].nodeValue,'仅已归档');
+ assert.equal(stepNodes[28].nodeValue,'管理Antigravity应用设置。');
+ assert.equal(stepNodes[29].nodeValue,'高级设置');
+
+ // Live timer tick via characterData must translate synchronously with zero debounce
+ thinkingNode.nodeValue='Thinking for 2s';
+ observerCb([{type:'characterData',target:thinkingNode}]);
+ assert.equal(thinkingNode.nodeValue,'思考中2秒');
+ assert.equal(scheduledTimers,0);
+ context.__AGPANativeI18n.destroy();
 });

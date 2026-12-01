@@ -357,8 +357,11 @@ test("the native Orchestrator hierarchy keeps its master and effort options sele
   await expect(
     masters
       .filter({ hasText: "Gemini 4 Neon" })
-      .locator('[data-agpa-element="Ne"]'),
+      .locator('[data-agpa-icon="google"]'),
   ).toBeVisible();
+  await expect(
+    masters.filter({ hasText: "Gemini 4 Neon" }).locator("[data-agpa-element]"),
+  ).toHaveCount(0);
   const claude = masters.filter({ hasText: "Claude Opus 5.5" });
   await expect(claude.locator('[data-agpa-icon="anthropic"]')).toBeVisible();
   await claude.click();
@@ -460,7 +463,7 @@ test("custom order follows keyboard navigation and can be reset independently", 
   expect(await page.evaluate(() => globalThis.fixture.changes)).toBe(0);
 });
 
-test("Gemini element badges follow the native model name and preference chips support Space", async ({
+test("Gemini element badges are omitted from the menu while Manage models keeps variant descriptions and Space chips", async ({
   page,
 }) => {
   await setup(page);
@@ -475,12 +478,10 @@ test("Gemini element badges follow the native model name and preference chips su
   }
   await rename("Gemini 4 Neon");
   const row = page.locator('[data-agpa-model-key="Gemini 4 Neon"]');
-  await expect(
-    row.locator('[data-agpa-icon="google"] + [data-agpa-element="Ne"]'),
-  ).toHaveAttribute("title", "Deep reasoning with fast turnaround");
+  await expect(row.locator('[data-agpa-icon="google"]')).toBeVisible();
+  await expect(row.locator("[data-agpa-element]")).toHaveCount(0);
   await rename("Gemini 4 Hydrogen");
-  await expect(page.locator('[data-agpa-element="Ne"]')).toHaveCount(0);
-  await expect(page.locator('[data-agpa-element="H"]')).toHaveCount(1);
+  await expect(page.locator("[data-agpa-element]")).toHaveCount(0);
   await page.getByRole("button", { name: "Manage models" }).click();
   const setting = page
     .locator(".agpa-model-setting")
@@ -494,36 +495,19 @@ test("Gemini element badges follow the native model name and preference chips su
   expect(await page.evaluate(() => globalThis.fixture.changes)).toBe(0);
 });
 
-test("the toolbar pairs the Google logo with the selected Gemini element independently of effort", async ({
+test("the toolbar shows only the provider logo without boxed element badges and adds group dividers in the model panel", async ({
   page,
 }) => {
   await setup(page, true);
   const trigger = page.getByTestId("model-selector-trigger");
   const label = trigger.locator(":scope > span:not([data-agpa-model-ui])");
-  const badge = trigger.locator(
-    '[data-agpa-icon="google"] + [data-agpa-element]',
-  );
   await label.evaluate((el) => {
     const effort = document.createElement("span");
     effort.textContent = " High";
     el.replaceChildren("Gemini 4 Neon", effort);
   });
-  await expect(badge).toHaveAttribute("data-agpa-element", "Ne");
-  await label.locator("span").evaluate((el) => {
-    el.textContent = " Extra";
-  });
-  await expect(badge).toHaveCount(1);
-  await expect(badge).toHaveAttribute("data-agpa-element", "Ne");
-  for (const [name, symbol] of [
-    ["Hydrogen", "H"],
-    ["Argon", "Ar"],
-    ["Carbon", "C"],
-  ]) {
-    await label.evaluate((el, name) => {
-      el.firstChild.textContent = "Gemini 4 " + name;
-    }, name);
-    await expect(badge).toHaveAttribute("data-agpa-element", symbol);
-  }
+  await expect(trigger.locator('[data-agpa-icon="google"]')).toBeVisible();
+  await expect(trigger.locator("[data-agpa-element]")).toHaveCount(0);
   await label.evaluate((el) => {
     el.textContent = "Orchestrator (Neon)";
   });
@@ -531,6 +515,37 @@ test("the toolbar pairs the Google logo with the selected Gemini element indepen
   await expect(
     trigger.locator('[data-agpa-icon="orchestrator"]'),
   ).toBeVisible();
+  await trigger.click();
+  await expect(
+    page.locator('[data-agpa-model-key="Claude Fixture"]'),
+  ).toHaveAttribute("data-agpa-group-divider", "");
+  await expect(
+    page.locator('[data-agpa-model-key="Orchestrator (Argon)"]'),
+  ).toHaveAttribute("data-agpa-group-divider", "");
+  await expect(
+    page.locator('[data-agpa-model-key="Gemini Fixture"]'),
+  ).not.toHaveAttribute("data-agpa-group-divider", "");
+  // Hovering rows must not change row or panel height
+  const panel = page.getByTestId("model-selector-panel");
+  const geminiRow = page.locator('[data-agpa-model-key="Gemini Fixture"]');
+  const claudeRow = page.locator('[data-agpa-model-key="Claude Fixture"]');
+  const panelBefore = await panel.boundingBox();
+  const geminiBefore = await geminiRow.boundingBox();
+  const claudeBefore = await claudeRow.boundingBox();
+  await geminiRow.hover();
+  expect(
+    Math.abs((await geminiRow.boundingBox()).height - geminiBefore.height),
+  ).toBeLessThan(0.5);
+  expect(
+    Math.abs((await panel.boundingBox()).height - panelBefore.height),
+  ).toBeLessThan(0.5);
+  await claudeRow.hover();
+  expect(
+    Math.abs((await claudeRow.boundingBox()).height - claudeBefore.height),
+  ).toBeLessThan(0.5);
+  expect(
+    Math.abs((await panel.boundingBox()).height - panelBefore.height),
+  ).toBeLessThan(0.5);
 });
 
 test("per-model shortcuts select only the assigned entry and preserve selection when unavailable", async ({

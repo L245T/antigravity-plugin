@@ -10,11 +10,11 @@
 
 # 🧩 Antigravity Plugin（跨平台增強分支）
 
-[![Version 1.25.1](https://img.shields.io/badge/version-1.25.1-blue)](CHANGELOG.md)
+[![Version 1.25.2](https://img.shields.io/badge/version-1.25.2-blue)](CHANGELOG.md)
 [![Checks](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml)
 [![macOS verified](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-blue)](macos/README.zh-TW.md)
-[![Linux x86-64](https://img.shields.io/badge/Linux-x86--64-blue)](linux/README.md)
-[![Windows 11 x64](https://img.shields.io/badge/Windows-11%20x64-blue)](windows/README.md)
+[![Linux x86-64](https://img.shields.io/badge/Linux-x86--64-blue)](linux/README.zh-TW.md)
+[![Windows 11 x64](https://img.shields.io/badge/Windows-11%20x64-blue)](windows/README.zh-TW.md)
 [![Unofficial](https://img.shields.io/badge/Google-unofficial-lightgrey)](NOTICE.md)
 [![License 0BSD](https://img.shields.io/badge/license-0BSD-blue)](LICENSE)
 
@@ -29,8 +29,8 @@
 | 平台 | 使用指南 | 狀態 |
 | --- | --- | --- |
 | 🍎 macOS（Apple Silicon `arm64`與Intel `x64`） | [macOS使用指南](macos/README.zh-TW.md) | **已實測通過**(macOS + Antigravity 2.36.0) |
-| 🐧 Linux x86-64 | [Linux使用指南](linux/README.md) | **已移植並通過單元測試**（全套共用強化 + `linux/bootstrap.cjs`與`linux/start.sh`） |
-| <img src="assets/logos/windows.svg" width="18" alt="Windows"> Windows 11 x64 | [Windows使用指南](windows/README.md) | **已移植並通過單元測試**（全套共用強化 + `windows/bootstrap.cjs`與`windows/start.ps1`） |
+| 🐧 Linux x86-64 | [Linux使用指南](linux/README.zh-TW.md) | **已移植並通過單元測試**（全套共用強化 + `linux/bootstrap.cjs`與`linux/start.sh`） |
+| <img src="assets/logos/windows.svg" width="18" alt="Windows"> Windows 11 x64 | [Windows使用指南](windows/README.zh-TW.md) | **已移植並通過單元測試**（全套共用強化 + `windows/bootstrap.cjs`與`windows/start.ps1`） |
 
 ## 🛡️ 架構與合規邊界
 
@@ -51,18 +51,20 @@
 | **macOS平台支援** | 僅支援Linux與Windows | 完整macOS適配層(`macos/`)：使用者層級LaunchAgent背景常駐與登入自動啟動、Dock與單色範本選單列圖示同步、Chrome DevTools MCP瀏覽器自動偵測、通用架構`cua-driver`(`arm64`+`x64`)與Unix Socket 104位元組路徑相容 |
 | **啟動自安裝與原始碼增量同步** | 每次更新程式碼皆需手動重跑安裝指令碼 | 抽取跨平台`common/bootstrap-core.cjs`核心，搭配`macos/bootstrap.cjs`、`windows/bootstrap.cjs`、`linux/bootstrap.cjs`於啟動時以SHA-256增量同步、內建防降版保護、macOS獨立自安裝`.app`與三平台`--source-sync` / `-SourceSync` |
 | **電腦操作與Redux MCP修正** | 僅Linux/Windows；舊版React Context偵測 | 新增macOS通用架構`cua-driver mcp --direct`與輔助使用/螢幕錄製系統設定按鈕；跨平台修正Antigravity 2.36.0新版Redux(`mcpServerStatesApi`)偵測卡Pending問題 |
-| **原生分組UI與淺色模式修正** | 偏深色自訂卡片樣式 | 全部外掛設定區重構為Antigravity原生分組卡片並標註`(plugin)`標籤；修正淺色模式深色區塊；統一`28px`按鈕高度；對話進行中權限按鈕保留展開箭頭；重構克制原生風**上下文視窗**彈出面板 |
-| **Gemini檢視切換體驗** | 首次點選冷啟動；固定頂部留白 | 新增**啟動時背景預載Gemini**（預設開啟），瞬間切換；頂部列按鈕於**Gemini**與**Antigravity**間動態切換；動態量測原生標題列高度，自動適配macOS/Windows/Linux |
-| **完整i18n與原生介面在地化** | 僅外掛控制項跟隨`<html lang>`，無語言選單且未翻譯原生介面 | 原生下拉語言選單（跟隨系統/简体中文/繁體中文/English），預設優先系統語言；安全可逆在地化**446+條Antigravity原生文案與動態對話區**；支援**同步Agent規劃、狀態與對話標題語言**（相容Windows CRLF） |
-| **獨立三平台自動更新與三語文件** | 僅英文文件，更新器指向原專案 | 獨立`L245T/antigravity-plugin`更新器，同時建置`darwin-universal`、`linux-x64`、`win32-x64`更新套件並附完整**English / 简体中文 / 繁體中文（台灣用語）**文件 |
+| **原生分組UI與淺色模式修正** | 偏深色自訂卡片樣式 | 全部外掛設定區重構為Antigravity原生分組卡片並隨語言切換外掛標籤；修正淺色模式深色區塊；統一`28px`按鈕高度；精簡模型面板並自動分組分隔；新增蘋果物理彈簧拖曳吸附思考檔位選擇器（點選/拖曳常駐不消失）；重構克制原生風**上下文視窗**彈出面板 |
+| **Gemini檢視切換體驗** | 首次點選冷啟動；固定頂部留白 | 新增**啟動時背景預載Gemini**（預設開啟）與**切換檢視雙向自動聚焦輸入框**（Gemini `<webview>`與Antigravity Lexical主輸入框）；頂部列按鈕於**Gemini**與**Antigravity**間動態切換；動態量測原生標題列高度，自動適配macOS/Windows/Linux |
+| **完整i18n與原生介面在地化** | 僅外掛控制項跟隨`<html lang>`，無語言選單且未翻譯原生介面 | 原生下拉語言選單（跟隨系統/简体中文/繁體中文/English），預設優先系統語言；零閃爍同步直譯**720+條Antigravity原生文案**（含即時倒數計時、40+組步驟動作詞、懸停提示、內建`/`與`@`選單、用量彈窗與外掛標籤）；支援**同步Agent規劃、狀態與對話標題語言**（相容Windows CRLF） |
+| **選用原生介面問題修正** | 無 | 跨三平台**修正已知原生介面問題**可逆開關（預設開啟）：修正macOS大圖預覽頂部按鈕無法點擊、確認卡卸載後視埠空白/捲動錯位，以及側邊欄對話列與專案資料夾右擊展開DOM中文選單 |
+| **獨立三平台自動更新與三語文件** | 僅英文文件，更新器指向原專案 | 獨立`L245T/antigravity-plugin`更新器，同時建置`darwin-universal`、`linux-x64`、`win32-x64`更新套件並附涵蓋macOS/Linux/Windows的完整**English / 简体中文 / 繁體中文（台灣用語）**文件 |
 
 ## ✨ 核心功能
 
-- **同視窗內嵌Gemini + 背景預載**：點選頂部列按鈕（自動於**Gemini**與**Antigravity**間切換）或自訂快速鍵（預設`Ctrl+Alt+G`）即可瞬間切換檢視；預設背景靜音預載，外部連結由系統預設瀏覽器開啟。
-- **外掛+原生介面雙層i18n（簡中/繁中/英文）**：於**設定 → 外觀 → 語言**透過下拉選單切換，預設跟隨系統語言；安全在地化外掛與Antigravity原生設定頁、權限選單、快速鍵、側邊欄、步驟摘要與檔案變更列（切回英文可無損還原），並可選開啟**同步Agent規劃、狀態與對話標題語言**（透過`~/.gemini/GEMINI.md`維護帶標記規則）。
+- **同視窗內嵌Gemini + 背景預載與自動聚焦**：點選頂部列按鈕（自動於**Gemini**與**Antigravity**間切換）或自訂快速鍵（預設`Ctrl+Alt+G`）即可瞬間切換檢視；預設背景靜音預載，雙向切換自動聚焦輸入游標，外部連結由系統預設瀏覽器開啟。
+- **外掛+原生介面雙層零閃爍i18n（簡中/繁中/英文）**：於**設定 → 外觀 → 語言**透過下拉選單切換，預設跟隨系統語言；安全同步在地化外掛控制項（含用量彈窗與設定頁外掛標籤）與720+條Antigravity原生設定頁、權限選單、快速鍵、側邊欄、即時倒數計時、步驟動作詞、懸停提示與內建`/`、`@`選單（切回英文可無損還原），並可選開啟**同步Agent規劃、狀態與對話標題語言**（透過`~/.gemini/GEMINI.md`維護帶標記規則）。
+- **選用「修正已知原生介面問題」開關**：位於**設定 → 應用程式**（預設開啟，可隨時停用），涵蓋macOS大圖預覽頂欄可點、內嵌確認卡後視埠捲回修正，以及側邊欄對話/專案資料夾右擊展開中文DOM選單。
 - **選用電腦操作（Computer use，Cua Driver 0.68.0）**：支援**整個桌面**或**選定的應用程式**白名單授權，內建SHA-256驗證、7項連線診斷、Redux MCP偵測修正與macOS系統權限一鍵跳轉。[電腦操作指南](docs/zh-TW/COMPUTER_USE.md)。
 - **免擴充功能外部瀏覽器(External browser)**：跨平台自動偵測Chrome、Brave、Edge、Vivaldi、Opera與Chromium，透過Google官方`chrome-devtools-mcp`直連並沿用現有登入狀態。[外部瀏覽器指南](docs/zh-TW/BROWSER_USE.md)。
-- **模型、推理深度與多Agent控制**：獨立模型選擇器與分段推理深度滑桿（依模型記憶檔位）、模型收藏/隱藏/排序/快速鍵、🐝 **Swarm** / 🚀 **Boost** / **Teamwork**快速切換。
+- **模型、推理深度與多Agent控制**：精簡模型選擇器（自動分組細線、收藏/隱藏/排序/快速鍵）、蘋果物理彈簧拖曳吸附思考檔位選擇器（2~5+檔自適應、點選/拖曳常駐展開、依模型記憶檔位）及🐝 **Swarm** / 🚀 **Boost** / **Teamwork**快速切換。
 - **即時用量面板與原生風上下文視窗**：側邊欄獨立**查看用量**彈出面板，輸入框旁提供原生風格的**上下文視窗與Token預算**明細及一鍵插入`/compact`。[上下文視窗說明](docs/zh-TW/CONTEXT_BUDGET.md)。
 - **離線資料庫、專案圖示與側邊欄模式**：內建**資料庫(Library)**支援圖片、PDF、Office、Markdown、音訊/影片、HTML與3D模型純本機離線預覽（[詳情](docs/zh-TW/LIBRARY.md)）；支援自訂專案圖示/Emoji/顏色；支援展開、精簡與游標停駐展開側邊欄。
 - **動態圖示、開機自啟與自動更新**：支援固定或隨檢視動態切換的應用程式與系統匣圖示（macOS提供單色範本選單列圖示）、開機自動啟動、三平台啟動自同步與安全驗證更新。[外掛更新說明](docs/zh-TW/UPDATES.md)。
@@ -125,7 +127,7 @@ cd antigravity-plugin
 ```
 
 - **啟動自動同步**：執行`./linux/install.sh --source-sync`後，透過`~/.local/share/antigravity-plugin/linux/start.sh`啟動即可依內容變更自動同步執行階段；亦可直接從原始碼/解壓目錄執行`./linux/start.sh`進行首次自安裝並啟動。
-- **停用外掛背景服務**：執行`./linux/disable.sh`。詳見[Linux指南](linux/README.md)。
+- **停用外掛背景服務**：執行`./linux/disable.sh`。詳見[Linux指南](linux/README.zh-TW.md)。
 
 ### <img src="assets/logos/windows.svg" width="18" alt="Windows"> Windows 11 x64
 
@@ -138,12 +140,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -L
 ```
 
 - **啟動自動同步**：安裝時加上`-SourceSync`（`.\windows\install.ps1 -SourceSync -Launch`），日後從開始選單開啟**Antigravity (customized)**即會在啟動前自動偵測並同步本機儲存庫更新；亦可直接執行`.\windows\start.ps1 -Launch`攜帶式自安裝啟動。
-- **停用外掛背景服務**：執行`%LOCALAPPDATA%\antigravity-plugin\windows\disable.ps1`。詳見[Windows指南](windows/README.md)。
+- **停用外掛背景服務**：執行`%LOCALAPPDATA%\antigravity-plugin\windows\disable.ps1`。詳見[Windows指南](windows/README.zh-TW.md)。
 
 ## 📚 完整文件
 
 - [macOS使用指南](macos/README.zh-TW.md) · [English](macos/README.md) · [简体中文](macos/README.zh-CN.md)
-- [Linux使用指南](linux/README.md) · [Windows使用指南](windows/README.md)
+- [Linux使用指南](linux/README.zh-TW.md) · [English](linux/README.md) · [简体中文](linux/README.zh-CN.md)
+- [Windows使用指南](windows/README.zh-TW.md) · [English](windows/README.md) · [简体中文](windows/README.zh-CN.md)
 - [電腦操作(Computer use)指南](docs/zh-TW/COMPUTER_USE.md) · [English](docs/COMPUTER_USE.md) · [简体中文](docs/zh/COMPUTER_USE.md)
 - [外部瀏覽器(External browser)指南](docs/zh-TW/BROWSER_USE.md) · [English](docs/BROWSER_USE.md) · [简体中文](docs/zh/BROWSER_USE.md)
 - [設定與使用參考](docs/zh-TW/CONFIGURATION.md) · [English](docs/CONFIGURATION.md) · [简体中文](docs/zh/CONFIGURATION.md)

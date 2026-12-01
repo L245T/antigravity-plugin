@@ -1,7 +1,7 @@
 /* Layout extension for the existing Gemini guest; no session or native API bridge. */
 (() => {
   'use strict';
-  const VERSION='1.2.1';
+  const VERSION='1.2.2';
   const i18n=globalThis.__AGPAI18n;
   const externalURL=globalThis.__AGPA_EXTERNAL_URL__;delete globalThis.__AGPA_EXTERNAL_URL__;
   const icon=globalThis.__AGPA_INLINE_ICON__;
@@ -31,7 +31,7 @@
   fallback.addEventListener('click',returnToApp);
   function installInGuest(settings,createRules,validateExternal){
     const rules=createRules();
-    const VERSION='1.2.1';
+    const VERSION='1.2.2';
     const old=globalThis.__agpaInlineReturn;
     if(old?.version===VERSION){old.configure(settings);return old.status();}
     old?.destroy();
@@ -104,11 +104,47 @@
         button.style.top=top+'px';
       }
     }
+    function focusInput(){
+      if(stopped)return false;
+      const selectors=[
+        'rich-textarea [contenteditable="true"]',
+        '.ql-editor[contenteditable="true"]',
+        '[role="textbox"][contenteditable="true"]',
+        'textarea:not([disabled]):not([readonly])'
+      ];
+      let target=null;
+      for(const sel of selectors){
+        for(const el of document.querySelectorAll(sel)){
+          if(el.closest('[hidden],[aria-hidden="true"],[role="dialog"]'))continue;
+          if(!el.getClientRects().length)continue;
+          target=el;
+          break;
+        }
+        if(target)break;
+      }
+      if(!target||typeof target.focus!=='function')return false;
+      window.focus?.();
+      target.focus({preventScroll:true});
+      if(target.isContentEditable&&typeof window.getSelection==='function'){
+        try{
+          const sel=window.getSelection();
+          if(sel&&(!sel.anchorNode||!target.contains(sel.anchorNode))){
+            const range=document.createRange();
+            range.selectNodeContents(target);
+            range.collapse(false);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        }catch{}
+      }
+      return true;
+    }
     window.addEventListener('resize',place);
     const observer=new MutationObserver(()=>{if(queued||stopped)return;queued=true;queueMicrotask(()=>{queued=false;place();});});
     observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label','hidden']});
     globalThis.__agpaInlineReturn={
       version:VERSION,
+      focusInput,
       configure(next){current=next;if(!style.isConnected)document.head.append(style);if(image.src!==next.icon)image.src=next.icon;if(button.getAttribute('aria-label')!==next.returnLabel)button.setAttribute('aria-label',next.returnLabel);if(button.title!==next.returnLabel)button.title=next.returnLabel;place();},
       status(){return{installed:button.isConnected,anchored:!button.hasAttribute('data-floating'),label:button.textContent};},
       destroy(){stopped=true;observer.disconnect();window.removeEventListener('resize',place);button.removeEventListener('click',activate);window.removeEventListener('keydown',shortcut,true);button.remove();style.remove();delete globalThis.__agpaInlineReturn;}
@@ -126,8 +162,13 @@
       const url=new URL(tracked.getURL());
       const hasTopToggle=!!document.querySelector('[data-agpa-open-gemini]');
       if(url.origin!=='https://gemini.google.com'){installed=false;fallback.hidden=hasTopToggle;return;}
+      const wasInstalled=installed;
       const result=await isolated(`(${installInGuest.toString()})(${JSON.stringify({icon,signal,returnLabel:i18n.t('Return to Antigravity'),toggleShortcut,hideButton:hasTopToggle})},${shortcutFactory.toString()},${externalURL.toString()})`);
       installed=!!result?.installed||hasTopToggle;fallback.hidden=hasTopToggle||installed;
+      if(!wasInstalled&&document.querySelector('[data-agpa-gemini][open]')){
+        tracked?.focus?.();
+        await isolated('globalThis.__agpaInlineReturn?.focusInput?.()');
+      }
     }catch{installed=false;fallback.hidden=!!document.querySelector('[data-agpa-open-gemini]');}
     finally{busy=false;if(rerun&&!destroyed){rerun=false;queueMicrotask(inject);}}
   }
@@ -156,6 +197,13 @@
   const untranslate=i18n.subscribe(inject);
   const api=globalThis.__AGGeminiInline={
     version:VERSION,
+    async focusInput(){
+      if(destroyed||!tracked)return false;
+      try{
+        if(new URL(tracked.getURL()).origin!=='https://gemini.google.com')return false;
+        return !!(await isolated('globalThis.__agpaInlineReturn?.focusInput?.()'));
+      }catch{return false;}
+    },
     async setShortcut(value){if(toggleShortcut===value)return;toggleShortcut=value;await inject();},
     async reapply(){if(!css.isConnected)document.head.append(css);track();await inject();},
     status(){return{version:VERSION,toolbarRemoved:!!css.isConnected,guestButtonInstalled:installed,guestTracked:!!tracked};},

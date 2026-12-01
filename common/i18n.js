@@ -1,7 +1,7 @@
 /* Translation applies only to this integration's controls, never user content. */
 (() => {
  'use strict';
- const VERSION='1.8.8';
+ const VERSION='1.8.9';
  let catalogs=globalThis.__AGPA_TRANSLATIONS__;
  delete globalThis.__AGPA_TRANSLATIONS__;
  if(globalThis.__AGPAI18n?.version===VERSION){globalThis.__AGPAI18n.setCatalogs(catalogs);return;}
@@ -25,6 +25,12 @@
   return matchCatalog(sys)||doc||'en';
  }
  let language=detect();
+ function syncBadges(){
+  const style=document.documentElement?.style;
+  if(!style||typeof style.setProperty!=='function')return;
+  style.setProperty('--agpa-plugin-badge',JSON.stringify(t('Plugin badge')));
+  style.setProperty('--agpa-plugin-nav-badge',JSON.stringify(t('Plugin nav badge')));
+ }
  function t(key,params={}){
   const template=catalogs[language]?.strings[key]??catalogs.en.strings[key]??key;
   return template.replace(/\{(\w+)\}/g,(all,name)=>{const value=params[name];return value===undefined?all:String(typeof value==='function'?value():value);});
@@ -62,7 +68,7 @@
  }
  function refresh(){
   if(stopped)return;const next=detect();
-  if(next!==language){language=next;for(const entry of bindings)write(entry);for(const fn of listeners)fn(language);}
+  if(next!==language){language=next;syncBadges();for(const entry of bindings)write(entry);for(const fn of listeners)fn(language);}
   adoptGemini();
  }
  const schedule=()=>{if(stopped||queued)return;queued=true;queueMicrotask(()=>{queued=false;refresh();});};
@@ -70,13 +76,14 @@
  const controlsObserver=new MutationObserver(schedule);controlsObserver.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-label','title']});
  window.addEventListener('languagechange',schedule);
  globalThis.__AGPAI18n={version:VERSION,t,set,attrs,adoptGemini,normalize,
-  setCatalogs(next){catalogs=next;language=detect();for(const entry of bindings)write(entry);for(const fn of listeners)fn(language);},
-  setPreference(next){preference=typeof next==='string'&&next?next:'system';const resolved=detect();if(resolved!==language){language=resolved;for(const entry of bindings)write(entry);for(const fn of listeners)fn(language);}return language;},
+  setCatalogs(next){catalogs=next;language=detect();syncBadges();for(const entry of bindings)write(entry);for(const fn of listeners)fn(language);},
+  setPreference(next){preference=typeof next==='string'&&next?next:'system';const resolved=detect();if(resolved!==language){language=resolved;syncBadges();for(const entry of bindings)write(entry);for(const fn of listeners)fn(language);}return language;},
   get preference(){return preference;},
   get language(){return language;},
   iconName(id){return catalogs[language]?.icons[id]??catalogs.en.icons[id]??id;},
   subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);},
-  destroy(){stopped=true;localeObserver.disconnect();controlsObserver.disconnect();window.removeEventListener('languagechange',schedule);bindings.clear();listeners.clear();delete globalThis.__AGPAI18n;}
+  destroy(){stopped=true;localeObserver.disconnect();controlsObserver.disconnect();window.removeEventListener('languagechange',schedule);document.documentElement?.style?.removeProperty?.('--agpa-plugin-badge');document.documentElement?.style?.removeProperty?.('--agpa-plugin-nav-badge');bindings.clear();listeners.clear();delete globalThis.__AGPAI18n;}
  };
+ syncBadges();
  adoptGemini();
 })();

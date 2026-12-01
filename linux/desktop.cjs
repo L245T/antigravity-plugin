@@ -21,7 +21,7 @@ const ORIGINALS=path.join(DIRECTORY,'icon-originals');
 const SIZES=[16,24,32,48,64,128,256,512];
 const AUTOSTART=path.join(os.homedir(),'.config','autostart','antigravity-plugin.desktop');
 const ICON_ROOT=path.join(os.homedir(),'.local','share','icons','hicolor');
-let state={version:2,taskbarIcon:'antigravity',startupView:'antigravity',autostart:false,language:'system',syncPlanningLanguage:true,geminiPrewarm:true,toggleShortcut:'Ctrl+Alt+G'};
+let state={version:2,taskbarIcon:'antigravity',startupView:'antigravity',autostart:false,language:'system',syncPlanningLanguage:true,geminiPrewarm:true,nativeWorkarounds:true,toggleShortcut:'Ctrl+Alt+G'};
 let currentView='antigravity',effectiveIcon=null,trayAvailable=false,paused=false;
 const {validate}=require('../common/app-preferences.cjs');
 
@@ -152,6 +152,7 @@ async function setAutostart(enabled){if(typeof enabled!=='boolean')throw Error('
 async function setLanguage(value){if(!['system','zh','zh-TW','en'].includes(value))throw Error('Unsupported language preference.');return savePreferences({language:value});}
 async function setSyncPlanningLanguage(value){if(typeof value!=='boolean')throw Error('Invalid planning language sync preference.');return savePreferences({syncPlanningLanguage:value});}
 async function setGeminiPrewarm(value){if(typeof value!=='boolean')throw Error('Invalid Gemini prewarm preference.');return savePreferences({geminiPrewarm:value});}
+async function setNativeWorkarounds(value){if(typeof value!=='boolean')throw Error('Invalid native workarounds preference.');return savePreferences({nativeWorkarounds:value});}
 async function setView(view){
  if(!['antigravity','gemini'].includes(view))throw Error('Unknown view.');
  currentView=view;lastView=await session.record(view);return renderIcon();
@@ -227,4 +228,4 @@ async function restoreIntegration(){
  await run('/usr/bin/python3',[path.join(__dirname,'sync-tray-icon.py'),'--restore'],{timeout:8000});
  await refresh();return getState();
 }
-module.exports={pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setGeminiPrewarm,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,windowOpened,getState,validate,restoreIntegration};
+module.exports={pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setGeminiPrewarm,setNativeWorkarounds,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,windowOpened,getState,validate,restoreIntegration};

@@ -1,7 +1,7 @@
 /* Same-window Gemini guest. The native Antigravity page stays mounted. */
 (() => {
   "use strict";
-  const VERSION = "1.2.1";
+  const VERSION = "1.2.4";
   const i18n = globalThis.__AGPAI18n;
   const icons = globalThis.__AGPA_SWITCH_ASSETS__;
   const css = globalThis.__AGPA_GEMINI_CSS__;
@@ -26,6 +26,8 @@
     ready = false,
     opener = null,
     prewarmTimer = null,
+    focusTimer = null,
+    focusRaf = null,
     lastURL = GEMINI,
     lastError = null;
   let statusText = null,
@@ -165,13 +167,175 @@
       forward.disabled = !guest.canGoForward();
     } catch {}
   }
+  function cancelPendingFocus() {
+    if (focusTimer) {
+      clearTimeout(focusTimer);
+      focusTimer = null;
+    }
+    if (focusRaf) {
+      cancelAnimationFrame(focusRaf);
+      focusRaf = null;
+    }
+  }
+  function placeCaretAtEnd(el) {
+    if (!el?.isContentEditable || typeof window.getSelection !== "function") {
+      return;
+    }
+    try {
+      const sel = window.getSelection();
+      if (!sel) return;
+      if (sel.anchorNode && el.contains(sel.anchorNode)) return;
+      // For Lexical / ProseMirror editors, anchor inside the last paragraph or text node,
+      // never directly on the root editor div outside <p>.
+      let target = el;
+      if (
+        typeof document.createTreeWalker === "function" &&
+        typeof NodeFilter !== "undefined"
+      ) {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let lastText = null;
+        let cur;
+        while ((cur = walker.nextNode())) {
+          if (cur.nodeValue) lastText = cur;
+        }
+        if (lastText) target = lastText;
+        else if (typeof el.querySelectorAll === "function") {
+          const blocks = el.querySelectorAll("p,div");
+          if (blocks.length) target = blocks[blocks.length - 1];
+        }
+      }
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      range.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch {}
+  }
+  function findNativeComposer() {
+    const selectors = [
+      '.surface-composer [contenteditable="true"][role="combobox"]',
+      '.surface-composer [contenteditable="true"]',
+      '[data-testid="agent-input-box"][contenteditable="true"]',
+      '[data-testid="chat-input"] [contenteditable="true"]',
+      '[data-testid="composer-input"]',
+      '[data-lexical-editor="true"][contenteditable="true"]',
+      '.ProseMirror[contenteditable="true"]',
+      'main [role="combobox"][contenteditable="true"]',
+      'main [role="textbox"][contenteditable="true"]',
+      '[role="textbox"][contenteditable="true"]',
+      'main [contenteditable="true"]',
+      "main textarea:not([disabled]):not([readonly])",
+    ];
+    for (const selector of selectors) {
+      for (const el of document.querySelectorAll(selector)) {
+        if (el.getAttribute?.("aria-disabled") === "true") continue;
+        if (el.closest?.("[data-agpa-gemini],[role=dialog]")) {
+          continue;
+        }
+        if (
+          typeof el.getClientRects === "function" &&
+          !el.getClientRects().length
+        ) {
+          continue;
+        }
+        return el;
+      }
+    }
+    return null;
+  }
+  function focusNativeComposer() {
+    if (destroyed || dialog?.open) return false;
+    const modalOpen = [
+      ...document.querySelectorAll(
+        '[role=dialog][aria-modal="true"]:not([data-agpa-gemini]),dialog[open]:not([data-agpa-gemini])',
+      ),
+    ].some((el) =>
+      typeof el.getClientRects === "function"
+        ? el.getClientRects().length
+        : true,
+    );
+    if (!modalOpen) {
+      const composer = findNativeComposer();
+      if (composer && typeof composer.focus === "function") {
+        button?.blur?.();
+        window.focus?.();
+        if (typeof composer.__lexicalEditor?.focus === "function") {
+          try {
+            composer.__lexicalEditor.focus(undefined, {
+              defaultSelection: "rootEnd",
+            });
+          } catch {}
+        }
+        composer.focus({ preventScroll: true });
+        placeCaretAtEnd(composer);
+        return true;
+      }
+    }
+    if (opener?.isConnected && typeof opener.focus === "function") {
+      opener.focus();
+    } else {
+      button?.focus?.();
+    }
+    return false;
+  }
+  function focusGeminiGuest() {
+    if (destroyed || !dialog?.open || !guest?.isConnected) return;
+    try {
+      guest.focus?.();
+    } catch {}
+    try {
+      const res = globalThis.__AGGeminiInline?.focusInput?.();
+      if (res && typeof res.catch === "function") res.catch(() => {});
+    } catch {}
+  }
+  function scheduleFocusGemini() {
+    cancelPendingFocus();
+    const run = () => {
+      if (destroyed || !dialog?.open || !guest?.isConnected) return;
+      focusGeminiGuest();
+    };
+    if (typeof requestAnimationFrame === "function") {
+      focusRaf = requestAnimationFrame(() => {
+        focusRaf = null;
+        run();
+      });
+    } else {
+      run();
+    }
+    focusTimer = setTimeout(() => {
+      focusTimer = null;
+      run();
+    }, 90);
+  }
+  function scheduleFocusNative() {
+    cancelPendingFocus();
+    const run = () => {
+      if (destroyed || dialog?.open) return;
+      const composer = findNativeComposer();
+      if (composer && document.activeElement === composer) return;
+      focusNativeComposer();
+    };
+    focusNativeComposer();
+    if (typeof requestAnimationFrame === "function") {
+      focusRaf = requestAnimationFrame(() => {
+        focusRaf = null;
+        run();
+      });
+    }
+    focusTimer = setTimeout(() => {
+      focusTimer = null;
+      run();
+    }, 80);
+  }
   function hide() {
     if (!dialog?.open) return;
+    try {
+      guest?.blur?.();
+    } catch {}
     dialog.close();
     syncButton();
     // Do not remove the guest: its page, draft, and session survive switching.
-    if (opener?.isConnected) opener.focus();
-    else button?.focus();
+    scheduleFocusNative();
   }
   function create() {
     dialog = el("dialog", {
@@ -252,6 +416,7 @@
       ready = true;
       lastError = null;
       update();
+      if (dialog?.open) scheduleFocusGemini();
     });
     listen(guest, "did-start-loading", () => {
       i18n.set(statusText, "Loading…");
@@ -331,6 +496,7 @@
     if (!dialog.open) dialog.show();
     syncButton();
     update();
+    scheduleFocusGemini();
   }
   listen(window, "resize", syncTopOffset);
   const observer = new MutationObserver(applyButton);
@@ -367,6 +533,7 @@
     },
     destroy() {
       destroyed = true;
+      cancelPendingFocus();
       if (prewarmTimer) {
         clearTimeout(prewarmTimer);
         prewarmTimer = null;

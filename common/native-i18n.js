@@ -1,7 +1,7 @@
 /* Safe, reversible zh/zh-TW localization for native Antigravity UI chrome. */
 (() => {
   "use strict";
-  const VERSION = "1.1.2";
+  const VERSION = "1.2.1";
   let catalogs = globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   delete globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   if (globalThis.__AGPANativeI18n?.version === VERSION) {
@@ -12,17 +12,37 @@
   const i18n = globalThis.__AGPAI18n;
   if (!i18n || !catalogs) return;
 
-  const CHROME_SELECTOR = [
-    "[data-testid=sidebar-split]",
-    "[data-testid=pane-titlebar-toolbar]",
-    "[data-testid=title-menu-bar]",
+  const TOOLTIP_SELECTOR = [
+    "[role=tooltip]",
+    "[data-tooltip-popup]",
+    "[data-preview-card-popup]",
+    "[data-hover-card-popup]",
+    ".react-tooltip",
+  ].join(",");
+
+  const POPUP_SELECTOR = [
     "[role=dialog]",
     "[role=menu]",
     "[role=listbox]",
     "[role=tooltip]",
     "[data-select-popup]",
     "[data-popover-popup]",
+    "[data-tooltip-popup]",
+    "[data-menu-popup]",
+    "[data-preview-card-popup]",
+    "[data-hover-card-popup]",
+    "[data-popup]",
+    "[data-floating-ui-portal]",
     "[data-radix-popper-content-wrapper]",
+    "[data-side]",
+    ".react-tooltip",
+  ].join(",");
+
+  const CHROME_SELECTOR = [
+    "[data-testid=sidebar-split]",
+    "[data-testid=pane-titlebar-toolbar]",
+    "[data-testid=title-menu-bar]",
+    POPUP_SELECTOR,
   ].join(",");
 
   const SKIP_SELECTOR = [
@@ -53,6 +73,8 @@
     "[contenteditable=true]",
   ].join(",");
 
+  const MODEL_PANEL_CHROME_ALLOWED = new Set(["Model", "Upgrade"]);
+
   const PROSE_SKIP_SELECTOR =
     ".prose,[class*=markdown],[class*=Markdown],[data-testid*=user-input],[data-testid*=message-content]";
 
@@ -64,7 +86,133 @@
     "Just now",
     "No automations yet",
     "No conversations yet",
+    "Waiting for user input",
+    "Waiting for approval",
+    "Waiting for permission",
+    "Waiting for command",
+    "Waiting for background task",
+    "Waiting for subagent",
+    "Running in background",
+    "Background task",
+    "Thinking",
+    "Working",
+    "Worked",
+    "Waiting",
+    "Completed",
+    "Cancelled",
+    "Canceled",
+    "Failed",
+    "Skipped",
+    "Pending",
+    "In progress",
+    "Timed out",
+    "Outside of Project",
+    "Not in Project",
+    "Yes, allow this time",
+    "No (tell the agent what to do instead)",
+    "Queued Messages",
+    "Queued Message",
+    "Sends after agent finishes working",
+    "Quote",
+    "Side Question",
   ]);
+
+  const STEP_ACTION_VERBS = {
+    Searched: ["已搜索", "已搜尋"],
+    Searching: ["正在搜索", "正在搜尋"],
+    Edited: ["已编辑", "已編輯"],
+    Editing: ["正在编辑", "正在編輯"],
+    Read: ["已读取", "已讀取"],
+    Reading: ["正在读取", "正在讀取"],
+    Viewed: ["已查看", "已檢視"],
+    Viewing: ["正在查看", "正在檢視"],
+    Created: ["已创建", "已建立"],
+    Creating: ["正在创建", "正在建立"],
+    Wrote: ["已写入", "已寫入"],
+    Writing: ["正在写入", "正在寫入"],
+    Updated: ["已更新", "已更新"],
+    Updating: ["正在更新", "正在更新"],
+    Modified: ["已修改", "已修改"],
+    Modifying: ["正在修改", "正在修改"],
+    Deleted: ["已删除", "已刪除"],
+    Deleting: ["正在删除", "正在刪除"],
+    Removed: ["已移除", "已移除"],
+    Removing: ["正在移除", "正在移除"],
+    Analyzed: ["已分析", "已分析"],
+    Analyzing: ["正在分析", "正在分析"],
+    Inspected: ["已检查", "已檢查"],
+    Inspecting: ["正在检查", "正在檢查"],
+    Checked: ["已检查", "已檢查"],
+    Checking: ["正在检查", "正在檢查"],
+    Verified: ["已验证", "已驗證"],
+    Verifying: ["正在验证", "正在驗證"],
+    Tested: ["已测试", "已測試"],
+    Testing: ["正在测试", "正在測試"],
+    Ran: ["已运行", "已執行"],
+    Running: ["正在运行", "正在執行"],
+    Executed: ["已执行", "已執行"],
+    Executing: ["正在执行", "正在執行"],
+    Listed: ["已列出", "已列出"],
+    Listing: ["正在列出", "正在列出"],
+    Explored: ["已浏览", "已瀏覽"],
+    Exploring: ["正在浏览", "正在瀏覽"],
+    Found: ["已找到", "已找到"],
+    Finding: ["正在查找", "正在尋找"],
+    Fetched: ["已获取", "已取得"],
+    Fetching: ["正在获取", "正在取得"],
+    Downloaded: ["已下载", "已下載"],
+    Downloading: ["正在下载", "正在下載"],
+    Uploaded: ["已上传", "已上傳"],
+    Uploading: ["正在上传", "正在上傳"],
+    Called: ["已调用", "已呼叫"],
+    Calling: ["正在调用", "正在呼叫"],
+    Invoked: ["已调用", "已呼叫"],
+    Invoking: ["正在调用", "正在呼叫"],
+    Browsed: ["已浏览", "已瀏覽"],
+    Browsing: ["正在浏览", "正在瀏覽"],
+    Navigated: ["已访问", "已前往"],
+    Navigating: ["正在访问", "正在前往"],
+    Opened: ["已打开", "已開啟"],
+    Opening: ["正在打开", "正在開啟"],
+    Closed: ["已关闭", "已關閉"],
+    Saved: ["已保存", "已儲存"],
+    Saving: ["正在保存", "正在儲存"],
+    Built: ["已构建", "已建置"],
+    Building: ["正在构建", "正在建置"],
+    Compiled: ["已编译", "已編譯"],
+    Compiling: ["正在编译", "正在編譯"],
+    Installed: ["已安装", "已安裝"],
+    Installing: ["正在安装", "正在安裝"],
+    Loading: ["正在加载", "正在載入"],
+    Loaded: ["已加载", "已載入"],
+    Planned: ["已规划", "已規劃"],
+    Planning: ["正在规划", "正在規劃"],
+    Reviewed: ["已审查", "已審查"],
+    Reviewing: ["正在审查", "正在審查"],
+    Summarized: ["已总结", "已摘要"],
+    Summarizing: ["正在总结", "正在摘要"],
+    Generated: ["已生成", "已產生"],
+    Generating: ["正在生成", "正在產生"],
+    Delegated: ["已委派", "已委派"],
+    Delegating: ["正在委派", "正在委派"],
+    Launched: ["已启动", "已啟動"],
+    Launching: ["正在启动", "正在啟動"],
+    Started: ["已启动", "已啟動"],
+    Starting: ["正在启动", "正在啟動"],
+    Stopped: ["已停止", "已停止"],
+    Killed: ["已终止", "已終止"],
+    Scheduled: ["已计划", "已排程"],
+    Sent: ["已发送", "已傳送"],
+    Sending: ["正在发送", "正在傳送"],
+    Messaged: ["已发消息给", "已傳訊息給"],
+    Asked: ["已询问", "已詢問"],
+    Renamed: ["已重命名", "已重新命名"],
+    Moved: ["已移动", "已移動"],
+    Copied: ["已复制", "已複製"],
+  };
+  const STEP_ACTION_PREFIX_RE = new RegExp(
+    "^(" + Object.keys(STEP_ACTION_VERBS).join("|") + ")\\s+(.+)$",
+  );
 
   const MAIN_BUTTON_ALLOWED = new Set([
     "Review",
@@ -86,6 +234,10 @@
     "Retry",
     "Continue",
     "Stop",
+    "Skip",
+    "Submit",
+    "Confirm",
+    "Cancel",
     "Copy",
     "Copied",
     "Copied!",
@@ -94,6 +246,10 @@
     "Working",
     "Thinking",
     "Worked",
+    "Expand",
+    "Collapse",
+    "Show more",
+    "Show less",
     "New Automation",
     "Create Automation",
     "Installed",
@@ -106,6 +262,11 @@
     "MCP Servers",
     "Plugins",
     "Extensions",
+    "Quote",
+    "Side Question",
+    "Advanced Settings",
+    "Send now",
+    "Send Now",
   ]);
 
   const ACTIVITY_CLAUSES = {
@@ -213,8 +374,31 @@
     return out.join("、");
   }
 
-  function translateDynamic(trimmed, lang) {
+  function formatTimestampFragment(raw, isTw) {
+    const trimmed = raw.trim();
+    if (/^Today$/i.test(trimmed)) return "今天";
+    if (/^Yesterday$/i.test(trimmed)) return "昨天";
+    if (/^Just now$/i.test(trimmed)) return isTw ? "剛剛" : "刚刚";
+    const ago = /^(\d+)(s|m|h|d|w)\s+ago$/i.exec(trimmed);
+    if (ago) {
+      const unitMap = isTw
+        ? { s: "秒前", m: "分鐘前", h: "小時前", d: "天前", w: "週前" }
+        : { s: "秒前", m: "分钟前", h: "小时前", d: "天前", w: "周前" };
+      return ago[1] + unitMap[ago[2].toLowerCase()];
+    }
+    if (
+      /^(?:\d{1,2}:\d{2}(?:\s*[AP]M)?|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}(?:,?\s*\d{4})?|\d{4}-\d{2}-\d{2})$/i.test(
+        trimmed,
+      )
+    ) {
+      return trimmed;
+    }
+    return null;
+  }
+
+  function translateDynamic(trimmed, lang, allowStepActions = false) {
     const isTw = lang === "zh-TW";
+    const idx = isTw ? 1 : 0;
     const plan = /^Your plan:\s*(.+)$/.exec(trimmed);
     if (plan) return `${isTw ? "目前方案：" : "当前方案："}${plan[1]}`;
 
@@ -231,11 +415,41 @@
       if (dur) return `${isTw ? "耗時" : "耗时"}${dur}`;
     }
 
+    const workingFor = /^Working for\s+(.+)$/.exec(trimmed);
+    if (workingFor) {
+      const dur = formatDuration(workingFor[1], isTw);
+      if (dur) return `${isTw ? "處理中" : "处理中"}${dur}`;
+    }
+
     const thought = /^Thought for\s+(.+)$/.exec(trimmed);
     if (thought) {
       const dur = formatDuration(thought[1], isTw);
       if (dur) return `思考${dur}`;
     }
+
+    const thinkingFor = /^Thinking for\s+(.+)$/.exec(trimmed);
+    if (thinkingFor) {
+      const dur = formatDuration(thinkingFor[1], isTw);
+      if (dur) return `思考中${dur}`;
+    }
+
+    const runningFor = /^Running for\s+(.+)$/.exec(trimmed);
+    if (runningFor) {
+      const dur = formatDuration(runningFor[1], isTw);
+      if (dur) return `${isTw ? "執行中" : "运行中"}${dur}`;
+    }
+
+    const waitingFor = /^Waiting for\s+(.+)$/.exec(trimmed);
+    if (waitingFor) {
+      const dur = formatDuration(waitingFor[1], isTw);
+      if (dur) return `已等待${dur}`;
+    }
+
+    if (trimmed === "Thinking for") return "思考中";
+    if (trimmed === "Thought for") return "思考";
+    if (trimmed === "Worked for") return isTw ? "耗時" : "耗时";
+    if (trimmed === "Working for") return isTw ? "處理中" : "处理中";
+    if (trimmed === "Running for") return isTw ? "執行中" : "运行中";
 
     const steps =
       /^(\d+)\/(\d+)\s+steps?(?:\s*·\s*(\d+)\s+failed)?(?:\s*·\s*(\d+)\s+skipped)?$/.exec(
@@ -262,10 +476,59 @@
       if (dur) return isTw ? `將於${dur}後重設` : `将于${dur}后重置`;
     }
 
-    return translateActivitySummary(trimmed, isTw);
+    const updatedAt = /^(Last\s+updated|Updated|Created)\s+(.+)$/i.exec(trimmed);
+    if (updatedAt) {
+      const ts = formatTimestampFragment(updatedAt[2], isTw);
+      if (ts) {
+        const prefix =
+          updatedAt[1].toLowerCase() === "created"
+            ? isTw
+              ? "建立於"
+              : "创建于"
+            : updatedAt[1].toLowerCase().startsWith("last")
+              ? isTw
+                ? "最後更新於"
+                : "最后更新于"
+              : isTw
+                ? "更新於"
+                : "更新于";
+        return prefix + ts;
+      }
+    }
+
+    const exited = /^((?:·\s*)?)Exited with code\s+(-?\d+)$/i.exec(trimmed);
+    if (exited) {
+      return `${exited[1]}${isTw ? "結束代碼" : "退出码"}${exited[2]}`;
+    }
+
+    if (trimmed.startsWith("(Preview & Quota Heavy) Run a swarm:")) {
+      return isTw
+        ? "（預覽且高配額消耗）啟動Swarm：多個Agent在各自對話中並行協作完成同一任務。"
+        : "（预览且高配额消耗）启动Swarm：多个Agent在各自对话中并行协作完成同一任务。";
+    }
+
+    const summary = translateActivitySummary(trimmed, isTw);
+    if (summary) return summary;
+
+    if (allowStepActions) {
+      if (Object.hasOwn(STEP_ACTION_VERBS, trimmed)) {
+        return STEP_ACTION_VERBS[trimmed][idx];
+      }
+      const stepPrefix = STEP_ACTION_PREFIX_RE.exec(trimmed);
+      if (stepPrefix) {
+        return STEP_ACTION_VERBS[stepPrefix[1]][idx] + stepPrefix[2];
+      }
+    }
+    return null;
   }
 
-  function translateString(raw, lang, mode = "chrome", isButton = false) {
+  function translateString(
+    raw,
+    lang,
+    mode = "chrome",
+    isButton = false,
+    allowStepActions = false,
+  ) {
     const table = catalogs?.[lang];
     if (!table || typeof raw !== "string") return null;
     const trimmed = raw.trim();
@@ -273,7 +536,7 @@
     let out;
     if (mode === "chrome") {
       if (Object.hasOwn(table, trimmed)) out = table[trimmed];
-      else out = translateDynamic(trimmed, lang);
+      else out = translateDynamic(trimmed, lang, allowStepActions);
     } else {
       if (MAIN_EXACT_ALLOWED.has(trimmed) && Object.hasOwn(table, trimmed)) {
         out = table[trimmed];
@@ -284,7 +547,7 @@
       ) {
         out = table[trimmed];
       } else {
-        out = translateDynamic(trimmed, lang);
+        out = translateDynamic(trimmed, lang, allowStepActions);
       }
     }
     if (!out) return null;
@@ -335,7 +598,19 @@
   function processTextNode(node, lang, mode) {
     const parent = node.parentElement;
     if (!parent || typeof parent.closest !== "function") return;
-    if (parent.closest(SKIP_SELECTOR)) return;
+    const inTooltip = !!parent.closest(TOOLTIP_SELECTOR);
+    const inModelPanel =
+      !inTooltip && !!parent.closest("[data-testid=model-selector-panel]");
+    if (inModelPanel) {
+      if (
+        parent.closest(
+          "[role=menuitem],[role=menuitemradio],[data-agpa-model-ui],[data-agpa-effort-ui]",
+        )
+      )
+        return;
+    } else if (!inTooltip && parent.closest(SKIP_SELECTOR)) {
+      return;
+    }
     if (mode === "main" && parent.closest(PROSE_SKIP_SELECTOR)) return;
     let entry = tracked.get(node);
     const current = node.nodeValue;
@@ -343,9 +618,23 @@
       entry.original = current;
     }
     const source = entry ? entry.original : current;
+    if (inModelPanel && !MODEL_PANEL_CHROME_ALLOWED.has(source.trim())) return;
     const isButton =
       mode === "main" && !!parent.closest("button,[role=button],[role=tab],a");
-    const next = translateString(source, lang, mode, isButton);
+    const allowStepActions =
+      !inModelPanel &&
+      !parent.closest(PROSE_SKIP_SELECTOR) &&
+      !parent.closest(POPUP_SELECTOR) &&
+      !parent.closest(
+        "[data-testid=pane-titlebar-toolbar],[data-testid=title-menu-bar],nav,aside",
+      );
+    const next = translateString(
+      source,
+      lang,
+      inModelPanel ? "chrome" : mode,
+      isButton,
+      allowStepActions,
+    );
     if (!next) {
       if (entry && current !== entry.original) node.nodeValue = entry.original;
       return;
@@ -431,15 +720,85 @@
     }, 30);
   }
 
+  function translatePopupImmediate(node, lang) {
+    if (!node || node.nodeType !== 1) return false;
+    const isTooltip =
+      (typeof node.matches === "function" && node.matches(TOOLTIP_SELECTOR)) ||
+      (typeof node.closest === "function" && !!node.closest(TOOLTIP_SELECTOR));
+    const inModelPanel =
+      !isTooltip &&
+      typeof node.closest === "function" &&
+      !!node.closest("[data-testid=model-selector-panel]");
+    if (
+      !isTooltip &&
+      !inModelPanel &&
+      typeof node.closest === "function" &&
+      node.closest(SKIP_SELECTOR)
+    ) {
+      return false;
+    }
+    if (
+      (typeof node.matches === "function" && node.matches(POPUP_SELECTOR)) ||
+      (typeof node.closest === "function" && node.closest(POPUP_SELECTOR))
+    ) {
+      walkRoot(node, lang, "chrome");
+      return true;
+    }
+    if (typeof node.querySelectorAll === "function") {
+      const popups = node.querySelectorAll(POPUP_SELECTOR);
+      if (popups.length) {
+        for (const popup of popups) {
+          if (typeof popup.closest === "function" && popup.closest(SKIP_SELECTOR)) {
+            continue;
+          }
+          walkRoot(popup, lang, "chrome");
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
   const observer = new MutationObserver((records) => {
     if (stopped) return;
     const lang = i18n.language;
     if (lang !== "zh" && lang !== "zh-TW") return;
+    let needSchedule = false;
     for (const r of records) {
+      if (r.type === "childList" && r.addedNodes && r.addedNodes.length) {
+        let handledAllPopup = true;
+        for (const added of r.addedNodes) {
+          if (added.nodeType === 1) {
+            if (!translatePopupImmediate(added, lang)) handledAllPopup = false;
+          } else if (
+            added.nodeType === 3 &&
+            r.target?.nodeType === 1 &&
+            typeof r.target.closest === "function" &&
+            r.target.closest(POPUP_SELECTOR) &&
+            !r.target.closest(SKIP_SELECTOR)
+          ) {
+            processTextNode(added, lang, "chrome");
+          } else {
+            handledAllPopup = false;
+          }
+        }
+        if (handledAllPopup) continue;
+      }
       const target =
         r.target.nodeType === 1 ? r.target : r.target.parentElement;
       if (!target || typeof target.closest !== "function") continue;
       if (r.type !== "attributes" && target.closest(SKIP_SELECTOR)) continue;
+      if (r.type === "characterData") {
+        if (target.closest(POPUP_SELECTOR) || target.closest(CHROME_SELECTOR)) {
+          processTextNode(r.target, lang, "chrome");
+          continue;
+        }
+        if (!target.closest(PROSE_SKIP_SELECTOR)) {
+          processTextNode(r.target, lang, "main");
+          continue;
+        }
+        continue;
+      }
       if (
         r.type !== "attributes" &&
         !target.closest(CHROME_SELECTOR) &&
@@ -447,9 +806,9 @@
       ) {
         continue;
       }
-      schedule();
-      return;
+      needSchedule = true;
     }
+    if (needSchedule) schedule();
   });
   observer.observe(document.body, {
     subtree: true,

@@ -194,6 +194,10 @@ const NATIVE_I18N = fs.readFileSync(path.join(BASE, "native-i18n.js"), "utf8");
 const NATIVE_TRANSLATIONS = JSON.parse(
   fs.readFileSync(path.join(BASE, "native-locales.json"), "utf8"),
 );
+const NATIVE_WORKAROUNDS = fs.readFileSync(
+  path.join(BASE, "native-workarounds.js"),
+  "utf8",
+);
 const WINDOW_CHROME = fs.readFileSync(
   path.join(BASE, "window-chrome.css"),
   "utf8",
@@ -610,6 +614,14 @@ class Client {
       if (!(await this.evaluate("!!globalThis.__AGNativeMcp")))
         await this.evaluate(NATIVE_MCP);
       if (
+        (await this.evaluate("globalThis.__AGNativeWorkarounds?.version")) !==
+        versions.nativeWorkarounds
+      ) {
+        await this.evaluate(
+          `globalThis.__AGPA_NATIVE_WORKAROUNDS__=${JSON.stringify(desktopIcon.getState().nativeWorkarounds !== false)};\n${NATIVE_WORKAROUNDS}`,
+        );
+      }
+      if (
         (await this.evaluate("globalThis.__AGSettingsNavigation?.version")) !==
         versions.settingsNavigation
       )
@@ -714,7 +726,7 @@ class Client {
    globalThis.__AGHeaderPlacement?.destroy();
    globalThis.__AGLibrary?.destroy();globalThis.__AGWorkspace?.destroy();
    globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGComputerUse?.destroy();
-   globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();
+   globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGNativeWorkarounds?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();
    await globalThis.__AGGeminiInline?.destroy();
    globalThis.__AGProjectAppearance?.destroy();globalThis.__AGProjectPresentation?.destroy();
    document.getElementById('agpa-window-chrome-styles')?.remove();
@@ -792,6 +804,7 @@ class Client {
         setLanguage: ["system", "zh", "zh-TW", "en"],
         setSyncPlanningLanguage: [true, false],
         setGeminiPrewarm: [true, false],
+        setNativeWorkarounds: [true, false],
         languageResolved: ["zh", "zh-TW", "en", "de", "es", "fr", "it", "ja"],
         viewChanged: ["antigravity", "gemini"],
       };
@@ -841,6 +854,16 @@ class Client {
             await c
               .evaluate(
                 `globalThis.__AGGeminiSwitch?.setPrewarm?.(${JSON.stringify(payload.value)})`,
+              )
+              .catch(() => {});
+          return next;
+        }
+        if (payload.action === "setNativeWorkarounds") {
+          const next = await desktopIcon.setNativeWorkarounds(payload.value);
+          for (const c of clients.values())
+            await c
+              .evaluate(
+                `globalThis.__AGNativeWorkarounds?.setEnabled?.(${JSON.stringify(payload.value)})`,
               )
               .catch(() => {});
           return next;

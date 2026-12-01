@@ -1,7 +1,7 @@
 /* Local application appearance and startup preferences in native Settings. */
 (() => {
   "use strict";
-  const VERSION = "1.1.2";
+  const VERSION = "1.1.4";
   const i18n = globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_APP_SETTINGS__ || {
     version: 2,
@@ -49,7 +49,7 @@
     text: `
   .agpa-app-icon-section {display:flex;flex-direction:column;gap:8px;margin-top:20px;color:var(--foreground,#0a0a0c)}
   .agpa-app-icon-section > h3 {display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;line-height:1.4;margin:0;color:var(--foreground,#0a0a0c)}
-  .agpa-app-icon-section > h3::after {content:"(plugin)" / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3)}
+  .agpa-app-icon-section > h3::after {content:var(--agpa-plugin-badge,"(plugin)") / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3)}
   .agpa-native-card {display:flex;flex-direction:column;border:1px solid var(--border,rgba(10,10,12,.08));border-radius:12px;background:var(--card,var(--background,#fff));overflow:hidden}
   .agpa-native-row {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 16px}
   .agpa-native-row + .agpa-native-row {border-top:1px solid var(--border,rgba(10,10,12,.08))}
@@ -122,6 +122,13 @@
     if (prewarm) {
       prewarm.checked = state.geminiPrewarm !== false;
       prewarm.disabled = busy;
+    }
+    const workarounds = startupSection?.querySelector(
+      "[data-agpa-native-workarounds]",
+    );
+    if (workarounds) {
+      workarounds.checked = state.nativeWorkarounds !== false;
+      workarounds.disabled = busy;
     }
     const syncPlanning = languageSection?.querySelector(
       "[data-agpa-sync-planning-language]",
@@ -514,6 +521,31 @@
               }),
             ),
           ),
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "label",
+              { class: "agpa-autostart-row" },
+              node(
+                "div",
+                { class: "agpa-native-row-copy" },
+                node("span", {
+                  class: "agpa-native-row-title",
+                  text: "Fix known native UI bugs",
+                }),
+                node("p", {
+                  class: "agpa-app-icon-description",
+                  text: "Keep media lightbox top buttons clickable and recover blank scroll jumps after submitting confirmation cards.",
+                }),
+              ),
+              node("input", {
+                type: "checkbox",
+                "data-agpa-native-workarounds": "",
+                "aria-label": "Fix known native UI bugs",
+              }),
+            ),
+          ),
         ),
         node("p", {
           class: "agpa-app-icon-status",
@@ -530,6 +562,11 @@
         .querySelector("[data-agpa-gemini-prewarm]")
         .addEventListener("change", (e) =>
           choose("setGeminiPrewarm", e.target.checked),
+        );
+      startupSection
+        .querySelector("[data-agpa-native-workarounds]")
+        .addEventListener("change", (e) =>
+          choose("setNativeWorkarounds", e.target.checked),
         );
     }
     if (shortcuts && !shortcutSection) {
