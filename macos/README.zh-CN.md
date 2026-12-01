@@ -4,7 +4,7 @@
 
 # Antigravity Plugin macOS使用指南
 
-面向Apple Silicon（`arm64`）与Intel（`x64`）Mac的[Antigravity Plugin](https://github.com/L245T/antigravity-plugin)完整适配版（基于上游[Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)）。
+面向Apple Silicon(`arm64`)与Intel(`x64`)Mac的[Antigravity Plugin](https://github.com/L245T/antigravity-plugin)完整适配版（基于上游[Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)）。
 
 ## 环境要求
 
@@ -41,7 +41,7 @@ chmod +x macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
 
 安装完成后，可通过以下任意方式启动**Antigravity (Customized)**：
 
-- **聚焦搜索（Spotlight）**：`Cmd+Space`搜索`Antigravity (Customized)`
+- **聚焦搜索(Spotlight)**：`Cmd+Space`搜索`Antigravity (Customized)`
 - **访达 / 启动台**：打开`~/Applications/Antigravity (Customized).app`
 - **终端**：运行`./macos/start.sh`
 
@@ -52,12 +52,12 @@ chmod +x macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
 
 - **原生macOS视觉与界面汉化**：所有插件设置区统一为原生Antigravity分组卡片样式并标注`(plugin)`标签；支持简体中文 / 繁體中文 / English下拉切换、446+条原生界面汉化与Agent规划/标题语言联动。
 - **Gemini同窗与热静默预热**：默认在后台静默预热Gemini视图，切入后顶部栏按钮自动变为**Antigravity**一键返回。
-- **动态Dock与单色菜单栏托盘图标**：通过本地回环临时调试通道（`--inspect=127.0.0.1:0`，附着完成后立即关闭）实时同步macOS程序坞彩色图标（`app.dock.setIcon`）与原生单色模板菜单栏图标（`setTemplateImage(true)`）。
+- **动态Dock与单色菜单栏托盘图标**：通过本地回环临时调试通道（`--inspect=127.0.0.1:0`，附着完成后立即关闭）实时同步macOS程序坞彩色图标(`app.dock.setIcon`)与原生单色模板菜单栏图标（`setTemplateImage(true)`）。
 - **开机自启与后台守护**：使用标准用户级LaunchAgent管理：
   - `~/Library/LaunchAgents/com.antigravity-plugin.helper.plist`
   - `~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`
 - **外部浏览器**：自动发现`/Applications`与`~/Applications`中的Brave、Chrome、Edge、Vivaldi、Opera、Chromium，免扩展接入Chrome DevTools MCP。
-- **电脑操作（Computer use）**：自动下载并校验官方macOS通用架构驱动（`cua-driver-rs-0.68.0-darwin-universal-binary.tar.gz`），以直连模式（`--direct`）运行，并在设置页内置**辅助功能**与**录屏与系统录音**快捷跳转按钮。详见[电脑操作指南](../docs/zh/COMPUTER_USE.md)。
+- **电脑操作(Computer use)**：自动下载并校验官方macOS通用架构驱动(`cua-driver-rs-0.68.0-darwin-universal-binary.tar.gz`)，以直连模式(`--direct`)运行，并在设置页内置**辅助功能**与**录屏与系统录音**快捷跳转按钮。详见[电脑操作指南](../docs/zh/COMPUTER_USE.md)。
 - **插件自动更新**：支持通过`L245T/antigravity-plugin`的`darwin-universal`发行包检查与安全更新，详见[插件更新说明](../docs/zh/UPDATES.md)。
 
 ## 本地数据路径

@@ -4,7 +4,7 @@
 
 # Antigravity Plugin macOS使用指南
 
-面向Apple Silicon（`arm64`）與Intel（`x64`）Mac的[Antigravity Plugin](https://github.com/L245T/antigravity-plugin)完整適配版（基於上游[Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)）。
+面向Apple Silicon(`arm64`)與Intel(`x64`)Mac的[Antigravity Plugin](https://github.com/L245T/antigravity-plugin)完整適配版（基於上游[Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)）。
 
 ## 環境需求
 
@@ -52,12 +52,12 @@ chmod +x macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
 
 - **原生macOS視覺與介面在地化**：所有外掛設定區統一為原生Antigravity分組卡片樣式並標註`(plugin)`標籤；支援简体中文 / 繁體中文 / English下拉切換、446+條原生介面翻譯與Agent規劃/標題語言連動。
 - **Gemini同視窗與背景預載**：預設於背景靜音預載Gemini檢視，切入後頂部列按鈕自動變為**Antigravity**一鍵返回。
-- **動態Dock與單色選單列圖示**：透過本機回環臨時除錯通道（`--inspect=127.0.0.1:0`，附著完成後立即關閉）即時同步macOS Dock彩色圖示（`app.dock.setIcon`）與原生單色範本選單列圖示（`setTemplateImage(true)`）。
+- **動態Dock與單色選單列圖示**：透過本機回環臨時除錯通道（`--inspect=127.0.0.1:0`，附著完成後立即關閉）即時同步macOS Dock彩色圖示(`app.dock.setIcon`)與原生單色範本選單列圖示（`setTemplateImage(true)`）。
 - **開機自啟與背景常駐**：使用標準使用者層級LaunchAgent管理：
   - `~/Library/LaunchAgents/com.antigravity-plugin.helper.plist`
   - `~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`
 - **外部瀏覽器**：自動偵測`/Applications`與`~/Applications`中的Brave、Chrome、Edge、Vivaldi、Opera、Chromium，免擴充功能接入Chrome DevTools MCP。
-- **電腦操作（Computer use）**：自動下載並驗證官方macOS通用架構驅動（`cua-driver-rs-0.68.0-darwin-universal-binary.tar.gz`），以直連模式（`--direct`）執行，並在設定頁內建**輔助使用**與**螢幕錄製與系統音訊錄製**快速開啟按鈕。詳見[電腦操作指南](../docs/zh-TW/COMPUTER_USE.md)。
+- **電腦操作(Computer use)**：自動下載並驗證官方macOS通用架構驅動(`cua-driver-rs-0.68.0-darwin-universal-binary.tar.gz`)，以直連模式(`--direct`)執行，並在設定頁內建**輔助使用**與**螢幕錄製與系統音訊錄製**快速開啟按鈕。詳見[電腦操作指南](../docs/zh-TW/COMPUTER_USE.md)。
 - **外掛自動更新**：支援透過`L245T/antigravity-plugin`的`darwin-universal`發行套件檢查與安全更新，詳見[外掛更新說明](../docs/zh-TW/UPDATES.md)。
 
 ## 本機資料路徑

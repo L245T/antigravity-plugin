@@ -32,6 +32,16 @@
 | 🐧 Linux x86-64 | [Linux Guide](linux/README.md) | **Ported & unit-tested** (all shared enhancements + `linux/bootstrap.cjs` & `linux/start.sh`) |
 | <img src="assets/logos/windows.svg" width="18" alt="Windows"> Windows 11 x64 | [Windows Guide](windows/README.md) | **Ported & unit-tested** (all shared enhancements + `windows/bootstrap.cjs` & `windows/start.ps1`) |
 
+## 🛡️ Architecture & Trust Boundaries
+
+<p align="center">
+  <img src="docs/images/architecture.svg" alt="Electron Dual-Process Trust Boundary & Controlled Local Interfaces" width="100%">
+</p>
+
+- **Zero binary or traffic tampering**: The official Electron installer, `app.asar`, security fuses, OS code signature, credentials, and conversation database remain untouched; all cloud API & quota traffic stays direct over HTTPS to Google.
+- **Strictly scoped local interfaces (`127.0.0.1`)**: Runs as a separate local companion process (`ELECTRON_RUN_AS_NODE=1`), attaching only to the verified top-level native main frame via Chromium CDP (8 allowlisted JSON bindings; zero privileged access in `<webview>` or preview `<iframe>`) and using an ephemeral Node Inspector (`--inspect=127.0.0.1:0`, closed immediately) for Dock/tray icons.
+- **Reversible localization & native rule sync**: Native UI localization maps only allowlisted chrome strings (skipping user chat/code) with `WeakMap` rollback; Agent planning & initial title language uses Antigravity's native `~/.gemini/GEMINI.md` via an isolated `<!-- agpa-planning-language -->` block that is stripped cleanly when disabled.
+
 ## 🔀 Differences from Upstream (`Riccardo-Vecchi/antigravity-plugin`)
 
 All shared enhancements below are available across **macOS, Linux, and Windows** (with macOS-specific adapters under `macos/`):

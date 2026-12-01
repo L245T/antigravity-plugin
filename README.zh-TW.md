@@ -28,19 +28,29 @@
 
 | 平台 | 使用指南 | 狀態 |
 | --- | --- | --- |
-| 🍎 macOS（Apple Silicon `arm64`與Intel `x64`） | [macOS使用指南](macos/README.zh-TW.md) | **已實測通過**（macOS + Antigravity 2.36.0） |
+| 🍎 macOS（Apple Silicon `arm64`與Intel `x64`） | [macOS使用指南](macos/README.zh-TW.md) | **已實測通過**(macOS + Antigravity 2.36.0) |
 | 🐧 Linux x86-64 | [Linux使用指南](linux/README.md) | **已移植並通過單元測試**（全套共用強化 + `linux/bootstrap.cjs`與`linux/start.sh`） |
 | <img src="assets/logos/windows.svg" width="18" alt="Windows"> Windows 11 x64 | [Windows使用指南](windows/README.md) | **已移植並通過單元測試**（全套共用強化 + `windows/bootstrap.cjs`與`windows/start.ps1`） |
 
-## 🔀 與原版（`Riccardo-Vecchi/antigravity-plugin`）的差異與主要改動
+## 🛡️ 架構與合規邊界
+
+<p align="center">
+  <img src="docs/images/architecture.zh-TW.svg" alt="Electron雙行程信任邊界與受控互動拓撲" width="100%">
+</p>
+
+- **零套件修改、零流量代理**：官方Electron安裝套件、`app.asar`、安全Fuses、系統數位簽章、帳號憑證與對話資料庫100%維持原版；所有對話與額度請求皆由官方用戶端加密直連Google雲端，不經過任何代理或第三方服務。
+- **僅限本機回環(`127.0.0.1`)的受控介面**：外掛透過`ELECTRON_RUN_AS_NODE=1`作為獨立行程執行；渲染層僅經Chromium CDP附著通過驗證的原生主視窗（8項白名單JSON繫結，內嵌Gemini `<webview>`與預覽`<iframe>`零特權隔離）；主行程圖示同步僅於啟動瞬間透過`--inspect=127.0.0.1:0`附著後立刻關閉連接埠。
+- **可逆介面在地化與官方規則同步**：原生介面翻譯採用白名單過濾（略過使用者對話、程式碼區塊與輸入框）並由`WeakMap`記錄原文，切回英文或停用即無損還原；思考步驟與首輪對話標題透過原子寫入官方`~/.gemini/GEMINI.md`中的`<!-- agpa-planning-language -->`隔離標記區塊原生引導模型輸出，關閉開關即精準移除。
+
+## 🔀 與原版(`Riccardo-Vecchi/antigravity-plugin`)的差異與主要改動
 
 以下共用強化項目均涵蓋**macOS、Linux與Windows**三平台（macOS底層適配位於`macos/`）：
 
-| 項目 | 上游原版（`Riccardo-Vecchi/antigravity-plugin`） | 本分支（`L245T/antigravity-plugin`） |
+| 項目 | 上游原版(`Riccardo-Vecchi/antigravity-plugin`) | 本分支(`L245T/antigravity-plugin`) |
 | --- | --- | --- |
-| **macOS平台支援** | 僅支援Linux與Windows | 完整macOS適配層（`macos/`）：使用者層級LaunchAgent背景常駐與登入自動啟動、Dock與單色範本選單列圖示同步、Chrome DevTools MCP瀏覽器自動偵測、通用架構`cua-driver`（`arm64`+`x64`）與Unix Socket 104位元組路徑相容 |
+| **macOS平台支援** | 僅支援Linux與Windows | 完整macOS適配層(`macos/`)：使用者層級LaunchAgent背景常駐與登入自動啟動、Dock與單色範本選單列圖示同步、Chrome DevTools MCP瀏覽器自動偵測、通用架構`cua-driver`(`arm64`+`x64`)與Unix Socket 104位元組路徑相容 |
 | **啟動自安裝與原始碼增量同步** | 每次更新程式碼皆需手動重跑安裝指令碼 | 抽取跨平台`common/bootstrap-core.cjs`核心，搭配`macos/bootstrap.cjs`、`windows/bootstrap.cjs`、`linux/bootstrap.cjs`於啟動時以SHA-256增量同步、內建防降版保護、macOS獨立自安裝`.app`與三平台`--source-sync` / `-SourceSync` |
-| **電腦操作與Redux MCP修正** | 僅Linux/Windows；舊版React Context偵測 | 新增macOS通用架構`cua-driver mcp --direct`與輔助使用/螢幕錄製系統設定按鈕；跨平台修正Antigravity 2.36.0新版Redux（`mcpServerStatesApi`）偵測卡Pending問題 |
+| **電腦操作與Redux MCP修正** | 僅Linux/Windows；舊版React Context偵測 | 新增macOS通用架構`cua-driver mcp --direct`與輔助使用/螢幕錄製系統設定按鈕；跨平台修正Antigravity 2.36.0新版Redux(`mcpServerStatesApi`)偵測卡Pending問題 |
 | **原生分組UI與淺色模式修正** | 偏深色自訂卡片樣式 | 全部外掛設定區重構為Antigravity原生分組卡片並標註`(plugin)`標籤；修正淺色模式深色區塊；統一`28px`按鈕高度；對話進行中權限按鈕保留展開箭頭；重構克制原生風**上下文視窗**彈出面板 |
 | **Gemini檢視切換體驗** | 首次點選冷啟動；固定頂部留白 | 新增**啟動時背景預載Gemini**（預設開啟），瞬間切換；頂部列按鈕於**Gemini**與**Antigravity**間動態切換；動態量測原生標題列高度，自動適配macOS/Windows/Linux |
 | **完整i18n與原生介面在地化** | 僅外掛控制項跟隨`<html lang>`，無語言選單且未翻譯原生介面 | 原生下拉語言選單（跟隨系統/简体中文/繁體中文/English），預設優先系統語言；安全可逆在地化**446+條Antigravity原生文案與動態對話區**；支援**同步Agent規劃、狀態與對話標題語言**（相容Windows CRLF） |
@@ -51,10 +61,10 @@
 - **同視窗內嵌Gemini + 背景預載**：點選頂部列按鈕（自動於**Gemini**與**Antigravity**間切換）或自訂快速鍵（預設`Ctrl+Alt+G`）即可瞬間切換檢視；預設背景靜音預載，外部連結由系統預設瀏覽器開啟。
 - **外掛+原生介面雙層i18n（簡中/繁中/英文）**：於**設定 → 外觀 → 語言**透過下拉選單切換，預設跟隨系統語言；安全在地化外掛與Antigravity原生設定頁、權限選單、快速鍵、側邊欄、步驟摘要與檔案變更列（切回英文可無損還原），並可選開啟**同步Agent規劃、狀態與對話標題語言**（透過`~/.gemini/GEMINI.md`維護帶標記規則）。
 - **選用電腦操作（Computer use，Cua Driver 0.68.0）**：支援**整個桌面**或**選定的應用程式**白名單授權，內建SHA-256驗證、7項連線診斷、Redux MCP偵測修正與macOS系統權限一鍵跳轉。[電腦操作指南](docs/zh-TW/COMPUTER_USE.md)。
-- **免擴充功能外部瀏覽器（External browser）**：跨平台自動偵測Chrome、Brave、Edge、Vivaldi、Opera與Chromium，透過Google官方`chrome-devtools-mcp`直連並沿用現有登入狀態。[外部瀏覽器指南](docs/zh-TW/BROWSER_USE.md)。
+- **免擴充功能外部瀏覽器(External browser)**：跨平台自動偵測Chrome、Brave、Edge、Vivaldi、Opera與Chromium，透過Google官方`chrome-devtools-mcp`直連並沿用現有登入狀態。[外部瀏覽器指南](docs/zh-TW/BROWSER_USE.md)。
 - **模型、推理深度與多Agent控制**：獨立模型選擇器與分段推理深度滑桿（依模型記憶檔位）、模型收藏/隱藏/排序/快速鍵、🐝 **Swarm** / 🚀 **Boost** / **Teamwork**快速切換。
 - **即時用量面板與原生風上下文視窗**：側邊欄獨立**查看用量**彈出面板，輸入框旁提供原生風格的**上下文視窗與Token預算**明細及一鍵插入`/compact`。[上下文視窗說明](docs/zh-TW/CONTEXT_BUDGET.md)。
-- **離線資料庫、專案圖示與側邊欄模式**：內建**資料庫（Library）**支援圖片、PDF、Office、Markdown、音訊/影片、HTML與3D模型純本機離線預覽（[詳情](docs/zh-TW/LIBRARY.md)）；支援自訂專案圖示/Emoji/顏色；支援展開、精簡與游標停駐展開側邊欄。
+- **離線資料庫、專案圖示與側邊欄模式**：內建**資料庫(Library)**支援圖片、PDF、Office、Markdown、音訊/影片、HTML與3D模型純本機離線預覽（[詳情](docs/zh-TW/LIBRARY.md)）；支援自訂專案圖示/Emoji/顏色；支援展開、精簡與游標停駐展開側邊欄。
 - **動態圖示、開機自啟與自動更新**：支援固定或隨檢視動態切換的應用程式與系統匣圖示（macOS提供單色範本選單列圖示）、開機自動啟動、三平台啟動自同步與安全驗證更新。[外掛更新說明](docs/zh-TW/UPDATES.md)。
 
 ## 📸 介面預覽
@@ -78,7 +88,7 @@
   </tr>
   <tr>
     <th width="50%">離線資料庫（3D/文件預覽）</th>
-    <th width="50%">電腦操作（Computer use）</th>
+    <th width="50%">電腦操作(Computer use)</th>
   </tr>
   <tr>
     <td width="50%" align="center" valign="middle"><img src="docs/images/library.png?v=1.10.1" width="560" alt="資料庫互動式3D模型預覽"></td>
@@ -99,7 +109,7 @@ chmod +x macos/install.sh macos/disable.sh macos/start.sh
 ./macos/install.sh --launch
 ```
 
-- **後續啟動**：透過Spotlight（`Cmd+Space`）或`~/Applications/Antigravity (Customized).app`開啟**Antigravity (Customized)**，或在終端機執行`./macos/start.sh`。
+- **後續啟動**：透過Spotlight(`Cmd+Space`)或`~/Applications/Antigravity (Customized).app`開啟**Antigravity (Customized)**，或在終端機執行`./macos/start.sh`。
 - **啟動自動同步本機原始碼**：安裝時加上`./macos/install.sh --source-sync`，日後更新程式碼只需重新開啟`Antigravity (Customized).app`即可自動增量同步，無需重跑安裝指令碼。
 - **停用外掛背景服務**：執行`./macos/disable.sh`（完整保留偏好設定與Gemini登入狀態）。
 - 更多設定（自訂應用程式路徑`--app-path`、獨立`.app`/`.dmg`封裝、系統權限說明）請參閱[macOS指南](macos/README.zh-TW.md)。
@@ -134,11 +144,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -L
 
 - [macOS使用指南](macos/README.zh-TW.md) · [English](macos/README.md) · [简体中文](macos/README.zh-CN.md)
 - [Linux使用指南](linux/README.md) · [Windows使用指南](windows/README.md)
-- [電腦操作（Computer use）指南](docs/zh-TW/COMPUTER_USE.md) · [English](docs/COMPUTER_USE.md) · [简体中文](docs/zh/COMPUTER_USE.md)
-- [外部瀏覽器（External browser）指南](docs/zh-TW/BROWSER_USE.md) · [English](docs/BROWSER_USE.md) · [简体中文](docs/zh/BROWSER_USE.md)
+- [電腦操作(Computer use)指南](docs/zh-TW/COMPUTER_USE.md) · [English](docs/COMPUTER_USE.md) · [简体中文](docs/zh/COMPUTER_USE.md)
+- [外部瀏覽器(External browser)指南](docs/zh-TW/BROWSER_USE.md) · [English](docs/BROWSER_USE.md) · [简体中文](docs/zh/BROWSER_USE.md)
 - [設定與使用參考](docs/zh-TW/CONFIGURATION.md) · [English](docs/CONFIGURATION.md) · [简体中文](docs/zh/CONFIGURATION.md)
 - [上下文視窗與Token預算](docs/zh-TW/CONTEXT_BUDGET.md) · [English](docs/CONTEXT_BUDGET.md) · [简体中文](docs/zh/CONTEXT_BUDGET.md)
-- [離線資料庫（Library）說明](docs/zh-TW/LIBRARY.md) · [English](docs/LIBRARY.md) · [简体中文](docs/zh/LIBRARY.md)
+- [離線資料庫(Library)說明](docs/zh-TW/LIBRARY.md) · [English](docs/LIBRARY.md) · [简体中文](docs/zh/LIBRARY.md)
 - [外掛更新與復原機制](docs/zh-TW/UPDATES.md) · [English](docs/UPDATES.md) · [简体中文](docs/zh/UPDATES.md)
 - [隱私與資料邊界](docs/zh-TW/PRIVACY.md) · [English](docs/PRIVACY.md) · [简体中文](docs/zh/PRIVACY.md)
 
