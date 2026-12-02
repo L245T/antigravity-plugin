@@ -47,4 +47,7 @@ test('toolbar flattening is limited to the shared native composer footer', () =>
   const layout = layoutFor(model, permission);
   assert.equal(layout.footer, footer);assert.deepEqual(layout.flatten,[left,right]);assert.deepEqual(layout.tail,[tail]);
   assert.equal(layoutFor(model,{parentElement:{}}),null);
+  footer.children = [left, right];
+  const noPerm = layoutFor(model, null);
+  assert.equal(noPerm.footer, footer);assert.deepEqual(noPerm.flatten,[left]);assert.deepEqual(noPerm.tail,[right]);
 });

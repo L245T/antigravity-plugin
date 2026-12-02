@@ -20,7 +20,6 @@ async function verify() {
   const sleep = (ms = 80) => new Promise(resolve => setTimeout(resolve, ms));
   const ok = (value, label) => { if (!value) throw Error(label); passed.push(label); };
   const button = () => document.querySelector('[data-agpa-swarm-trigger]');
-  const effort = () => document.querySelector('.agpa-effort-trigger');
   const pressed = () => button().getAttribute('aria-pressed') === 'true';
   const tokens = () => fixture.editor.querySelectorAll('[data-uri="slashCommand:swarm"]').length;
   const toggle = async (ms = 260) => { button().click(); await sleep(ms); };
@@ -32,12 +31,13 @@ async function verify() {
   ok(fixture.getDefinitions() === 1, 'Swarm comes from the native picker');
   ok(fixture.selected.effort === startingEffort, 'Swarm does not overwrite effort');
   ok(fixture.editor.textContent.endsWith(original) && fixture.editor.querySelector('[data-uri="file:/fixture/report.md"]'), 'draft and attachment survive');
-  effort().click();
+  fixture.trigger.click();
   await sleep(160);
-  const range = document.querySelector('.agpa-effort-popup input');
+  const range = document.querySelector('.agpa-panel-effort input');
   ok(range.max === '2', 'slider ends at the last native option');
   range.value = startingEffort === 'low' ? '2' : '0';
-  range.dispatchEvent(new Event('change', { bubbles: true }));
+  range.dispatchEvent(new Event('input', { bubbles: true }));
+  range.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await sleep(260);
   ok(fixture.selected.effort !== startingEffort && pressed(), 'effort selection preserves Swarm');
   await toggle();
@@ -47,7 +47,7 @@ async function verify() {
   ok(pressed(), 'manual chip activation is reflected');
   fixture.select('Fixed (Thinking)');
   await sleep();
-  ok(!effort() && pressed(), 'independent button works on fixed-effort models');
+  ok(pressed(), 'independent button works on fixed-effort models');
   await toggle();
   ok(!pressed() && tokens() === 0 && fixture.selected.base === 'Fixed (Thinking)', 'deactivation preserves a fixed model');
   fixture.body();

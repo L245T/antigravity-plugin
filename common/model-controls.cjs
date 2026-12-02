@@ -38,12 +38,42 @@ function optionsFor(menu, testId = 'model-selector-effort-option') {
 
 function layoutFor(model, permission) {
   let footer = model?.parentElement;
-  while (footer && !footer.classList.contains('@container/input-footer')) footer = footer.parentElement;
-  if (!footer || !permission || !footer.contains(permission)) return null;
+  while (footer && !footer.classList?.contains('@container/input-footer')) footer = footer.parentElement;
+  if (!footer && typeof getComputedStyle === 'function' && typeof model?.querySelector === 'function') {
+    let candidate = null;
+    for (let node = model.parentElement, depth = 0; node && depth < 5; node = node.parentElement, depth++) {
+      if (node === document.body || node === document.documentElement) break;
+      if (node.querySelector('[contenteditable=true],textarea')) break;
+      const cs = getComputedStyle(node);
+      if ((cs.display === 'flex' || cs.display === 'inline-flex') && !cs.flexDirection.startsWith('column') && (node.children?.length || 0) >= 2) {
+        candidate = node;
+      }
+    }
+    footer = candidate;
+  }
+  if (!footer) return null;
+  if (permission) {
+    if (!footer.contains(permission)) return null;
+    const flatten = new Set();
+    for (const button of [model, permission])
+      for (let parent = button.parentElement; parent && parent !== footer; parent = parent.parentElement) flatten.add(parent);
+    const tail = [...permission.parentElement.children].filter(n => n !== permission);
+    return {footer, flatten: [...flatten], tail};
+  }
   const flatten = new Set();
-  for (const button of [model, permission])
-    for (let parent = button.parentElement; parent && parent !== footer; parent = parent.parentElement) flatten.add(parent);
-  const tail = [...permission.parentElement.children].filter(n => n !== permission);
+  let modelBranch = model;
+  for (let parent = model.parentElement; parent && parent !== footer; parent = parent.parentElement) {
+    flatten.add(parent);
+    modelBranch = parent;
+  }
+  const children = [...(footer.children || [])];
+  const branchIndex = children.indexOf(modelBranch);
+  const tail = branchIndex >= 0
+    ? children.slice(branchIndex + 1).filter(n =>
+      !n.hasAttribute?.('data-agpa-effort-ui') &&
+      !n.hasAttribute?.('data-agpa-context-ui') &&
+      !n.hasAttribute?.('data-agpa-context-budget'))
+    : [];
   return {footer, flatten: [...flatten], tail};
 }
 

@@ -48,30 +48,29 @@ function setup() {
     select(base){if(!menu)open();const row=[...menu.querySelectorAll('[role=menuitem]')].find(row=>row.textContent===base);if(!row)throw Error('Missing model '+base);row.click();}};
 }
 async function verify() {
-  const checks=[], sleep=()=>new Promise(resolve=>setTimeout(resolve,50));
+  const checks=[], sleep=()=>new Promise(resolve=>setTimeout(resolve,60));
   const ok=(value,label)=>{if(!value)throw Error(label);checks.push(label);};
-  const button=()=>document.querySelector('.agpa-effort-trigger'), range=()=>document.querySelector('.agpa-effort-popup input');
-  const open=async()=>{button().click();await sleep();await sleep();ok(!!range(),'effort popup opens');};
-  const choose=async index=>{range().value=String(index);range().dispatchEvent(new Event('input',{bubbles:true}));range().dispatchEvent(new Event('change',{bubbles:true}));await sleep();};
+  const trigger=()=>fixture.trigger, range=()=>document.querySelector('.agpa-panel-effort input');
+  const open=async()=>{trigger().click();await sleep();await sleep();ok(!!range(),'embedded effort dock opens inside model panel');};
+  const chooseAndClose=async index=>{range().value=String(index);range().dispatchEvent(new Event('input',{bubbles:true}));range().dispatchEvent(new Event('change',{bubbles:true}));range().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await sleep();};
   await sleep();
   const model=fixture.trigger,permission=document.querySelector('[data-testid=permissions-selector-trigger]');
-  ok(permission.getBoundingClientRect().left<model.getBoundingClientRect().left&&model.getBoundingClientRect().right<=button().getBoundingClientRect().left,'permissions left; model and effort right');
-  await open();range().value='0';range().dispatchEvent(new Event('input',{bubbles:true}));ok(fixture.selected.effort==='high','drag preview does not change the native model');
-  await choose(0);ok(fixture.selected.effort==='low'&&fixture.preferences.models['Gemini Fixture'].effort==='low','pointer commit selects a native level and remembers it');
-  await open();const input=range();input.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));input.value='2';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));ok(fixture.selected.effort==='low','keyboard preview waits for key release');input.dispatchEvent(new KeyboardEvent('keyup',{key:'End',bubbles:true}));await sleep();ok(fixture.selected.effort==='high','keyboard commit selects the native level');
-  await open();range().value='0';range().dispatchEvent(new Event('input',{bubbles:true}));range().dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await sleep();ok(!range()&&fixture.selected.effort==='high'&&!document.documentElement.hasAttribute('data-agpa-effort-bridge'),'Escape cancels preview and restores native menus');
-  fixture.select('Fixed (Thinking)');await sleep();ok(!button(),'fixed Thinking models have no invented effort control');
+  ok(model.getBoundingClientRect().left<permission.getBoundingClientRect().left,'merged model/effort trigger sits before approval permissions on the right');
+  ok(!document.querySelector('.agpa-effort-trigger'),'no redundant standalone effort button in footer');
+  await open();range().value='0';range().dispatchEvent(new Event('input',{bubbles:true}));ok(fixture.selected.effort==='high','preview inside open panel does not close or commit prematurely');
+  await chooseAndClose(0);ok(fixture.selected.effort==='low'&&fixture.preferences.models['Gemini Fixture'].effort==='low','Enter commits selected effort and remembers it');
+  await open();const input=range();input.value='2';input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#outside').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));await sleep();ok(!range()&&fixture.selected.effort==='high','outside dismissal commits previewed effort and closes panel');
+  await open();range().dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await sleep();ok(!range()&&fixture.selected.effort==='high'&&!document.documentElement.hasAttribute('data-agpa-effort-bridge'),'Escape without changes closes panel cleanly');
+  fixture.select('Fixed (Thinking)');await sleep();trigger().click();await sleep();ok(!range(),'fixed Thinking models have no embedded effort dock');fixture.close();
   const count=fixture.changes;fixture.select('Gemini Fixture');await sleep();await sleep();ok(fixture.selected.effort==='high'&&fixture.changes===count+1,'returning to a model selects its remembered effort once');
-  fixture.select('Fixed (Thinking)');await sleep();fixture.preferences.models['Gemini Fixture'].effort='removed_level';fixture.select('Gemini Fixture');await sleep();await sleep();ok(fixture.selected.effort==='medium'&&!!button(),'missing saved levels fall back to native selection without removing the valid effort control');
-  await open();document.querySelector('#outside').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));await sleep();ok(!range()&&!document.documentElement.hasAttribute('data-agpa-effort-bridge'),'outside dismissal cleans up the custom popup');
-  permission.focus();permission.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));ok(document.activeElement===model,'Tab follows the visual toolbar order');
-  model.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));ok(document.activeElement===button(),'Tab reaches effort after model');
-  document.querySelector('.fixture-footer').style.width='320px';await sleep();const footer=document.querySelector('.fixture-footer').getBoundingClientRect();ok([permission,model,button()].every(node=>{const rect=node.getBoundingClientRect();return rect.left>=footer.left&&rect.right<=footer.right+1}),'narrow toolbar wraps without horizontal overflow');
+  fixture.select('Fixed (Thinking)');await sleep();fixture.preferences.models['Gemini Fixture'].effort='removed_level';fixture.select('Gemini Fixture');await sleep();await sleep();ok(fixture.selected.effort==='medium','missing saved levels fall back to native selection');
+  model.focus();model.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));ok(document.activeElement===permission,'Tab follows the visual toolbar order');
+  document.querySelector('.fixture-footer').style.width='320px';await sleep();const footer=document.querySelector('.fixture-footer').getBoundingClientRect();ok([permission,model].every(node=>{const rect=node.getBoundingClientRect();return rect.left>=footer.left&&rect.right<=footer.right+1}),'narrow toolbar wraps without horizontal overflow');
   document.querySelector('.fixture-footer').style.width='700px';
-  await open();fixture.external('Fixed (Thinking)');await sleep();const old=range();if(old){old.value='0';old.dispatchEvent(new Event('change',{bubbles:true}));}await sleep();ok(fixture.selected.base==='Fixed (Thinking)','a stale popup cannot overwrite an externally changed model');fixture.close();
-  fixture.select('Context Fixture');await sleep();button().click();await sleep();await sleep();ok(!range()&&!button()&&!!document.querySelector('[data-testid=model-selector-effort-option]'),'context-window menus retain their complete native UI');fixture.close();
-  fixture.select('Future Fixture');await sleep();await open();ok(range().max==='1','future native effort sets are read without hard-coded labels');await choose(0);ok(fixture.selected.effort==='minimal','future native efforts commit correctly');
-  __AGModelControls.destroy();ok(!button()&&!document.querySelector('[data-agpa-composer-footer]')&&!document.querySelector('[data-agpa-effort-suffix]'),'disabling the module restores native controls and layout');
+  await open();fixture.external('Fixed (Thinking)');await sleep();ok(!range()&&fixture.selected.base==='Fixed (Thinking)','external model switch clears stale embedded effort dock');fixture.close();
+  fixture.select('Context Fixture');await sleep();trigger().click();await sleep();await sleep();ok(!range()&&!!document.querySelector('[data-testid=model-selector-effort-option]'),'context-window menus retain their complete native UI');fixture.close();
+  fixture.select('Future Fixture');await sleep();await open();ok(range().max==='1','future native effort sets are read without hard-coded labels');await chooseAndClose(0);ok(fixture.selected.effort==='minimal','future native efforts commit correctly');
+  __AGModelControls.destroy();ok(!document.querySelector('.agpa-panel-effort')&&!document.querySelector('[data-agpa-composer-footer]')&&!document.querySelector('[data-agpa-effort-tone]'),'disabling the module restores native controls and layout');
   ok(permission.textContent==='Default','model and effort interactions never alter approval permissions');
   return {checks:checks.length,passed:checks};
 }

@@ -134,6 +134,10 @@ const PROJECT_PRESENTATION = fs.readFileSync(
   path.join(BASE, "project-presentation.js"),
   "utf8",
 );
+const USAGE_DASHBOARD = fs.readFileSync(
+  path.join(BASE, "usage-dashboard.js"),
+  "utf8",
+);
 const computerUse = require("./computer-use.cjs").createManager();
 const planningLanguageRule = require("./planning-language-rule.cjs");
 function normalizeLocale(value) {
@@ -702,6 +706,11 @@ class Client {
         await this.evaluate(
           `globalThis.__AGPA_LIBRARY_ENABLED__=${JSON.stringify(workspacePreferences.current().libraryEnabled)};globalThis.__AGPA_FILTER_LIBRARY__=${libraryRules.filterItems.toString()};globalThis.__AGPA_LIBRARY_PICKER__=${createBrowserPicker.toString()};\n${LIBRARY_UI}`,
         );
+      if (
+        (await this.evaluate("globalThis.__AGUsageDashboard?.version")) !==
+        versions.usageDashboard
+      )
+        await this.evaluate(USAGE_DASHBOARD);
       await this.evaluate(
         `(()=>{let style=document.getElementById('agpa-window-chrome-styles');if(style?.getAttribute('data-version')===${JSON.stringify(VERSION)})return;if(!style){style=document.createElement('style');style.id='agpa-window-chrome-styles';document.head.append(style);}style.textContent=${JSON.stringify(WINDOW_CHROME)};style.setAttribute('data-version',${JSON.stringify(VERSION)});})()`,
       );
@@ -724,7 +733,7 @@ class Client {
    document.body.setAttribute('data-agpa-plugin-disabled','');
    document.querySelector('[data-agpa-gemini][open]')?.close();
    globalThis.__AGHeaderPlacement?.destroy();
-   globalThis.__AGLibrary?.destroy();globalThis.__AGWorkspace?.destroy();
+   globalThis.__AGLibrary?.destroy();globalThis.__AGUsageDashboard?.destroy();globalThis.__AGWorkspace?.destroy();
    globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGComputerUse?.destroy();
    globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGNativeWorkarounds?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();
    await globalThis.__AGGeminiInline?.destroy();
@@ -1026,10 +1035,40 @@ class Client {
       return;
     let payload;
     try {
-      if (params.payload.length > 4096) return;
+      if (params.payload.length > 32768) return;
       payload = JSON.parse(params.payload);
     } catch {
       payload = params.payload;
+    }
+    if (
+      payload &&
+      typeof payload === "object" &&
+      payload.action === "analytics"
+    ) {
+      const requestId =
+        typeof payload.requestId === "string" ? payload.requestId : "";
+      const rawMap =
+        payload.projectMap && typeof payload.projectMap === "object"
+          ? payload.projectMap
+          : {};
+      const projectMap = {};
+      for (const [k, v] of Object.entries(rawMap)) {
+        if (
+          typeof k === "string" &&
+          UUID.test(k) &&
+          typeof v === "string" &&
+          v.trim() &&
+          v.length <= 120
+        ) {
+          projectMap[k] = v.trim();
+        }
+      }
+      const data = transcriptReader.readUsageAnalytics({ projectMap });
+      await this.evaluate(
+        `globalThis.__AGUsageDashboard?.onAnalyticsResult?.(${JSON.stringify(requestId)}, true, ${JSON.stringify(data)})`,
+        params.executionContextId,
+      ).catch(() => {});
+      return;
     }
     const convKey =
       typeof payload === "string"

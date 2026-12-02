@@ -10,7 +10,7 @@
 
 # 🧩 Antigravity Plugin（跨平台增强分支）
 
-[![Version 1.25.2](https://img.shields.io/badge/version-1.25.2-blue)](CHANGELOG.md)
+[![Version 1.26.0](https://img.shields.io/badge/version-1.26.0-blue)](CHANGELOG.md)
 [![Checks](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml)
 [![macOS verified](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-blue)](macos/README.zh-CN.md)
 [![Linux x86-64](https://img.shields.io/badge/Linux-x86--64-blue)](linux/README.zh-CN.md)
@@ -51,7 +51,8 @@
 | **macOS平台支持** | 仅支持Linux与Windows | 完整macOS适配层(`macos/`)：用户级LaunchAgent后台守护与开机自启、Dock与单色模板菜单栏图标同步、Chrome DevTools MCP浏览器自动发现、通用架构`cua-driver`(`arm64`+`x64`)及Unix Socket 104字节路径兼容 |
 | **启动自安装与源码增量同步** | 每次更新代码都需手动重跑安装脚本 | 抽取跨平台`common/bootstrap-core.cjs`内核，配合`macos/bootstrap.cjs`、`windows/bootstrap.cjs`、`linux/bootstrap.cjs`实现启动时SHA-256内容比对增量同步、防降级保护、macOS独立自安装`.app`以及三端`--source-sync` / `-SourceSync` |
 | **电脑操作与Redux MCP修复** | 仅Linux/Windows；旧版React Context检测 | 新增macOS通用架构`cua-driver mcp --direct`与辅助功能/录屏系统设置快捷按钮；全平台修复Antigravity 2.36.0新版Redux(`mcpServerStatesApi`)检测卡Pending问题 |
-| **原生分组UI与浅色模式修复** | 偏暗色自定义卡片样式 | 全部插件设置区重构为Antigravity原生分组卡片并随语言切换插件标签；修复浅色模式黑色块；统一`28px`按钮高度；精简模型面板并自动分组分隔；新增苹果物理弹簧拖动吸附思考档位选择器（点选/拖动常驻不消失）；重构克制原生风**上下文窗口**弹窗 |
+| **原生分组UI与浅色模式修复** | 偏暗色自定义卡片样式 | 全部插件设置区重构为Antigravity原生分组卡片并随语言切换插件标签；修复浅色模式黑色块；统一`28px`输入框按钮高度与左状态右操作布局（`+`·🐝·上下文环·动态速率码表 ↔ 模型·无边框全显色权限·语音·发送）；精简模型面板并自动分组分隔；支持**Orchestrator + Executor双分区**苹果物理弹簧档位滑块与静默`设置 → 模型`同步；重构扁平极简**上下文窗口**与**会话统计**浮卡 |
+| **本地用量概览与完整仪表盘** | 仅侧边栏配额弹窗 | 新建页问候区下方居中展示极简**本地用量概览卡片**（6项KPI、正方形活跃热力图、按语言具象化的名著换算如《红楼梦》、一键折叠、矮窗口自动隐藏保护输入框、可在**设置 → 应用**开关）；点击侧边栏**查看用量**打开**完整53周用量仪表盘**（概览/请求/错误/配额与模型健康时间线，悬停仍展示极简配额浮卡）；提供3秒瞬时`tok/s`刷新与`0–110 tok/s`中性动态码表 |
 | **Gemini视图切换体验** | 首次点击冷启动；固定顶部留白 | 新增**启动时后台预热Gemini**（默认开启）与**切屏双向自动聚焦输入框**（Gemini `<webview>`与Antigravity Lexical主输入框）；顶栏按钮动态在**Gemini**与**Antigravity**间切换；动态测量原生标题栏高度，自动适配macOS/Windows/Linux |
 | **全链路i18n与原生界面汉化** | 仅插件控件跟随`<html lang>`，无语言选择器且不汉化原生界面 | 原生下拉语言选择（跟随系统/简体中文/繁體中文/English），默认优先系统语言；零闪烁同步直译**720+条Antigravity原生文案**（含实时计时器、40+组步骤动作词、悬停提示、内置`/`与`@`菜单、用量弹窗与插件标签）；支持**同步Agent规划、状态与对话标题语言**（兼容Windows CRLF） |
 | **可选原生界面问题修复** | 无 | 跨三端**修复已知原生界面问题**可逆开关（默认开启）：修复macOS大图预览顶部按钮不可点、确认卡卸载后视口空白/滚动错位、以及侧边栏对话行与项目文件夹右击展开DOM中文菜单 |
@@ -64,8 +65,8 @@
 - **可选「修复已知原生界面问题」开关**：位于**设置 → 应用**（默认开启，可随时关闭），涵盖macOS大图预览顶栏可点、内联确认卡后视口滚回修复以及侧边栏对话/项目文件夹右击展开中文DOM菜单。
 - **可选电脑操作（Computer use，Cua Driver 0.68.0）**：支持**整个桌面**或**选定的应用**白名单授权，内置SHA-256校验、7项连接自检、Redux MCP检测修复与macOS系统权限一键直达。[电脑操作指南](docs/zh/COMPUTER_USE.md)。
 - **免扩展外部浏览器(External browser)**：跨平台自动发现Chrome、Brave、Edge、Vivaldi、Opera与Chromium，通过Google官方`chrome-devtools-mcp`直连并复用已有登录态。[外部浏览器指南](docs/zh/BROWSER_USE.md)。
-- **模型、推理深度与多Agent增强**：精简模型选择器（自动分组细线、收藏/隐藏/排序/快捷键）、苹果物理弹簧拖动吸附思考档位选择器（2~5+档自适应、点选/拖动常驻展开、按模型记忆档位）及🐝 **Swarm** / 🚀 **Boost** / **Teamwork**一键切换。
-- **实时用量面板与原生风上下文窗口**：侧边栏独立**查看用量**弹窗，输入框旁提供克制原生风格的**上下文窗口与Token预算**明细及一键插入`/compact`。[上下文窗口说明](docs/zh/CONTEXT_BUDGET.md)。
+- **模型、双区推理深度与多Agent增强**：精简模型选择器（自动分组细线、收藏/隐藏/排序/快捷键）、**Orchestrator + Executor双分区**苹果物理弹簧拖动吸附思考档位选择器（2~5+档自适应、静默双向同步`设置 → 模型`、按模型记忆档位）、无边框语义着色权限按钮（会话中保持完整显色）及🐝 **Swarm** / 🚀 **Boost** / **Teamwork**一键切换。
+- **本地用量仪表盘、实时码表与上下文窗口**：新建页居中展示极简**本地用量概览卡片**（6项KPI、正方形活跃热力图、本地化名著换算、矮窗口自动隐藏保留输入框），点击侧边栏**查看用量**直达**完整53周用量仪表盘**（含模型健康时间线、请求/错误/配额分页，悬停弹出配额浮卡）；输入框左侧提供纯圆环**上下文窗口**指示器（保留对话内压缩标记与`#轮次`跳转芯片及一键插入`/compact`）与3秒瞬时刷新、`0–110 tok/s`中性动态码表及吞吐折线图浮卡。[上下文窗口说明](docs/zh/CONTEXT_BUDGET.md)。
 - **离线资料库、项目图标与侧边栏模式**：内置**资料库(Library)**支持图片、PDF、Office、Markdown、音视频、HTML与3D模型纯本地离线预览（[详情](docs/zh/LIBRARY.md)）；支持自定义项目图标/Emoji/颜色；支持展开、紧凑与悬停展开侧边栏。
 - **动态图标、开机自启与自动更新**：支持固定或随视图动态切换的应用与托盘图标（macOS提供单色模板菜单栏图标）、桌面开机自启、三端启动自同步与安全校验更新。[插件更新说明](docs/zh/UPDATES.md)。
 
@@ -162,3 +163,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -L
 ## 📜 开源许可与致谢
 
 本项目基于[Riccardo Vecchi](https://github.com/Riccardo-Vecchi/antigravity-plugin)的开源集成代码衍生，并在本仓库完成macOS移植以及面向macOS、Linux、Windows三端的全面增强。集成代码遵循[0BSD](LICENSE)许可协议；Google相关品牌资产不在开源许可范围内，详见[NOTICE](NOTICE.md)。
+
+### 社区灵感致谢
+
+本项目在新建页本地统计概览、53周用量热力图、模型健康时间线、实时吞吐速率（`tok/s`）浮卡以及Antigravity 2.0中文界面本地化覆盖等方面，参考了以下开源社区项目的功能设计与交互理念（本仓库内全部UI与统计代码均按Antigravity原生极简风格与严格只读边界独立实现）：
+
+- [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)：本地用量看板、53周热力图、上下文/缓存与吞吐监控理念及界面本地化覆盖参考
+- [0DNANCY/agy-claude-style](https://github.com/0DNANCY/agy-claude-style)：阻尼弹簧动效与Token HUD交互设计参考

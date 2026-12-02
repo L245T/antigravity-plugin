@@ -1,7 +1,7 @@
 /* Local application appearance and startup preferences in native Settings. */
 (() => {
   "use strict";
-  const VERSION = "1.1.4";
+  const VERSION = "1.1.5";
   const i18n = globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_APP_SETTINGS__ || {
     version: 2,
@@ -129,6 +129,11 @@
     if (workarounds) {
       workarounds.checked = state.nativeWorkarounds !== false;
       workarounds.disabled = busy;
+    }
+    const homeUsage = startupSection?.querySelector("[data-agpa-home-usage]");
+    if (homeUsage) {
+      homeUsage.checked =
+        globalThis.__AGUsageDashboard?.getHomeEnabled?.() !== false;
     }
     const syncPlanning = languageSection?.querySelector(
       "[data-agpa-sync-planning-language]",
@@ -546,6 +551,31 @@
               }),
             ),
           ),
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "label",
+              { class: "agpa-autostart-row" },
+              node(
+                "div",
+                { class: "agpa-native-row-copy" },
+                node("span", {
+                  class: "agpa-native-row-title",
+                  text: "Show local usage overview on new conversations",
+                }),
+                node("p", {
+                  class: "agpa-app-icon-description",
+                  text: "Display a compact local usage summary and activity heatmap above the new-chat composer.",
+                }),
+              ),
+              node("input", {
+                type: "checkbox",
+                "data-agpa-home-usage": "",
+                "aria-label": "Show local usage overview on new conversations",
+              }),
+            ),
+          ),
         ),
         node("p", {
           class: "agpa-app-icon-status",
@@ -567,6 +597,11 @@
         .querySelector("[data-agpa-native-workarounds]")
         .addEventListener("change", (e) =>
           choose("setNativeWorkarounds", e.target.checked),
+        );
+      startupSection
+        .querySelector("[data-agpa-home-usage]")
+        .addEventListener("change", (e) =>
+          globalThis.__AGUsageDashboard?.setHomeEnabled?.(e.target.checked),
         );
     }
     if (shortcuts && !shortcutSection) {

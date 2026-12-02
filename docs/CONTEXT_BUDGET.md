@@ -4,7 +4,7 @@
 
 # 🧭 Context window
 
-The global indicator sits immediately before the model selector. It is hidden in new chats until conversation data is available. Hover for a graphical overview of utilization and tokens used. Click for the breakdown of instructions, tools, conversation and available input, cache and output counters. No per-turn token badges, deltas or footprint calculations are performed.
+The ring-only Context Window indicator and adjacent neutral `0–110 tok/s` dynamic speedometer sit in the composer's left status group. Both stay hidden in new chats until conversation data is available. Hover the ring for a quick utilization preview, or click it for the flat breakdown of instructions, tools, conversation, cache hit bar, input/output counters, inline compaction markers (`#turn` jump chips), and one-click `/compact` insertion. Click the speed pill (which updates every 3 seconds during generation and auto-refreshes local transcripts mid-turn) to open the **Session stats** throughput sparkline popover. No per-turn token badges or deltas are injected.
 
 ## 🔎 Native controls first
 

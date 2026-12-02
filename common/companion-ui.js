@@ -1,7 +1,7 @@
 /* Browser choice and native consent; automation is provided by Chrome DevTools MCP. */
 (() => {
   "use strict";
-  const VERSION = "1.9.2";
+  const VERSION = "1.9.3";
   if (globalThis.__AGCompanion?.version === VERSION) return;
   globalThis.__AGCompanion?.destroy();
   const i18n = globalThis.__AGPAI18n,
@@ -244,6 +244,14 @@
                 : b.debugging && b.platform === "win32"
                   ? "Select Connect browser, then approve the request in your browser."
                   : "Open your browser’s remote-debugging page, turn on Allow remote debugging, and approve the browser’s connection prompt. This page updates automatically.";
+        const connectAction =
+          !manual && !b.connected
+            ? button(
+                b.connecting ? "Connecting…" : "Connect browser",
+                () => act("connectBrowser"),
+                "primary agpa-comp-connect",
+              )
+            : null;
         content.push(
           node(
             "div",
@@ -271,17 +279,10 @@
               node("strong", { text: label }),
               node("p", { class: "agpa-comp-muted", text: description }),
             ),
+            ...(connectAction ? [connectAction] : []),
           ),
         );
         if (manual) content.push(manualBrowserSetup(b.debugUrl));
-        else if (!b.connected)
-          content.push(
-            button(
-              b.connecting ? "Connecting…" : "Connect browser",
-              () => act("connectBrowser"),
-              "primary",
-            ),
-          );
         if (b.connected)
           content.push(
             node("p", {
@@ -317,7 +318,7 @@
  .agpa-comp-section>*+*{border-top:1px solid var(--border,rgba(10,10,12,.08))}
  .agpa-comp-section p{margin:0;line-height:1.5}
  .agpa-comp-muted{color:var(--muted-foreground,#71717a);font-size:12px}
- .agpa-comp-button{font:500 12.5px/1.35 system-ui,-apple-system,sans-serif;color:var(--foreground,#0a0a0c);border:0;background:var(--secondary,rgba(10,10,12,.06));border-radius:999px;padding:6px 14px;cursor:pointer;align-self:flex-start}
+ .agpa-comp-button{font-family:inherit;font-size:12.5px;font-weight:500;line-height:1.35;color:var(--foreground,#0a0a0c);border:0;background:var(--secondary,rgba(10,10,12,.06));border-radius:999px;padding:6px 14px;cursor:pointer;align-self:flex-start}
  .agpa-comp-button:hover:not(:disabled){background:color-mix(in srgb,var(--foreground,#0a0a0c) 11%,transparent)}
  .agpa-comp-button.primary{color:var(--primary-foreground,#fff);background:var(--primary,#2f75c3);border-radius:8px}
  .agpa-comp-button.primary:hover:not(:disabled){filter:brightness(1.06)}
@@ -333,9 +334,10 @@
  .agpa-comp-enable-switch[aria-checked=true] .agpa-comp-switch-track{background:var(--primary,#2f75c3)}
  .agpa-comp-enable-switch[aria-checked=true] .agpa-comp-switch-thumb{transform:translateX(16px)}
  .agpa-comp-browser-choice{display:flex;align-items:center;justify-content:space-between;gap:16px}
- .agpa-comp-connection{display:flex;align-items:flex-start;gap:12px}
- .agpa-comp-connection>span{margin-top:2px;flex-shrink:0}
- .agpa-comp-connection>div{display:grid;gap:6px}
+ .agpa-comp-connection{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap}
+ .agpa-comp-connection>span{align-self:flex-start;margin-top:2px;flex-shrink:0}
+ .agpa-comp-connection>div{display:grid;gap:6px;flex:1;min-width:200px}
+ .agpa-comp-connect{margin-left:auto;flex-shrink:0;align-self:center;white-space:nowrap}
  .agpa-comp-connection strong{font-weight:500}
  .passed{color:#16a34a}.pending{color:#d97706}
  .agpa-comp-notice{background:var(--muted,rgba(10,10,12,.03));border:0;border-radius:0}

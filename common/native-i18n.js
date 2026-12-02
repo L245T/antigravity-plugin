@@ -1,7 +1,7 @@
 /* Safe, reversible zh/zh-TW localization for native Antigravity UI chrome. */
 (() => {
   "use strict";
-  const VERSION = "1.2.1";
+  const VERSION = "1.2.5";
   let catalogs = globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   delete globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   if (globalThis.__AGPANativeI18n?.version === VERSION) {
@@ -59,11 +59,15 @@
     "[data-agpa-library-view]",
     "[data-agpa-effort-ui]",
     "[data-agpa-context-ui]",
+    "[data-agpa-usage-ui]",
     "[data-agpa-model-ui]",
     "[data-testid=conversation-row-sidebar]",
     "[data-testid=project-header]",
     "[data-testid=model-selector-trigger]",
     "[data-testid=model-selector-panel]",
+    "[data-testid=model-selector-effort-option]",
+    "[data-testid=orchestrator-picker-row]",
+    "[data-testid=orchestrator-picker-effort]",
     "pre",
     "code",
     "textarea",
@@ -73,7 +77,11 @@
     "[contenteditable=true]",
   ].join(",");
 
-  const MODEL_PANEL_CHROME_ALLOWED = new Set(["Model", "Upgrade"]);
+  const MODEL_PANEL_CHROME_ALLOWED = new Set([
+    "Model",
+    "Upgrade",
+    "Upgrade for highest rate limits",
+  ]);
 
   const PROSE_SKIP_SELECTOR =
     ".prose,[class*=markdown],[class*=Markdown],[data-testid*=user-input],[data-testid*=message-content]";
@@ -219,6 +227,11 @@
     "Review changes",
     "View diff",
     "Request Review",
+    "Local Checkout",
+    "New Worktree",
+    "Ask every time",
+    "Run command",
+    "Open in IDE",
     "Default",
     "Auto",
     "Turbo",
@@ -501,6 +514,58 @@
       return `${exited[1]}${isTw ? "結束代碼" : "退出码"}${exited[2]}`;
     }
 
+    const welcomePickUp =
+      /^Welcome back,\s*(.+?)\.\s*Where should we pick up\?$/i.exec(trimmed);
+    if (welcomePickUp) {
+      return isTw
+        ? `歡迎回來，${welcomePickUp[1]}。從哪裡繼續？`
+        : `欢迎回来，${welcomePickUp[1]}。从哪里继续？`;
+    }
+    const whatsNext = /^What's next,\s*(.+?)\?$/i.exec(trimmed);
+    if (whatsNext) {
+      return isTw
+        ? `接下來做什麼，${whatsNext[1]}？`
+        : `接下来做什么，${whatsNext[1]}？`;
+    }
+
+    const quotaUsed =
+      /^You have used some of your (weekly|5-hour) limit,\s*it will fully refresh in\s+(.+?)\.?$/i.exec(
+        trimmed,
+      );
+    if (quotaUsed) {
+      const scope =
+        quotaUsed[1].toLowerCase() === "weekly"
+          ? isTw
+            ? "每週限額"
+            : "周限额"
+          : isTw
+            ? "5小時限額"
+            : "5小时限额";
+      const dur = quotaUsed[2]
+        .replace(/,\s*/g, " ")
+        .replace(/\b(\d+)\s+days?\b/gi, "$1天")
+        .replace(/\b(\d+)\s+hours?\b/gi, isTw ? "$1小時" : "$1小时")
+        .replace(/\b(\d+)\s+minutes?\b/gi, isTw ? "$1分鐘" : "$1分钟")
+        .replace(/\b(\d+)\s+seconds?\b/gi, "$1秒")
+        .replace(/\s+/g, "");
+      return isTw
+        ? `你已使用部分${scope}，將在${dur}後完全重設。`
+        : `你已使用部分${scope}，将在${dur}后完全重置。`;
+    }
+    const quotaUnused =
+      /^You haven't used any of your (weekly|5-hour) limit\.?$/i.exec(trimmed);
+    if (quotaUnused) {
+      const scope =
+        quotaUnused[1].toLowerCase() === "weekly"
+          ? isTw
+            ? "每週限額"
+            : "周限额"
+          : isTw
+            ? "5小時限額"
+            : "5小时限额";
+      return isTw ? `你尚未消耗${scope}。` : `你尚未消耗${scope}。`;
+    }
+
     if (trimmed.startsWith("(Preview & Quota Heavy) Run a swarm:")) {
       return isTw
         ? "（預覽且高配額消耗）啟動Swarm：多個Agent在各自對話中並行協作完成同一任務。"
@@ -618,6 +683,25 @@
       entry.original = current;
     }
     const source = entry ? entry.original : current;
+    if (source.trim() === "Medium") {
+      const btn = parent.closest(
+        "button,[role=button],[role=menuitem],[role=menuitemradio]",
+      );
+      if (btn) {
+        const btnText = (btn.textContent || "").trim();
+        if (btnText && btnText !== "Medium" && btnText !== "中") {
+          if (entry && current !== entry.original)
+            node.nodeValue = entry.original;
+          return;
+        }
+      }
+      const menu = parent.closest("[role=menu]");
+      if (menu && /\b(Low|High|Extra High|Minimal)\b/.test(menu.textContent || "")) {
+        if (entry && current !== entry.original)
+          node.nodeValue = entry.original;
+        return;
+      }
+    }
     if (inModelPanel && !MODEL_PANEL_CHROME_ALLOWED.has(source.trim())) return;
     const isButton =
       mode === "main" && !!parent.closest("button,[role=button],[role=tab],a");

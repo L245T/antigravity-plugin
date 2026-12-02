@@ -107,11 +107,12 @@ test("context popup has a coherent breakdown, expandable details and responsive 
     "~78k of ~1M tokens used",
   );
   await expect(popup.locator(".agpa-context-full")).toHaveText("8% full");
-  await expect(popup.locator(".agpa-context-donut")).toBeVisible();
+  await expect(popup.locator(".agpa-context-hero-pct")).toHaveText("7.8%");
   await expect(popup.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
     "8",
   );
+  await expect(popup.locator(".agpa-context-cache-section")).toBeVisible();
   await expect(popup.locator(".agpa-context-instructions")).toContainText(
     "~2k",
   );
@@ -260,7 +261,7 @@ test("hover shows estimated compaction progress and click adds model capacity", 
     tip = page.getByRole("tooltip", { name: "Context window" });
   await expect(pill).not.toHaveAttribute("title");
   await pill.hover();
-  await expect(tip.locator(".agpa-context-donut")).toBeVisible();
+  await expect(tip.locator(".agpa-context-hero-pct")).toBeVisible();
   await expect(tip.locator(".agpa-context-full")).toHaveText(
     "36% of compaction threshold",
   );
@@ -281,7 +282,7 @@ test("hover shows estimated compaction progress and click adds model capacity", 
   await pill.click();
   const dialog = page.getByRole("dialog", { name: "Context window" });
   await expect(tip).toHaveCount(0);
-  await expect(dialog.locator(".agpa-context-donut")).toBeVisible();
+  await expect(dialog.locator(".agpa-context-hero-pct")).toBeVisible();
   await expect(dialog.locator(".agpa-context-row").first()).toBeVisible();
   await expect(pill).toHaveAttribute("aria-expanded", "true");
   await expect(pill).not.toHaveAttribute("aria-describedby");
@@ -425,4 +426,150 @@ test("compacted responses show an end marker and clicking the wheel lists compac
   await expect(chips.first()).toHaveText("#2");
   await chips.first().click();
   await expect(popup).toHaveCount(0);
+});
+
+test("speed pill displays live tok/s and opens session stats throughput sparkline", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.evaluate(() => {
+    history.replaceState(null, "", "/c/speed-telemetry");
+    const api = globalThis.__AGContextBudget;
+    api.hydrateFromTranscript(api.getActiveKey(), {
+      maxChars: 8000,
+      maxTurns: 3,
+      steps: 12,
+      apiTokens: 64000,
+      inputTokens: 6000,
+      cacheReadTokens: 56000,
+      outputTokens: 2000,
+      totalInputTokens: 20000,
+      totalCacheReadTokens: 180000,
+      totalOutputTokens: 6400,
+      totalTokens: 206400,
+      cacheHitRate: 90,
+      estimatedCostUsd: 0.24,
+      avgTokPerSec: 62.4,
+      peakTokPerSec: 112.6,
+      latestTokPerSec: 63.2,
+      modelDurationMs: 42000,
+      toolDurationMs: 12000,
+      errorCount: 1,
+      throughputSeries: [
+        {
+          step: 1,
+          tokPerSec: 48.2,
+          outputTokens: 482,
+          durationMs: 10000,
+          model: "gemini-4-neon-high",
+          at: "2026-12-02T10:00:00Z",
+        },
+        {
+          step: 2,
+          tokPerSec: 112.6,
+          outputTokens: 1126,
+          durationMs: 10000,
+          model: "gemini-4-neon-high",
+          at: "2026-12-02T10:01:00Z",
+        },
+        {
+          step: 3,
+          tokPerSec: 63.2,
+          outputTokens: 632,
+          durationMs: 10000,
+          model: "gemini-4-neon-high",
+          at: "2026-12-02T10:02:00Z",
+        },
+      ],
+    });
+    api.refresh();
+  });
+  const speedPill = page.locator("[data-agpa-speed-pill]");
+  await expect(speedPill).toBeVisible();
+  await expect(speedPill).toContainText("63.2 tok/s");
+  await expect(speedPill.locator(".agpa-speed-gauge")).toBeVisible();
+  await expect(speedPill.locator(".agpa-speed-needle")).toBeVisible();
+  await expect(speedPill.locator(".agpa-speed-arc-val")).toBeVisible();
+  await expect(speedPill).toHaveCSS("--agpa-speed-ratio", "0.575");
+  await expect(speedPill).toHaveCSS("--agpa-speed-deg", "17.9deg");
+  await speedPill.click();
+  const dialog = page.getByRole("dialog", { name: "Session stats" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("3 / 12");
+  await expect(dialog).toContainText("62.4 tok/s");
+  await expect(dialog).toContainText("112.6 tok/s");
+  await expect(dialog.locator(".agpa-speed-svg")).toBeVisible();
+
+  // Clamps gauge at max scale 110 tok/s
+  await page.evaluate(() => {
+    const api = globalThis.__AGContextBudget;
+    api.hydrateFromTranscript(api.getActiveKey(), {
+      maxChars: 8000,
+      maxTurns: 3,
+      steps: 13,
+      apiTokens: 65000,
+      latestTokPerSec: 128.4,
+      avgTokPerSec: 70.0,
+      peakTokPerSec: 128.4,
+    });
+    api.refresh();
+  });
+  await expect(speedPill).toContainText("128.4 tok/s");
+  await expect(speedPill).toHaveCSS("--agpa-speed-ratio", "1.000");
+  await expect(speedPill).toHaveCSS("--agpa-speed-deg", "120.0deg");
+});
+
+test("speed pill measures 3s instantaneous rate and auto-polls transcript during generation", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await setup(page);
+  await page.evaluate(() => {
+    history.replaceState(null, "", "/c/live-speed-3s");
+    const viewport = document.createElement("div");
+    viewport.dataset.testid = "autoscroll-viewport";
+    viewport.textContent = "Initial message";
+    document.body.append(viewport);
+
+    // Simulate active generation stop button (red square inside composer footer)
+    const footer =
+      document.querySelector("[class*=input-footer]") || document.body;
+    const stopBtn = document.createElement("button");
+    stopBtn.type = "button";
+    stopBtn.setAttribute("aria-label", "Stop generation");
+    footer.append(stopBtn);
+
+    globalThis.__pollRequests = [];
+    globalThis.__agpaTranscriptRequest = (payload) => {
+      globalThis.__pollRequests.push(payload);
+    };
+
+    const api = globalThis.__AGContextBudget;
+    api.hydrateFromTranscript(api.getActiveKey(), {
+      maxChars: 8000,
+      maxTurns: 1,
+      steps: 1,
+      apiTokens: 12000,
+      latestTokPerSec: 1.6,
+      avgTokPerSec: 1.6,
+    });
+    api.refresh();
+  });
+
+  const speedPill = page.locator("[data-agpa-speed-pill]");
+  await expect(speedPill).toContainText("1.6 tok/s");
+
+  // Stream ~300 English chars (~78.9 tokens) over 3 seconds => ~26.3 tok/s
+  await page.evaluate(() => {
+    const vp = document.querySelector("[data-testid=autoscroll-viewport]");
+    vp.textContent += " " + "word ".repeat(60);
+  });
+  await page.clock.runFor(3000);
+
+  await expect(speedPill).toHaveAttribute("data-live", "");
+  await expect(speedPill).toContainText("26.4 tok/s");
+  await expect(speedPill).toHaveCSS("--agpa-speed-ratio", "0.240");
+
+  const polls = await page.evaluate(() => globalThis.__pollRequests.length);
+  expect(polls).toBeGreaterThanOrEqual(1);
 });

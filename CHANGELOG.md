@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.26.0
+
+- Add minimalist **Local Usage Overview Card** and **Full Usage Dashboard** (`common/usage-dashboard.js` `1.0.6`, `common/transcript-reader.cjs`, `common/daemon.cjs`, `common/app-settings.js` `1.1.5`): displays 6 local KPI cards, a square-cell activity heatmap, localized classic-literature token equivalents (`《红楼梦》`, `《紅樓夢》`, *War and Peace*, 『源氏物語』, etc.), collapsible summary bar, full 53-week Usage Dashboard (Overview, Requests, Errors, Quota, and Model Health Timeline via sidebar **View Usage** click), smart centering above the new-chat composer, auto-hide in short windows (`< 550px`) so the composer always stays visible, and a **Settings → Application** toggle.
+- Add real-time **Session Throughput & Dynamic Speedometer Gauge** (`common/context-budget.js` `1.4.3`, `common/context-budget.cjs`): 3-second rolling instantaneous `tok/s` sampling with automatic mid-turn `transcript.jsonl` refresh, animated 0–110 `tok/s` neutral SVG speedometer dial, interactive Session Stats throughput sparkline popover, redesigned flat Context Window breakdown popover (preserving inline `.agpa-compaction-marker` badges and clickable `#turn` jump chips), and ring-only context indicator.
+- Refine composer footer & model controls (`common/model-controls.js` `1.6.5`, `common/model-controls.cjs`, `common/model-ui.js` `1.8.2`): group left status (`+`, multi-agent bee, context ring, speed gauge) and right actions (model picker, frameless semantic-color permissions trigger that stays full-opacity when disabled during active turns, voice, send), fix horizontal layout when permissions are absent, eliminate model panel hover width jitter, and support dual **Orchestrator + Executor** effort/model sections with silent flash-free `Settings → Models` sync.
+- Audit and polish `zh` / `zh-TW` native localization (`common/native-i18n.js` `1.2.5`, `common/native-locales.json`, `common/locales.json`): preserve `Medium` on Settings model effort pickers while translating standalone `Medium`, fix multi-unit duration formatting (`1d 5h` / `1天5小时`), and remove unwanted CJK-Latin spacing.
+- Add README acknowledgements (`README.md`, `README.zh-CN.md`, `README.zh-TW.md`) for functional design inspiration from `agy-powertools` and `agy-claude-style`.
+
 ## 1.25.2
 
 - Add cross-platform optional **Fix known native UI issues** toggle (`common/native-workarounds.js` `1.0.3`, default ON under **Settings → Application**): makes macOS media lightbox top-bar buttons clickable (`-webkit-app-region: no-drag`), recovers blank viewports/scroll shifts after inline confirmation cards unmount, and redirects right-clicks on sidebar conversation rows and project folders to their native localized DOM `⋮` menu.

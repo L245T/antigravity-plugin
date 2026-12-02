@@ -335,3 +335,53 @@ test('native-i18n translates step actions, live thinking timers synchronously, B
  assert.equal(scheduledTimers,0);
  context.__AGPANativeI18n.destroy();
 });
+
+test('native-i18n preserves Medium on Settings model effort pickers while translating standalone Medium', () => {
+ const nativeScript=fs.readFileSync(path.join(__dirname,'..','common','native-i18n.js'),'utf8');
+ const nativeCatalogs=JSON.parse(fs.readFileSync(path.join(__dirname,'..','common','native-locales.json'),'utf8'));
+ const dialog={nodeType:1,closest:sel=>sel.includes('[role=dialog]')?dialog:null};
+ const makeButtonText=(fullText,text)=>{
+  const btn={
+   textContent:fullText,
+   closest:sel=>{
+    if(sel.includes('[role=dialog]'))return dialog;
+    if(sel.includes('button'))return btn;
+    return null;
+   },
+  };
+  const span={
+   closest:sel=>{
+    if(sel.includes('[role=dialog]'))return dialog;
+    if(sel.includes('button'))return btn;
+    return null;
+   },
+  };
+  return {nodeType:3,nodeValue:text,parentElement:span};
+ };
+ const nodes=[
+  makeButtonText('Gemini 4 Neon Medium','Medium'),
+  makeButtonText('Medium','Medium'),
+  {nodeType:3,nodeValue:'You have used some of your weekly limit, it will fully refresh in 6 days, 1 hour.',parentElement:dialog},
+  {nodeType:3,nodeValue:'Weekly Limit Remaining',parentElement:dialog},
+ ];
+ const context={
+  __AGPA_NATIVE_TRANSLATIONS__:nativeCatalogs,
+  __AGPAI18n:{get language(){return 'zh';},subscribe:()=>()=>{}},
+  NodeFilter:{SHOW_TEXT:4},
+  WeakRef,
+  setTimeout:()=>1,
+  clearTimeout:()=>{},
+  MutationObserver:class{observe(){}disconnect(){}},
+  document:{
+   body:{nodeType:1},
+   querySelectorAll:sel=>sel.includes('placeholder')?[]:[dialog],
+   createTreeWalker:()=>{let i=0;return{nextNode:()=>nodes[i++]||null};},
+  },
+ };
+ vm.createContext(context);vm.runInContext(nativeScript,context);
+ assert.equal(nodes[0].nodeValue,'Medium');
+ assert.equal(nodes[1].nodeValue,'中');
+ assert.equal(nodes[2].nodeValue,'你已使用部分周限额，将在6天1小时后完全重置。');
+ assert.equal(nodes[3].nodeValue,'周限额剩余');
+ context.__AGPANativeI18n.destroy();
+});

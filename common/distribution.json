@@ -91,6 +91,7 @@
     "common/swarm.cjs",
     "common/context-budget.cjs",
     "common/context-budget.js",
+    "common/usage-dashboard.js",
     "common/transcript-reader.cjs",
     "common/teamwork-badge.cjs",
     "common/teamwork-badge.js",

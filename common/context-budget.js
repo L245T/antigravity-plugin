@@ -1,7 +1,7 @@
 /* Visual Context Budget indicator and /compact recommendation. */
 (() => {
   'use strict';
-  const VERSION = '1.3.16';
+  const VERSION = '1.4.3';
   if (globalThis.__AGContextBudget?.version === VERSION) return;
   globalThis.__AGContextBudget?.destroy();
 
@@ -21,6 +21,153 @@
   let lastObservedConvKey = '', lastRequestedResponseCount = 0, lastReqConvKey = '', lastReqAt = 0, lastCompactRetryKey = '';
   let activeStats = null, popup = null, popupButton = null, popupMode = null;
   let hoverTimer = null, hoverCloseTimer = null;
+  const SPEED_MAX = 110;
+  const SPEED_TICK_MS = 3000;
+  let speedWindowChars = 0, speedWindowAt = 0, liveTokPerSec = 0, liveUpdatedAt = 0, wasGenerating = false, lastVpMutationAt = 0;
+  let speedPollTimer = null;
+
+  function detectGenerating() {
+    if (document.querySelector(
+      'button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button[aria-label*="Interrupt" i], button[aria-label*="Abort" i], button[aria-label*="停止"], button[aria-label*="取消"], button[aria-label*="中止"], [data-testid*="stop-button"], [data-testid*="cancel-button"]'
+    )) return true;
+    const footer = document.querySelector('[data-agpa-composer-footer], [class*="input-footer"]');
+    if (footer) {
+      for (const btn of footer.querySelectorAll('button')) {
+        if (btn.closest?.('[data-agpa-context-ui],[data-agpa-effort-ui],[data-agpa-model-ui]')) continue;
+        if (btn.querySelector('rect[width][height]') && !btn.querySelector('path')) return true;
+        if (btn.querySelector('[class*="bg-red"], [class*="text-red"], [class*="fill-red"], [class*="destructive"]')) return true;
+        const title = btn.getAttribute('title') || '';
+        if (/stop|cancel|interrupt|停止|取消/i.test(title)) return true;
+      }
+    }
+    return false;
+  }
+
+  function estimateDeltaTokens(deltaText) {
+    if (!deltaText) return 0;
+    let cjk = 0;
+    for (let i = 0; i < deltaText.length; i++) {
+      const code = deltaText.charCodeAt(i);
+      if ((code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3040 && code <= 0x30ff) || (code >= 0xac00 && code <= 0xd7af)) {
+        cjk++;
+      }
+    }
+    const nonCjk = deltaText.length - cjk;
+    return cjk * 0.95 + nonCjk / 3.8;
+  }
+
+  function tickInstantSpeed() {
+    if (stopped || (typeof document !== 'undefined' && document.hidden) || findNativeContext()) return;
+    const vp = getViewportRoot(document);
+    const now = Date.now();
+    const generating = detectGenerating();
+    const recentlyMutated = lastVpMutationAt > 0 && now - lastVpMutationAt < 6500;
+    const fullText = vp?.textContent || '';
+    const chars = fullText.length;
+    const dtSec = speedWindowAt > 0 ? (now - speedWindowAt) / 1000 : 0;
+
+    if (generating && speedWindowAt > 0 && dtSec >= 0.8 && dtSec <= 12 && chars > speedWindowChars) {
+      const deltaSlice = fullText.slice(Math.max(0, chars - Math.min(chars - speedWindowChars, 24000)));
+      const estTok = estimateDeltaTokens(deltaSlice);
+      const instant = Math.round(Math.max(0.5, Math.min(600, estTok / dtSec)) * 10) / 10;
+      liveTokPerSec = instant;
+      liveUpdatedAt = now;
+    } else if (!generating || now - liveUpdatedAt > 6500) {
+      liveTokPerSec = 0;
+    }
+
+    speedWindowChars = chars;
+    speedWindowAt = now;
+
+    const convKey = conversationKey();
+    const shouldRefreshTranscript =
+      convKey &&
+      convKey !== 'default' &&
+      typeof globalThis.__agpaTranscriptRequest === 'function' &&
+      (generating || wasGenerating || liveTokPerSec > 0 || recentlyMutated);
+    if (shouldRefreshTranscript && now - lastReqAt >= 2600) {
+      lastReqConvKey = convKey;
+      lastReqAt = now;
+      try {
+        globalThis.__agpaTranscriptRequest(JSON.stringify({ convKey }));
+      } catch {}
+    }
+    wasGenerating = generating;
+
+    if (activeStats) {
+      const pills = document.querySelectorAll('[data-agpa-speed-pill]');
+      if (!pills.length && liveTokPerSec > 0) {
+        apply();
+      } else {
+        for (const pill of pills) {
+          updateSpeedPill(pill, activeStats);
+        }
+      }
+    }
+  }
+
+  function createSpeedIcon() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.45');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('class', 'agpa-speed-gauge');
+    svg.setAttribute('aria-hidden', 'true');
+    const arcPath = 'M 2.98 11.4 A 5.8 5.8 0 1 1 13.02 11.4';
+    const bgArc = document.createElementNS(NS, 'path');
+    bgArc.setAttribute('d', arcPath);
+    bgArc.setAttribute('class', 'agpa-speed-arc-bg');
+    const valArc = document.createElementNS(NS, 'path');
+    valArc.setAttribute('d', arcPath);
+    valArc.setAttribute('class', 'agpa-speed-arc-val');
+    const needle = document.createElementNS(NS, 'line');
+    needle.setAttribute('x1', '8');
+    needle.setAttribute('y1', '8.5');
+    needle.setAttribute('x2', '8');
+    needle.setAttribute('y2', '3.9');
+    needle.setAttribute('class', 'agpa-speed-needle');
+    const dot = document.createElementNS(NS, 'circle');
+    dot.setAttribute('cx', '8');
+    dot.setAttribute('cy', '8.5');
+    dot.setAttribute('r', '1.15');
+    dot.setAttribute('fill', 'currentColor');
+    dot.setAttribute('stroke', 'none');
+    svg.append(bgArc, valArc, needle, dot);
+    return svg;
+  }
+
+  function formatDuration(ms) {
+    if (!ms || ms < 1000) return ms ? (Math.round(ms / 100) / 10) + 's' : '—';
+    const totalSec = Math.round(ms / 1000);
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    const lang = i18n?.language || 'en';
+    if (lang === 'zh' || lang === 'zh-TW') {
+      const s = lang === 'zh-TW' ? '秒' : '秒';
+      return mins > 0 ? `${mins}分${String(secs).padStart(2, '0')}${s}` : `${secs}${s}`;
+    }
+    return mins > 0 ? `${mins}m ${String(secs).padStart(2, '0')}s` : `${secs}s`;
+  }
+
+  function formatCost(usd) {
+    if (!usd || !Number.isFinite(usd)) return '$0.00';
+    if (usd < 0.01) return '$' + usd.toFixed(3);
+    return '$' + usd.toFixed(2);
+  }
+
+  function formatModelShort(raw) {
+    if (!raw) return '';
+    return String(raw)
+      .replace(/^models\//i, '')
+      .replace(/-/g, ' ')
+      .replace(/\b\w/g, c => c.toUpperCase());
+  }
 
   function cancelJump() {
     if (jumpTimer) {
@@ -578,6 +725,14 @@
     popup.style.setProperty('--context-color', stats.budget.level === 'saturated' ? '#dc2626' : stats.budget.level === 'elevated' ? '#c27803' : 'var(--primary, #2f75c3)');
     const header = element('div', { class: 'agpa-context-header' });
     header.append(element('strong', { class: 'agpa-context-title', text: t('Context window') }));
+    const compactions = Array.isArray(stats.compactions) ? stats.compactions : [];
+    const totalCompactionCount = compactions.reduce((sum, c) => sum + (c.count || 1), 0);
+    if (totalCompactionCount > 0) {
+      header.append(element('span', {
+        class: 'agpa-context-compacted-badge',
+        text: t('Compacted {count}×', { count: String(totalCompactionCount) })
+      }));
+    }
     const closeBtn = element('button', {
       type: 'button', class: 'agpa-context-close', 'aria-label': t('Close'), text: '×'
     });
@@ -597,27 +752,24 @@
     const compaction = totals.compaction;
     const meterLimit = compaction?.threshold ?? totals.capacity;
     const meterPercentage = compaction?.percentage ?? totals.percentage;
+    const exactPct = meterPercentage === null ? null : Math.round(meterPercentage * 10) / 10;
     const percent = meterPercentage === null ? '—' : Math.round(meterPercentage) + '%';
+    const pctLabel = exactPct === null ? '—' : (exactPct < 10 && exactPct > 0 ? exactPct.toFixed(1) : Math.round(exactPct)) + '%';
     const headlineText = compaction ? t('{percent} of compaction threshold', {percent}) : t('{percent} full', {percent});
     const usageText = compaction
       ? t('{used} of {threshold} tokens before compaction', {used:format(totals.used),threshold:format(compaction.threshold)})
       : t('{used} of {capacity} tokens used', {used:format(totals.used),capacity:format(totals.capacity)});
     if (!preview) header.append(closeBtn);
-    const hero = element('div', {class:'agpa-context-hero'});
-    const donut = element('div', {class:'agpa-context-donut', 'aria-hidden':'true'});
-    donut.style.setProperty('--context-percent', (meterPercentage || 0) + '%');
-    donut.append(element('strong', {class:'agpa-context-percent', text:percent}));
+
+    const hero = element('div', {class:'agpa-context-hero agpa-context-hero-flat'});
     const headline = element('div', {class:'agpa-context-headline'});
-    headline.append(element('div', {class:'agpa-context-full', text:headlineText}), element('div', {
-      class:'agpa-context-used', text:usageText
-    }));
-    hero.append(donut,headline);popup.append(hero);
-    if (preview) {
-      popup.addEventListener('pointerenter',()=>{clearTimeout(hoverCloseTimer);hoverCloseTimer=null;});
-      popup.addEventListener('pointerleave',schedulePreviewClose);
-      placePopup(button);
-      return;
-    }
+    headline.append(
+      element('div', {class:'agpa-context-full', text:headlineText}),
+      element('div', {class:'agpa-context-used', text:usageText})
+    );
+    const heroPct = element('span', {class:'agpa-context-hero-pct', text:pctLabel});
+    hero.append(headline, heroPct);
+    popup.append(hero);
 
     const meter = element('div', {
       class: 'agpa-context-meter', role: 'progressbar',
@@ -630,25 +782,61 @@
     const instructionsPercent = meterLimit ? Math.min(meterPercentage || 0, (totals.instructions || 0) / meterLimit * 100) : 0;
     instructionsSegment.style.width = instructionsPercent + '%';
     conversationSegment.style.width = Math.max(0, (meterPercentage || 0) - instructionsPercent) + '%';
-    meter.append(instructionsSegment,conversationSegment);
+    meter.append(instructionsSegment, conversationSegment);
     popup.append(meter);
 
-    function row(label, value, icon, className = '') {
+    if (preview) {
+      popup.addEventListener('pointerenter',()=>{clearTimeout(hoverCloseTimer);hoverCloseTimer=null;});
+      popup.addEventListener('pointerleave',schedulePreviewClose);
+      placePopup(button);
+      return;
+    }
+
+    const shareOf = (val) => {
+      if (!meterLimit || val === null || val === undefined) return '';
+      const pct = Math.max(0, Math.min(100, (val / meterLimit) * 100));
+      return pct.toFixed(1) + '%';
+    };
+    function row(label, value, share = '', className = '') {
       const item = element('div', { class: 'agpa-context-row ' + className });
-      item.append(element('span', { class: 'agpa-context-row-icon', text: icon, 'aria-hidden': 'true' }),
+      item.append(
+        element('span', { class: 'agpa-context-row-icon', 'aria-hidden': 'true' }),
         element('span', { class: 'agpa-context-row-label', text: label }),
-        element('span', { class: 'agpa-context-row-value', text: value }));
+        element('span', { class: 'agpa-context-row-value', text: value })
+      );
+      if (share) item.append(element('span', { class: 'agpa-context-row-share', text: share }));
       return item;
     }
-    popup.append(row(t('Instructions and tools'), format(totals.instructions), '', 'agpa-context-instructions'),
-      row(t('Conversation'), format(totals.conversation), '', 'agpa-context-conversation'));
+    popup.append(
+      row(t('Conversation'), format(totals.conversation), shareOf(totals.conversation), 'agpa-context-conversation'),
+      row(t('Instructions and tools'), format(totals.instructions), shareOf(totals.instructions), 'agpa-context-instructions')
+    );
     if (compaction) {
-      popup.append(row(t('Remaining before compaction'), format(compaction.remaining), '', 'agpa-context-free'),
-        row(t('Model capacity'), format(totals.capacity), ''));
+      popup.append(
+        row(t('Remaining before compaction'), format(compaction.remaining), shareOf(compaction.remaining), 'agpa-context-free'),
+        row(t('Model capacity'), format(totals.capacity), '', 'agpa-context-cap')
+      );
     } else {
-      popup.append(row(t('Free'), format(totals.free), '', 'agpa-context-free'));
+      popup.append(row(t('Free'), format(totals.free), shareOf(totals.free), 'agpa-context-free'));
     }
-    const compactions = Array.isArray(stats.compactions) ? stats.compactions : [];
+
+    const cacheTotal = (stats.cacheReadTokens || 0) + (stats.inputTokens || 0);
+    if (cacheTotal > 0) {
+      const cachePct = Math.round(((stats.cacheReadTokens || 0) / cacheTotal) * 1000) / 10;
+      const freshPct = Math.round((100 - cachePct) * 10) / 10;
+      const cacheBox = element('div', { class: 'agpa-context-cache-section' });
+      const cacheBar = element('div', { class: 'agpa-context-cache-bar', 'aria-hidden': 'true' });
+      const cacheSeg = element('span', { class: 'agpa-context-cache-hit' });
+      cacheSeg.style.width = cachePct + '%';
+      cacheBar.append(cacheSeg);
+      cacheBox.append(
+        cacheBar,
+        row(t('Cached context'), format(stats.cacheReadTokens || 0), cachePct.toFixed(1) + '%', 'agpa-context-cache-row'),
+        row(t('Fresh input'), format(stats.inputTokens || 0), freshPct.toFixed(1) + '%', 'agpa-context-fresh-row')
+      );
+      popup.append(cacheBox);
+    }
+
     if (compactions.length > 0) {
       const compRow = element('div', { class: 'agpa-context-row agpa-context-compactions' });
       const chipList = element('div', {
@@ -677,13 +865,6 @@
       compRow.append(iconSpan, labelSpan, chipList);
       popup.append(compRow);
     }
-    popup.append(element('p', {
-      class: 'agpa-context-desc agpa-context-estimate',
-      text: t('Estimated from available data; the actual context may differ.')
-    }));
-    popup.append(element('p', {
-      class: 'agpa-context-desc', text: t('Older turns can be summarized to make room as the window fills.')
-    }));
 
     const details = element('details', { class: 'agpa-context-details' });
     details.addEventListener('toggle', () => {
@@ -701,7 +882,6 @@
     if (stats.imageCount > 0) breakdown.append(tokenRow('Vision', stats.imageTokens || 0));
     if (stats.docCount > 0) breakdown.append(tokenRow('Documents', stats.docTokens || 0));
     const baseline = stats.systemBaseline?.tokens > 0 && Math.abs(stats.systemBaseline.tokens - totals.instructions) < 1 ? stats.systemBaseline : null;
-    // A local baseline is an estimate, never a measured server-side system prompt.
     for (const [key, field] of [['System prompt','baseTokens'],['Tools','toolTokens'],['Rules','ruleTokens']]) {
       breakdown.append(row(t(key) + ':', format(baseline && totals.instructions !== null ? Math.min(totals.instructions, baseline[field] || 0) : null), '', 'agpa-context-detail-row'));
     }
@@ -714,6 +894,166 @@
       action.addEventListener('click', () => insertCompact(button));
       popup.append(action);
     }
+    placePopup(button);
+  }
+
+  function buildThroughputSparkline(series) {
+    const wrap = element('div', { class: 'agpa-speed-chart-box' });
+    const meta = element('div', { class: 'agpa-speed-chart-meta' });
+    const metaLeft = element('span', { class: 'agpa-speed-chart-val' });
+    const metaRight = element('span', { class: 'agpa-speed-chart-model' });
+    meta.append(metaLeft, metaRight);
+    wrap.append(meta);
+
+    const NS = 'http://www.w3.org/2000/svg';
+    const w = 256, h = 56, padX = 4, padY = 6;
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    svg.setAttribute('class', 'agpa-speed-svg');
+    svg.setAttribute('aria-hidden', 'true');
+
+    const values = series.map(p => p.tokPerSec);
+    const maxV = Math.max(...values, 10);
+    const minV = Math.min(...values, 0);
+    const span = Math.max(1, maxV - minV);
+    const pts = series.map((p, idx) => {
+      const x = series.length === 1
+        ? w / 2
+        : padX + (idx / (series.length - 1)) * (w - padX * 2);
+      const y = h - padY - ((p.tokPerSec - minV) / span) * (h - padY * 2);
+      return { x, y, item: p };
+    });
+
+    const gradId = 'agpa-spd-grad-' + Math.random().toString(36).slice(2, 7);
+    const defs = document.createElementNS(NS, 'defs');
+    const grad = document.createElementNS(NS, 'linearGradient');
+    grad.setAttribute('id', gradId);
+    grad.setAttribute('x1', '0');
+    grad.setAttribute('y1', '0');
+    grad.setAttribute('x2', '0');
+    grad.setAttribute('y2', '1');
+    const s1 = document.createElementNS(NS, 'stop');
+    s1.setAttribute('offset', '0%');
+    s1.setAttribute('stop-color', 'var(--primary, #2563eb)');
+    s1.setAttribute('stop-opacity', '0.24');
+    const s2 = document.createElementNS(NS, 'stop');
+    s2.setAttribute('offset', '100%');
+    s2.setAttribute('stop-color', 'var(--primary, #2563eb)');
+    s2.setAttribute('stop-opacity', '0');
+    grad.append(s1, s2);
+    defs.append(grad);
+    svg.append(defs);
+
+    const lineD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    if (pts.length > 1) {
+      const areaD = `${lineD} L${pts[pts.length - 1].x.toFixed(1)},${h} L${pts[0].x.toFixed(1)},${h} Z`;
+      const area = document.createElementNS(NS, 'path');
+      area.setAttribute('d', areaD);
+      area.setAttribute('fill', `url(#${gradId})`);
+      svg.append(area);
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', lineD);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', 'var(--primary, #2563eb)');
+      path.setAttribute('stroke-width', '1.6');
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-linejoin', 'round');
+      svg.append(path);
+    }
+
+    const dot = document.createElementNS(NS, 'circle');
+    dot.setAttribute('r', '3');
+    dot.setAttribute('fill', 'var(--primary, #2563eb)');
+    dot.setAttribute('stroke', 'var(--card, #fff)');
+    dot.setAttribute('stroke-width', '1.5');
+    svg.append(dot);
+
+    const showPoint = (idx) => {
+      const pt = pts[Math.max(0, Math.min(pts.length - 1, idx))];
+      if (!pt) return;
+      dot.setAttribute('cx', pt.x.toFixed(1));
+      dot.setAttribute('cy', pt.y.toFixed(1));
+      metaLeft.textContent = `#${idx + 1} ${pt.item.tokPerSec.toFixed(1)} tok/s`;
+      const time = pt.item.at ? new Date(pt.item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+      metaRight.textContent = [formatModelShort(pt.item.model), time].filter(Boolean).join(' · ');
+    };
+    showPoint(pts.length - 1);
+
+    svg.addEventListener('pointermove', (e) => {
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width || pts.length <= 1) return;
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      showPoint(Math.round(ratio * (pts.length - 1)));
+    });
+    svg.addEventListener('pointerleave', () => showPoint(pts.length - 1));
+
+    wrap.append(svg);
+    return wrap;
+  }
+
+  function openSpeedDetails(button, stats) {
+    closePopup();
+    if (stopped) return;
+    popupButton = button;
+    popupMode = 'speed';
+    button.setAttribute('aria-expanded', 'true');
+    popup = element('div', {
+      class: 'agpa-context-popup agpa-speed-popup',
+      role: 'dialog',
+      'aria-label': t('Session stats')
+    });
+    const header = element('div', { class: 'agpa-context-header' });
+    header.append(element('strong', { class: 'agpa-context-title', text: t('Session stats') }));
+    const closeBtn = element('button', {
+      type: 'button', class: 'agpa-context-close', 'aria-label': t('Close'), text: '×'
+    });
+    closeBtn.addEventListener('click', closePopup);
+    header.append(closeBtn);
+    popup.append(header);
+
+    const kv = (label, value) => {
+      const row = element('div', { class: 'agpa-speed-kv' });
+      row.append(
+        element('span', { class: 'agpa-speed-k', text: label }),
+        element('span', { class: 'agpa-speed-v', text: value })
+      );
+      return row;
+    };
+
+    const currentSpeed = liveTokPerSec > 0 ? liveTokPerSec : (stats.latestTokPerSec || 0);
+    const totalTok = stats.totalTokens || ((stats.inputTokens || 0) + (stats.cacheReadTokens || 0) + (stats.outputTokens || 0)) || stats.tokens || 0;
+    popup.append(
+      kv(t('Turns / Steps'), `${stats.turns || 0} / ${stats.steps || 0}`),
+      kv(t('Total tokens'), formatTokenCount(totalTok)),
+      kv(t('Est. API cost'), formatCost(stats.estimatedCostUsd || 0)),
+      kv(t('Average speed'), stats.avgTokPerSec ? `${stats.avgTokPerSec.toFixed(1)} tok/s` : '—'),
+      kv(t('Peak speed'), stats.peakTokPerSec ? `${stats.peakTokPerSec.toFixed(1)} tok/s` : '—'),
+      kv(t('Latest speed'), currentSpeed ? `${currentSpeed.toFixed(1)} tok/s` : '—')
+    );
+
+    const series = Array.isArray(stats.throughputSeries) ? stats.throughputSeries : [];
+    if (series.length > 0) {
+      popup.append(buildThroughputSparkline(series));
+    }
+
+    const cacheRow = kv(t('Cache hit rate'), stats.cacheHitRate ? `${stats.cacheHitRate.toFixed(1)}%` : '—');
+    cacheRow.classList.add('agpa-speed-kv-top');
+    popup.append(cacheRow);
+
+    const more = element('details', { class: 'agpa-context-details' });
+    more.addEventListener('toggle', () => {
+      if (popup && more.isConnected) placePopup(button);
+    });
+    more.append(element('summary', { text: t('More stats') }));
+    const extra = element('div', { class: 'agpa-context-breakdown' });
+    extra.append(
+      kv(t('Model time'), formatDuration(stats.modelDurationMs || 0)),
+      kv(t('Tool time'), formatDuration(stats.toolDurationMs || 0)),
+      kv(t('Errors'), String(stats.errorCount || 0))
+    );
+    more.append(extra);
+    popup.append(more);
+
     placePopup(button);
   }
 
@@ -763,11 +1103,49 @@
     return pill;
   }
 
+  function createSpeedPill() {
+    const pill = element('button', {
+      type: 'button',
+      class: 'agpa-speed-pill',
+      'data-agpa-speed-pill': '',
+      'aria-haspopup': 'dialog',
+      'aria-expanded': 'false',
+      'aria-label': t('Session stats')
+    });
+    pill.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (popup && popupMode === 'speed') closePopup();
+      else openSpeedDetails(pill, activeStats || rules.extractConversationStats(document));
+    });
+    pill.append(
+      createSpeedIcon(),
+      element('span', { class: 'agpa-speed-pill-val' })
+    );
+    return pill;
+  }
+
+  function updateSpeedPill(pill, stats) {
+    const speed = liveTokPerSec > 0 ? liveTokPerSec : (stats.latestTokPerSec || stats.avgTokPerSec || 0);
+    const ratio = Math.max(0, Math.min(1, speed / SPEED_MAX));
+    const deg = -120 + ratio * 240;
+    pill.style.setProperty('--agpa-speed-ratio', ratio.toFixed(3));
+    pill.style.setProperty('--agpa-speed-deg', deg.toFixed(1) + 'deg');
+    const valNode = pill.querySelector('.agpa-speed-pill-val');
+    const text = speed > 0 ? `${speed.toFixed(1)} tok/s` : `${stats.steps || stats.turns || 0} ${t('steps')}`;
+    if (valNode && valNode.textContent !== text) valNode.textContent = text;
+    pill.toggleAttribute('data-live', liveTokPerSec > 0);
+    const aria = speed > 0 ? `${t('Session stats')}: ${speed.toFixed(1)} tok/s` : t('Session stats');
+    if (pill.getAttribute('aria-label') !== aria) pill.setAttribute('aria-label', aria);
+  }
+
   function updatePill(pill, stats) {
+    const pctNode = pill.querySelector('.agpa-context-pill-pct');
     if (isPending(stats)) {
       const label = t('Context window');
       pill.setAttribute('data-level', 'pending');
       pill.style.setProperty('--agpa-context-fill','0%');
+      if (pctNode) pctNode.textContent = '';
       pill.removeAttribute('title');
       pill.setAttribute('aria-label', label);
       return;
@@ -778,7 +1156,12 @@
     pill.style.setProperty('--budget-color', stats.budget.color);
 
     pill.removeAttribute('title');
-    pill.style.setProperty('--agpa-context-fill', Math.max(0, Math.min(100, stats.budget.percentage)) + '%');
+    const fill = Math.max(0, Math.min(100, stats.budget.percentage || 0));
+    pill.style.setProperty('--agpa-context-fill', fill + '%');
+    if (pctNode) {
+      const txt = fill > 0 && fill < 10 ? fill.toFixed(1) + '%' : Math.round(fill) + '%';
+      if (pctNode.textContent !== txt) pctNode.textContent = txt;
+    }
     const ariaText = stats.compactionThreshold
       ? t('{used} of {threshold} tokens before compaction', {
         used: stats.formatted, threshold: rules.formatTokens(stats.compactionThreshold)
@@ -820,11 +1203,21 @@
       lastObservedConvKey = convKey;
       lastRequestedResponseCount = 0;
       lastCompactRetryKey = '';
+      speedWindowChars = 0;
+      speedWindowAt = 0;
+      liveTokPerSec = 0;
+      liveUpdatedAt = 0;
+      wasGenerating = false;
+      lastVpMutationAt = 0;
       cancelJump();
       cancelCompactRetry();
       closePopup();
     }
     const vp = getViewportRoot(document);
+    if (vp && speedWindowAt === 0) {
+      speedWindowChars = (vp.textContent || '').length;
+      speedWindowAt = Date.now();
+    }
     let precollectedBars = null;
     if (convKey && convKey !== 'default') {
       const stored = rules.loadConversationState ? rules.loadConversationState(convKey) : null;
@@ -866,12 +1259,13 @@
       cancelCompactRetry();
       closePopup();
       syncCompactionMarkers({ compactions: [] });
-      document.querySelectorAll('[data-agpa-context-budget]').forEach(node => node.remove());
+      document.querySelectorAll('[data-agpa-context-budget],[data-agpa-speed-pill]').forEach(node => node.remove());
       document.querySelectorAll('[data-agpa-context-adjacent]').forEach(node => node.removeAttribute('data-agpa-context-adjacent'));
       return;
     }
 
     syncCompactionMarkers(stats, precollectedBars);
+    const showSpeed = liveTokPerSec > 0 || (stats.latestTokPerSec || 0) > 0 || (stats.avgTokPerSec || 0) > 0 || (stats.steps || 0) > 0;
 
     const triggers = document.querySelectorAll('[data-testid=model-selector-trigger]');
     if (!triggers.length) {
@@ -885,6 +1279,16 @@
           footer.append(pill);
         }
         updatePill(pill, stats);
+        let speedPill = footer.querySelector('[data-agpa-speed-pill]');
+        if (showSpeed) {
+          if (!speedPill) {
+            speedPill = createSpeedPill();
+            pill.after(speedPill);
+          }
+          updateSpeedPill(speedPill, stats);
+        } else {
+          speedPill?.remove();
+        }
       }
       return;
     }
@@ -894,10 +1298,18 @@
       let pill = parent?.querySelector('[data-agpa-context-budget]') || document.querySelector('[data-agpa-context-budget]');
 
       if (!pill) pill = createPill();
-      if (pill.nextElementSibling !== trigger) parent.insertBefore(pill,trigger);
-      trigger.setAttribute('data-agpa-context-adjacent','');
+      if (pill.nextElementSibling !== trigger && pill.parentElement !== parent) parent.insertBefore(pill,trigger);
+      else if (pill.parentElement === parent && typeof pill.compareDocumentPosition === 'function' && (pill.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_PRECEDING)) parent.insertBefore(pill, trigger);
 
       updatePill(pill, stats);
+      let speedPill = parent?.querySelector('[data-agpa-speed-pill]') || document.querySelector('[data-agpa-speed-pill]');
+      if (showSpeed) {
+        if (!speedPill) speedPill = createSpeedPill();
+        if (speedPill.previousElementSibling !== pill) pill.after(speedPill);
+        updateSpeedPill(speedPill, stats);
+      } else {
+        speedPill?.remove();
+      }
     }
   }
 
@@ -919,64 +1331,86 @@
   const style = element('style');
   style.id = 'agpa-context-budget-styles';
   style.textContent = `
-    .agpa-context-pill {
-      order:19;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;
-      flex-shrink:0;padding:0;margin-inline-start:auto;margin-inline-end:0;border:0;border-radius:999px;
-      background:transparent;color:var(--muted-foreground,#71717a);cursor:pointer;transition:background .15s,color .15s;
+    .agpa-context-pill, .agpa-speed-pill {
+      height:28px;display:inline-flex;align-items:center;justify-content:center;
+      flex-shrink:0;margin:0;border:0;border-radius:999px;
+      background:transparent;color:var(--muted-foreground,#71717a);cursor:pointer;
+      font:500 11.5px/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;
+      transition:background .15s,color .15s;
     }
-    .agpa-context-ring {display:block;width:15px;height:15px;border-radius:50%;
-      background:conic-gradient(currentColor var(--agpa-context-fill,0%),color-mix(in srgb,currentColor 25%,transparent) 0);
+    .agpa-context-pill { order:12; width:28px; padding:0; }
+    .agpa-speed-pill { order:14; padding:0 7px; gap:4px; }
+    .agpa-speed-gauge { flex-shrink:0; overflow:visible; }
+    .agpa-speed-arc-bg { opacity:.26; }
+    .agpa-speed-arc-val { stroke-dasharray:24.3; stroke-dashoffset:calc(24.3 * (1 - var(--agpa-speed-ratio, 0))); transition:stroke-dashoffset .55s cubic-bezier(.22,1,.36,1); }
+    .agpa-speed-needle { transform-box:view-box; transform-origin:8px 8.5px; transform:rotate(var(--agpa-speed-deg, -120deg)); transition:transform .55s cubic-bezier(.22,1,.36,1); }
+    .agpa-context-ring {display:block;width:15px;height:15px;border-radius:50%;flex-shrink:0;
+      background:conic-gradient(currentColor var(--agpa-context-fill,0%),color-mix(in srgb,currentColor 22%,transparent) 0);
       mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 0)}
-    .agpa-context-pill:hover {background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c)}
-    .agpa-context-pill:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
+    .agpa-context-pill:hover,.agpa-speed-pill:hover {background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c)}
+    .agpa-context-pill:focus-visible,.agpa-speed-pill:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
     .agpa-context-pill[data-level="elevated"] {color:#c27803}
     .agpa-context-pill[data-level="saturated"] {color:#dc2626}
-    [data-testid=context-usage-indicator] {order:19;margin-inline-start:auto}
-    [data-agpa-context-adjacent] {margin-inline-start:0!important}
+    [data-testid=context-usage-indicator] {order:12;margin-inline-start:0}
     .agpa-context-popup {
       position: fixed;
       z-index: 2147483640;
-      width: min(320px, calc(100vw - 16px));
+      width: min(296px, calc(100vw - 16px));
       max-height: calc(100vh - 16px);
       overflow: auto;
       box-sizing: border-box;
-      padding: 14px 16px;
+      padding: 12px 14px;
       border: 1px solid var(--border, rgba(10,10,12,.1));
-      border-radius: 14px;
+      border-radius: 12px;
       background: var(--card, var(--background, #fff));
       color: var(--foreground, #0a0a0c);
-      font: 12.5px/1.45 system-ui, -apple-system, sans-serif;
-      box-shadow: 0 10px 28px rgba(0,0,0,.12);
+      font: 12px/1.45 system-ui, -apple-system, sans-serif;
+      box-shadow: 0 10px 28px rgba(0,0,0,.11);
       font-variant-numeric: tabular-nums;
     }
-    .agpa-context-hover .agpa-context-hero {margin-bottom:0}
-    .agpa-context-header {display:flex;align-items:center;gap:8px;margin-bottom:10px}
+    .agpa-context-hover .agpa-context-meter {margin-bottom:0}
+    .agpa-context-header {display:flex;align-items:center;gap:6px;margin-bottom:8px}
     .agpa-context-title {font-size:12px;font-weight:500;color:var(--muted-foreground,#71717a);margin-right:auto}
-    .agpa-context-percent {font-size:11.5px;font-weight:600;color:var(--foreground,#0a0a0c);position:relative}
-    .agpa-context-hero {display:flex;align-items:center;gap:12px;margin:4px 0 12px}
-    .agpa-context-donut {width:42px;height:42px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;position:relative;isolation:isolate}
-    .agpa-context-donut::before {content:'';position:absolute;inset:0;border-radius:inherit;background:conic-gradient(var(--context-color,var(--primary,#2f75c3)) var(--context-percent,0%),var(--secondary,rgba(10,10,12,.08)) 0);mask:radial-gradient(farthest-side,transparent calc(100% - 3.5px),#000 0)}
-    .agpa-context-headline {min-width:0;display:flex;flex-direction:column;gap:2px}
+    .agpa-context-compacted-badge {font-size:10.5px;font-weight:500;padding:1px 7px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.06));color:var(--muted-foreground,#71717a)}
+    .agpa-context-hero {display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 8px}
+    .agpa-context-headline {min-width:0;display:flex;flex-direction:column;gap:1px}
     .agpa-context-full {font-size:13.5px;font-weight:600;color:var(--foreground,#0a0a0c);margin:0}
+    .agpa-context-hero-pct {font-size:13px;font-weight:600;color:var(--context-color,var(--primary,#2f75c3));flex-shrink:0}
     .agpa-context-close {border:0;background:transparent;color:var(--muted-foreground,#71717a);font:16px/1 system-ui;cursor:pointer;padding:2px 4px;border-radius:6px}
     .agpa-context-close:hover {background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c)}
     .agpa-context-close:focus-visible,.agpa-context-details summary:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
-    .agpa-context-used {font-size:12px;font-weight:400;color:var(--muted-foreground,#71717a)}
-    .agpa-context-meter {display:flex;height:5px;border-radius:999px;overflow:hidden;background:var(--secondary,rgba(10,10,12,.08));margin-bottom:12px}
+    .agpa-context-used {font-size:11.5px;font-weight:400;color:var(--muted-foreground,#71717a)}
+    .agpa-context-meter {display:flex;height:4px;border-radius:999px;overflow:hidden;background:var(--secondary,rgba(10,10,12,.08));margin-bottom:10px}
     .agpa-context-meter-used {display:block;height:100%;background:var(--context-color,var(--primary,#2f75c3))}
-    .agpa-context-meter-instructions {display:block;height:100%;background:color-mix(in srgb,var(--context-color,var(--primary,#2f75c3)) 45%,transparent)}
+    .agpa-context-meter-instructions {display:block;height:100%;background:#d97706}
     .agpa-context-popup[data-level="elevated"] .agpa-context-meter-used {background:#c27803}
     .agpa-context-popup[data-level="saturated"] .agpa-context-meter-used {background:#dc2626}
-    .agpa-context-row {display:flex;align-items:center;gap:8px;min-height:24px;font-size:12px}
-    .agpa-context-row-icon {width:7px;height:7px;border-radius:50%;flex-shrink:0;background:var(--muted-foreground,#a1a1aa);display:inline-flex;align-items:center;justify-content:center;font-size:0}
+    .agpa-context-row {display:flex;align-items:center;gap:7px;min-height:22px;font-size:12px}
+    .agpa-context-row-icon {width:6px;height:6px;border-radius:50%;flex-shrink:0;background:var(--muted-foreground,#a1a1aa);display:inline-flex;align-items:center;justify-content:center;font-size:0}
     .agpa-context-row-label {flex:1;min-width:0;color:var(--secondary-foreground,#3f3f46)}
     .agpa-context-row-value {text-align:right;white-space:nowrap;font-weight:500;color:var(--foreground,#0a0a0c)}
-    .agpa-context-instructions .agpa-context-row-icon {background:color-mix(in srgb,var(--context-color,var(--primary,#2f75c3)) 45%,transparent)}
+    .agpa-context-row-share {width:38px;text-align:right;white-space:nowrap;font-size:11px;color:var(--muted-foreground,#71717a)}
+    .agpa-context-instructions .agpa-context-row-icon {background:#d97706}
     .agpa-context-conversation .agpa-context-row-icon {background:var(--context-color,var(--primary,#2f75c3))}
     .agpa-context-free .agpa-context-row-icon {background:transparent;box-shadow:inset 0 0 0 1.5px var(--muted-foreground,#a1a1aa)}
-    .agpa-context-free .agpa-context-row-label,.agpa-context-free .agpa-context-row-value {color:var(--muted-foreground,#71717a);font-weight:400}
+    .agpa-context-free .agpa-context-row-label,.agpa-context-free .agpa-context-row-value,.agpa-context-cap .agpa-context-row-label {color:var(--muted-foreground,#71717a);font-weight:400}
+    .agpa-context-cap .agpa-context-row-icon {display:none}
+    .agpa-context-cache-section {margin-top:8px;padding-top:8px;border-top:1px solid var(--border,rgba(10,10,12,.08))}
+    .agpa-context-cache-bar {display:flex;height:4px;border-radius:999px;overflow:hidden;background:var(--secondary,rgba(10,10,12,.1));margin-bottom:6px}
+    .agpa-context-cache-hit {display:block;height:100%;background:var(--primary,#2563eb)}
+    .agpa-context-cache-row .agpa-context-row-icon {background:var(--primary,#2563eb)}
+    .agpa-context-fresh-row .agpa-context-row-icon {background:var(--muted-foreground,#94a3b8)}
     .agpa-context-detail-row .agpa-context-row-icon {display:none}
     .agpa-context-detail-row .agpa-context-row-label {color:var(--muted-foreground,#71717a)}
+    .agpa-speed-kv {display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:22px;font-size:12px}
+    .agpa-speed-kv-top {margin-top:6px;padding-top:6px;border-top:1px solid var(--border,rgba(10,10,12,.08))}
+    .agpa-speed-k {color:var(--muted-foreground,#71717a)}
+    .agpa-speed-v {font-weight:500;color:var(--foreground,#0a0a0c)}
+    .agpa-speed-chart-box {margin-top:8px;padding:8px 10px 6px;border-radius:10px;background:var(--muted,rgba(10,10,12,.03));border:1px solid var(--border,rgba(10,10,12,.06))}
+    .agpa-speed-chart-meta {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;font-size:11px}
+    .agpa-speed-chart-val {font-weight:600;color:var(--primary,#2563eb)}
+    .agpa-speed-chart-model {color:var(--muted-foreground,#71717a);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .agpa-speed-svg {display:block;width:100%;height:56px;cursor:crosshair}
     .agpa-context-desc {margin:8px 0 0;font-size:11px;line-height:1.45;color:var(--muted-foreground,#71717a)}
     .agpa-context-estimate {margin-top:10px;padding-top:10px;border-top:1px solid var(--border,rgba(10,10,12,.08))}
     .agpa-context-details {border-top:1px solid var(--border,rgba(10,10,12,.08));margin-top:10px;padding-top:9px}
@@ -1042,6 +1476,7 @@
 
   const observer = new MutationObserver(records => {
     let relevant = false;
+    const vp = getViewportRoot(document);
     for (const r of records) {
       const target = r.target.nodeType === 1 ? r.target : r.target.parentElement;
       if (!target) continue;
@@ -1053,6 +1488,9 @@
           continue;
         }
       }
+      if (vp && typeof vp.contains === 'function' && vp.contains(target)) {
+        lastVpMutationAt = Date.now();
+      }
       relevant = true;
       break;
     }
@@ -1061,7 +1499,7 @@
   observer.observe(document.body, { childList: true, subtree: true, characterData: true });
 
   const onPointerDown = e => {
-    if (popup && !popup.contains(e.target) && !e.target.closest('[data-agpa-context-budget]')) {
+    if (popup && !popup.contains(e.target) && !e.target.closest('[data-agpa-context-budget],[data-agpa-speed-pill]')) {
       closePopup();
     }
   };
@@ -1114,6 +1552,10 @@
         clearTimeout(timer);
         timer = null;
       }
+      if (speedPollTimer && typeof clearInterval === 'function') {
+        clearInterval(speedPollTimer);
+        speedPollTimer = null;
+      }
       cancelJump();
       cancelCompactRetry();
       closePopup();
@@ -1124,10 +1566,13 @@
       window.removeEventListener?.('storage', onStorage);
       style.remove();
       document.querySelectorAll('[data-agpa-context-adjacent]').forEach(node=>node.removeAttribute('data-agpa-context-adjacent'));
-      document.querySelectorAll('[data-agpa-context-budget], [data-agpa-context-ui], .agpa-turn-token-badge, .agpa-turn-tooltip').forEach(n => n.remove());
+      document.querySelectorAll('[data-agpa-context-budget], [data-agpa-speed-pill], [data-agpa-context-ui], .agpa-turn-token-badge, .agpa-turn-tooltip').forEach(n => n.remove());
       delete globalThis.__AGContextBudget;
     }
   };
 
+  if (typeof setInterval === 'function') {
+    speedPollTimer = setInterval(tickInstantSpeed, SPEED_TICK_MS);
+  }
   schedule(true);
 })();

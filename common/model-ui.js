@@ -1,6 +1,6 @@
 /* Decorate native model/permission controls; never change their selection or policy. */
 (()=>{
- 'use strict';const VERSION='1.7.1';
+ 'use strict';const VERSION='1.8.2';
  if(globalThis.__AGModelUI?.version===VERSION)return;
  globalThis.__AGModelUI?.destroy();
  const i=globalThis.__AGPAI18n,providerFor=globalThis.__AGPAProviderFor,permissionFor=globalThis.__AGPAPermissionFor,assets=globalThis.__AGPA_LAB_ICONS__;
@@ -240,17 +240,45 @@
     const remaining=bucket.remaining?.case==='remainingFraction'?bucket.remaining.value:undefined;
     const known=typeof remaining==='number'&&Number.isFinite(remaining);
     const percent=known?Math.round(Math.max(0,Math.min(1,remaining))*100):null;
+    const color=percent===null?'var(--muted-foreground,#94a3b8)':percent<10?'#dc2626':percent<30?'#d97706':'#16a34a';
+    const top=node('div',{class:'agpa-quota-top'});
     const value=node('span',{class:'agpa-quota-value',text:known?i.t('{percent}% left',{percent}):'—'});
-    if(known){const ring=node('span',{'aria-hidden':'true',class:'agpa-quota-ring'});ring.style.setProperty('--quota-left',`${percent}%`);ring.style.setProperty('--quota-color',percent<10?'#ed6a68':percent<30?'#d8a548':'#66a34f');value.append(ring);}
-    row.append(node('span',{text:label}),value);
-    const reset=quotaReset(bucket);if(reset)row.append(node('small',{text:reset}));
+    value.style.color=color;
+    const reset=quotaReset(bucket);
+    const right=node('span',{class:'agpa-quota-meta'},value);
+    if(reset)right.append(node('small',{text:reset}));
+    top.append(node('span',{class:'agpa-quota-label',text:label}),right);
+    const bar=node('div',{class:'agpa-quota-bar','aria-hidden':'true'});
+    const fill=node('span',{class:'agpa-quota-bar-fill'});
+    fill.style.width=known?`${percent}%`:'0%';
+    fill.style.background=color;
+    bar.append(fill);
+    row.append(top,bar);
     if(bucket.disabled)row.setAttribute('aria-disabled','true');section.append(row);
    }
    quotaPopup.append(section);
   }
   decorateQuota(quotaPopup);
   if(failed)quotaPopup.append(node('p',{role:'status',text:'Could not load usage. Try Refresh.'}));
+  if(globalThis.__AGUsageDashboard?.open){
+   const foot=node('button',{type:'button',class:'agpa-quota-dash-btn'});
+   foot.append(node('span',{text:'Open usage dashboard'}),node('span',{'aria-hidden':'true',text:'›'}));
+   foot.onclick=()=>{closeUsage();globalThis.__AGUsageDashboard.open();};
+   quotaPopup.append(foot);
+  }
   positionUsage();
+ }
+ async function getQuota(force=false){
+  let service;
+  try{service=quotaService();}catch{return null;}
+  if(service!==quotaServiceOwner){quotaCache=null;quotaServiceOwner=service;quotaPending=null;}
+  if(!service)return null;
+  if(!force&&quotaCache&&Date.now()-quotaCache.time<5000)return quotaCache.groups;
+  quotaPending ||= Promise.resolve().then(()=>service.retrieveUserQuotaSummary(undefined,true)).then(result=>{
+   const groups=result?.response?.groups;if(!Array.isArray(groups))throw Error('unavailable');
+   if(quotaServiceOwner===service)quotaCache={groups,time:Date.now()};return groups;
+  }).finally(()=>{if(quotaServiceOwner===service)quotaPending=null;});
+  try{return await quotaPending;}catch{return quotaCache?.groups||null;}
  }
  async function loadQuota(force=false){
   const epoch=quotaEpoch;
@@ -314,7 +342,10 @@
     i.set(button,'View Usage',{},'title');
     button.innerHTML='<span class="shrink-0 flex items-center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 19a10 10 0 1 1 16 0H4Z"/><path d="m12 14 5-6"/><circle cx="12" cy="14" r="1"/></svg></span>';
     button.append(node('span',{class:label?.tagName==='SPAN'?label.className:'truncate',text:'View Usage'}));
-    button.onclick=event=>openUsage(button,event.detail===0);
+    button.onclick=event=>{
+     if(event.detail>0&&globalThis.__AGUsageDashboard?.toggle){closeUsage();globalThis.__AGUsageDashboard.toggle();return;}
+     openUsage(button,event.detail===0);
+    };
     button.addEventListener('pointerenter',()=>openUsage(button));
     button.addEventListener('pointerleave',leaveUsage);
     settings.before(button);
@@ -326,6 +357,76 @@
   for (const row of document.querySelectorAll('[data-testid=model-selector-panel] [role=menuitem][aria-haspopup=menu]')) {
    const quota = !!row.querySelector('path[d^="M479.04-325.92"]') || ['View Usage', i.t('View Usage')].includes(row.textContent.trim());
    row.toggleAttribute('data-agpa-picker-quota', quota);
+  }
+  const isPureDivider = (el) => {
+   if (!el || el.nodeType !== 1) return false;
+   if (el.hasAttribute('data-agpa-model-ui') || el.hasAttribute('data-agpa-effort-ui')) return false;
+   if (el.getAttribute('role') === 'separator' || el.tagName === 'HR') return true;
+   if (el.childElementCount === 0 && !(el.textContent || '').trim()) {
+    const cs = getComputedStyle(el);
+    return cs.display !== 'none' && (parseFloat(cs.height) <= 4 || parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderBottomWidth) > 0);
+   }
+   return false;
+  };
+  const hasVisibleBorder = (el, side) => {
+   if (!el || el.nodeType !== 1) return false;
+   const cs = getComputedStyle(el);
+   if (cs.display === 'none') return false;
+   const width = parseFloat(side === 'top' ? cs.borderTopWidth : cs.borderBottomWidth);
+   const borderStyle = side === 'top' ? cs.borderTopStyle : cs.borderBottomStyle;
+   return width > 0 && borderStyle !== 'none' && borderStyle !== 'hidden';
+  };
+  for (const panel of document.querySelectorAll('[data-testid=model-selector-panel]')) {
+   for (const el of panel.querySelectorAll('[data-agpa-picker-quota-shell]')) el.removeAttribute('data-agpa-picker-quota-shell');
+   for (const el of panel.querySelectorAll('[data-agpa-picker-quota-divider]')) el.removeAttribute('data-agpa-picker-quota-divider');
+   for (const row of panel.querySelectorAll('[data-agpa-picker-quota]')) {
+    let shell = row;
+    while (shell.parentElement && shell.parentElement !== panel && !shell.parentElement.hasAttribute('data-agpa-model-groups')) {
+     const parent = shell.parentElement;
+     const siblings = [...parent.children].filter((child) => child !== shell);
+     const onlyQuotaAndDividers = siblings.every(
+      (child) => isPureDivider(child) || child.hasAttribute('data-agpa-picker-quota') || child.hidden,
+     );
+     if (!onlyQuotaAndDividers) break;
+     shell = parent;
+    }
+    let prev = shell.previousElementSibling;
+    while (prev && (prev.hidden || prev.hasAttribute('data-agpa-picker-quota') || prev.hasAttribute('data-agpa-picker-quota-divider'))) {
+     prev = prev.previousElementSibling;
+    }
+    let next = shell.nextElementSibling;
+    while (next && (next.hidden || next.hasAttribute('data-agpa-picker-quota') || next.hasAttribute('data-agpa-picker-quota-divider'))) {
+     next = next.nextElementSibling;
+    }
+    const nextHasLine = isPureDivider(next) || hasVisibleBorder(next, 'top');
+    let shellKeepsLine = false;
+    if (shell !== row) {
+     const innerDividers = [...shell.children].filter(isPureDivider);
+     const keepOneInner = !nextHasLine && Boolean(next) && !isPureDivider(prev) && innerDividers.length > 0;
+     for (const [idx, div] of innerDividers.entries()) {
+      if (!keepOneInner || idx < innerDividers.length - 1) div.setAttribute('data-agpa-picker-quota-divider', '');
+     }
+     if (keepOneInner) {
+      shell.setAttribute('data-agpa-picker-quota-shell', 'none');
+      shellKeepsLine = true;
+     } else if (nextHasLine || !next || isPureDivider(prev)) {
+      shell.setAttribute('data-agpa-picker-quota-shell', 'none');
+     } else if (hasVisibleBorder(shell, 'bottom')) {
+      shell.setAttribute('data-agpa-picker-quota-shell', 'keep-bottom');
+      shellKeepsLine = true;
+     } else if (hasVisibleBorder(shell, 'top')) {
+      shell.setAttribute('data-agpa-picker-quota-shell', 'keep-top');
+      shellKeepsLine = true;
+     } else {
+      shell.setAttribute('data-agpa-picker-quota-shell', 'none');
+     }
+    }
+    if (isPureDivider(prev) && (!next || nextHasLine || shellKeepsLine)) {
+     prev.setAttribute('data-agpa-picker-quota-divider', '');
+    } else if (isPureDivider(next) && (!prev || hasVisibleBorder(prev, 'bottom'))) {
+     next.setAttribute('data-agpa-picker-quota-divider', '');
+    }
+   }
   }
  }
  const automationPickers = '[data-testid=new-sidecar-model], [data-testid=sidecar-model-option]';
@@ -522,9 +623,14 @@
   }
  }
  const style=node('style',{text:`
- [data-agpa-picker-quota],[data-agpa-seen-new]{display:none!important}
+ [data-agpa-picker-quota],[data-agpa-picker-quota-divider],[data-agpa-seen-new]{display:none!important}
+ [data-agpa-picker-quota-shell]{padding-top:0!important;padding-bottom:0!important;margin-top:0!important;margin-bottom:0!important;min-height:0!important}
+ [data-agpa-picker-quota-shell=none]{border-top-width:0!important;border-bottom-width:0!important}
+ [data-agpa-picker-quota-shell=keep-bottom]{border-top-width:0!important}
+ [data-agpa-picker-quota-shell=keep-top]{border-bottom-width:0!important}
  [data-agpa-quota-heading]{display:flex!important;align-items:center;gap:7px}.agpa-quota-logos{display:inline-flex;align-items:center;gap:4px;flex-shrink:0}
- [data-agpa-model-groups]{display:flex;flex-direction:column}[data-agpa-model-other=true]{padding-left:16px!important}.agpa-model-visibility{display:none;align-items:center;justify-content:center;align-self:center;flex-shrink:0;width:22px;height:20px;margin-block:-4px;padding:0;line-height:1;border:0;background:none;color:var(--muted-foreground,#aaa);cursor:pointer;opacity:0}[data-agpa-model-key]:is(:hover,:focus-within)>.agpa-model-visibility,.agpa-model-visibility:focus-visible{display:flex;opacity:1}.agpa-model-visibility:disabled{opacity:.35}.agpa-model-show{border-top:1px solid var(--border,#444)!important;margin-top:4px}.agpa-model-show:focus-visible,.agpa-model-visibility:focus-visible{outline:2px solid #398bdb;outline-offset:-2px}
+ [data-testid=model-selector-panel]{min-width:296px;box-sizing:border-box}
+ [data-agpa-model-groups]{display:flex;flex-direction:column}[data-agpa-model-other=true]{padding-left:16px!important}.agpa-model-visibility{display:inline-flex;align-items:center;justify-content:center;align-self:center;flex-shrink:0;width:22px;height:20px;margin-block:-4px;padding:0;line-height:1;border:0;background:none;color:var(--muted-foreground,#aaa);cursor:pointer;opacity:0;pointer-events:none;transition:opacity .12s ease}[data-agpa-model-key]:is(:hover,:focus-within)>.agpa-model-visibility,.agpa-model-visibility:focus-visible{opacity:1;pointer-events:auto}.agpa-model-visibility:disabled{opacity:.35}.agpa-model-show{border-top:1px solid var(--border,#444)!important;margin-top:4px}.agpa-model-show:focus-visible,.agpa-model-visibility:focus-visible{outline:2px solid #398bdb;outline-offset:-2px}
  [data-testid=model-selector-panel] [data-agpa-model-key] [data-tooltip-id]{opacity:0;background:transparent!important;border-color:transparent!important;box-shadow:none!important;padding-inline:2px!important;transition:opacity .14s ease}
  [data-testid=model-selector-panel] [data-agpa-model-key]:is(:hover,:focus-within) [data-tooltip-id],[data-testid=model-selector-panel] [data-agpa-model-key] [data-tooltip-id]:has(:not([data-agpa-seen-new]):not(svg)){opacity:.85}
  [data-agpa-group-divider]{margin-top:9px!important;position:relative!important}
@@ -544,7 +650,7 @@
  [data-agpa-model-shortcut]{box-sizing:border-box;width:100%;min-width:0;height:28px;font:inherit;font-size:12px;color:inherit;background:var(--background,#171717);border:1px solid var(--border,#444);border-radius:7px;padding:2px 6px;cursor:pointer}
  .agpa-model-caption small{font-size:11px;color:var(--muted-foreground,#aaa)}
  .agpa-lab-icon{width:15px;height:15px;object-fit:contain;flex-shrink:0;display:inline-block;vertical-align:middle}.agpa-model-setting>span{display:flex;align-items:center;gap:9px;flex:1;min-width:0}
- [data-agpa-model-hidden=true]{display:none!important}.agpa-model-star{display:none;align-items:center;justify-content:center;align-self:center;margin-left:auto;flex-shrink:0;width:22px;height:20px;margin-block:-4px;padding:0;line-height:1;border:0;background:none;color:var(--muted-foreground,#aaa);cursor:pointer;font-size:15px;opacity:0}[data-agpa-model-key]:has(>:is(.ml-auto,.ms-auto):not([data-agpa-model-ui]))>.agpa-model-star{margin-left:2px}.agpa-model-star[aria-pressed=true]{display:inline-flex;color:#e6b94b;opacity:1}[role=menuitem]:is(:hover,:focus,:focus-within)>.agpa-model-star,.agpa-model-star:focus-visible{display:inline-flex;opacity:1}
+ [data-agpa-model-hidden=true]{display:none!important}.agpa-model-star{display:inline-flex;align-items:center;justify-content:center;align-self:center;margin-left:auto;flex-shrink:0;width:22px;height:20px;margin-block:-4px;padding:0;line-height:1;border:0;background:none;color:var(--muted-foreground,#aaa);cursor:pointer;font-size:15px;opacity:0;pointer-events:none;transition:opacity .12s ease}[data-agpa-model-key]:has(>:is(.ml-auto,.ms-auto):not([data-agpa-model-ui]))>.agpa-model-star{margin-left:2px}.agpa-model-star[aria-pressed=true]{color:#e6b94b;opacity:1;pointer-events:auto}[role=menuitem]:is(:hover,:focus,:focus-within)>.agpa-model-star,.agpa-model-star:focus-visible{opacity:1;pointer-events:auto}
  [data-testid=model-selector-header]{display:flex;align-items:center;justify-content:space-between;gap:18px}.agpa-model-manage,.agpa-model-show{font:inherit;border:0;background:transparent;color:var(--muted-foreground,#aaa);cursor:pointer;font-size:12px}.agpa-model-show{padding:8px;text-align:left}.agpa-model-show[hidden]{display:none}
  .agpa-model-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(640px,calc(100vw - 40px));max-height:calc(100vh - 50px);overflow:auto;border:1px solid var(--border,#444);border-radius:14px;padding:24px;background:var(--background,#171717);color:var(--foreground,#eee);font:13px/1.6 system-ui,sans-serif}.agpa-model-dialog::backdrop{background:#0009}.agpa-model-dialog h3{margin:0;font-size:18px}.agpa-model-dialog p{color:var(--muted-foreground,#aaa)}
  .agpa-model-dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
@@ -563,12 +669,14 @@
  @media(forced-colors:active){.agpa-model-setting input{appearance:auto}.agpa-model-setting input::before{display:none}}
  .agpa-model-error{font-size:12px;color:#ff8888}
  [data-agpa-permission=review]{--agpa-permission:#70aaff}[data-agpa-permission=default]{--agpa-permission:#55bd8a}[data-agpa-permission=auto]{--agpa-permission:#d6a246}[data-agpa-permission=turbo]{--agpa-permission:#ee6f78}
- [data-testid=permissions-selector-trigger][data-agpa-permission]{color:color-mix(in srgb,var(--foreground,#eee) 18%,var(--agpa-permission))!important;background:color-mix(in srgb,var(--agpa-permission) 12%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--agpa-permission) 23%,transparent)}
+ [data-testid=permissions-selector-trigger][data-agpa-permission]{color:color-mix(in srgb,var(--foreground,#0a0a0c) 18%,var(--agpa-permission))!important;background:transparent!important;border-color:transparent!important;box-shadow:none!important;opacity:1!important}
+ [data-testid=permissions-selector-trigger][data-agpa-permission]:is(:disabled,[aria-disabled=true],[data-disabled]),[data-testid=permissions-selector-trigger][data-agpa-permission]:is(:disabled,[aria-disabled=true],[data-disabled]) *{opacity:1!important}
+ [data-testid=permissions-selector-trigger][data-agpa-permission]:hover:not(:disabled):not([aria-disabled=true]){background:var(--secondary,rgba(10,10,12,.06))!important}
  [data-testid=permissions-selector-trigger][aria-disabled=true]::after{content:"";display:inline-block;width:14px;height:14px;flex-shrink:0;background-color:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center/14px 14px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center/14px 14px no-repeat}
  @container input-footer (max-width:400px){[data-testid=permissions-selector-trigger][aria-disabled=true]::after{display:none}}
  [data-testid^=permissions-preset-option-][data-agpa-permission]>[data-icon],[data-testid^=permissions-preset-option-][data-agpa-permission]>span.flex.min-w-0>span:first-child{color:color-mix(in srgb,var(--foreground,#eee) 18%,var(--agpa-permission))!important}
 
- .agpa-standalone-usage{box-sizing:border-box;position:fixed;z-index:10000;width:320px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:12px;border:1px solid var(--border,rgba(10,10,12,.12));border-radius:13px;background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font:12px/1.5 system-ui,-apple-system,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,.14)}.agpa-standalone-usage header{display:flex;align-items:center;justify-content:space-between;color:var(--muted-foreground,#71717a);padding:0 2px 4px}.agpa-quota-refresh{border:0;background:transparent;color:inherit;cursor:pointer;font:18px system-ui}.agpa-quota-refresh:disabled{opacity:.4}.agpa-standalone-usage section+section{margin-top:10px}.agpa-standalone-usage strong{display:block;font-weight:500;padding:2px}.agpa-quota-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 12px;padding:4px 2px;color:var(--muted-foreground,#71717a)}.agpa-quota-row small{grid-column:1/-1;text-align:right;font-size:11px}.agpa-quota-value{display:flex;align-items:center;gap:6px}.agpa-quota-ring{width:14px;height:14px;display:inline-block;border-radius:50%;background:conic-gradient(var(--quota-color) var(--quota-left),color-mix(in srgb,var(--foreground,#0a0a0c) 14%,transparent) var(--quota-left));mask:radial-gradient(circle,transparent 48%,#000 52%)}.agpa-quota-row[aria-disabled=true]{opacity:.5}
+ .agpa-standalone-usage{box-sizing:border-box;position:fixed;z-index:10000;width:296px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:12px 14px;border:1px solid var(--border,rgba(10,10,12,.1));border-radius:12px;background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font:12px/1.45 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;box-shadow:0 10px 28px rgba(0,0,0,.11)}.agpa-standalone-usage header{display:flex;align-items:center;justify-content:space-between;color:var(--muted-foreground,#71717a);padding:0 0 8px;border-bottom:1px solid var(--border,rgba(10,10,12,.08));margin-bottom:8px;font-weight:500}.agpa-quota-refresh{border:0;background:transparent;color:inherit;cursor:pointer;font:16px/1 system-ui;padding:2px 5px;border-radius:6px}.agpa-quota-refresh:hover{background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c)}.agpa-quota-refresh:disabled{opacity:.4}.agpa-standalone-usage section+section{margin-top:10px;padding-top:10px;border-top:1px solid var(--border,rgba(10,10,12,.08))}.agpa-standalone-usage strong{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:0 0 6px;color:var(--foreground,#0a0a0c)}.agpa-quota-row{display:flex;flex-direction:column;gap:4px;padding:3px 0}.agpa-quota-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.agpa-quota-label{color:var(--secondary-foreground,#3f3f46);font-size:11.5px}.agpa-quota-meta{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap}.agpa-quota-value{font-weight:600;font-size:11.5px}.agpa-quota-meta small{font-size:10.5px;color:var(--muted-foreground,#71717a)}.agpa-quota-bar{height:4px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.08));overflow:hidden}.agpa-quota-bar-fill{display:block;height:100%;border-radius:999px;transition:width .25s ease}.agpa-quota-row[aria-disabled=true]{opacity:.5}.agpa-quota-dash-btn{margin-top:10px;padding:7px 2px 1px;width:100%;border:0;border-top:1px solid var(--border,rgba(10,10,12,.08));background:transparent;color:var(--muted-foreground,#71717a);display:flex;align-items:center;justify-content:space-between;font:500 11.5px/1.3 system-ui,-apple-system,sans-serif;cursor:pointer}.agpa-quota-dash-btn:hover{color:var(--foreground,#0a0a0c)}
  @media(max-width:640px){[data-agpa-model-list]{grid-template-columns:minmax(0,1fr) max-content}.agpa-model-setting{row-gap:6px}.agpa-model-actions{grid-column:1/-1;justify-content:flex-end}}
  `});document.head.append(style);
  const watched=automationPickers+', '+orchestratorRows+', [data-testid=settings-button],[role=menu][data-nested],[data-testid=model-selector-trigger],[data-testid=model-selector-panel],[data-testid^=permissions-]';
@@ -578,6 +686,6 @@
  document.addEventListener('pointerdown',usageOutside,true);
  window.addEventListener('resize',positionUsage);
  window.addEventListener('keydown',keyboard,true);const unsubscribe=i.subscribe(()=>{schedule();paintDialog();});
- globalThis.__AGModelUI={version:VERSION,openUsage,leaveUsage,entries,nameForShortcut,showUnavailable,setEffort:(name,value)=>save(name,'effort',value),setPreferences(next){preferences=next;schedule();paintDialog();},status:()=>({known:[...known],preferences,saving,error}),onResult(id,ok,next){const p=pending.get(id);if(!p)return;clearTimeout(p.timer);pending.delete(id);ok?p.resolve(next):p.reject(Error('save'));},destroy(){stopped=true;clearTimeout(noticeTimer);document.removeEventListener('pointerdown',usageOutside,true);window.removeEventListener('resize',positionUsage);closeUsage();observer.disconnect();unsubscribe();window.removeEventListener('keydown',keyboard,true);for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('closed'));}pending.clear();dialog?.close();dialog?.remove();style.remove();for(const attr of ['data-agpa-picker-quota','data-agpa-seen-new','data-agpa-group-divider'])for(const e of document.querySelectorAll('['+attr+']'))e.removeAttribute(attr);for(const e of document.querySelectorAll('[data-agpa-model-key]')){e.style.order=originalOrders.get(e)||'';e.removeAttribute('data-agpa-model-key');e.removeAttribute('data-agpa-model-hidden');e.removeAttribute('data-agpa-model-other');}for(const e of document.querySelectorAll('[data-agpa-quota-heading]'))e.removeAttribute('data-agpa-quota-heading');for(const e of document.querySelectorAll('[data-agpa-model-groups]'))e.removeAttribute('data-agpa-model-groups');for(const e of document.querySelectorAll('[data-agpa-permission]'))e.removeAttribute('data-agpa-permission');for(const e of document.querySelectorAll('[data-agpa-model-ui]'))e.remove();delete globalThis.__AGModelUI;}};
+ globalThis.__AGModelUI={version:VERSION,openUsage,leaveUsage,getQuota,quotaReset,formatQuotaWindow,entries,nameForShortcut,showUnavailable,setEffort:(name,value)=>save(name,'effort',value),setPreferences(next){preferences=next;schedule();paintDialog();},status:()=>({known:[...known],preferences,saving,error}),onResult(id,ok,next){const p=pending.get(id);if(!p)return;clearTimeout(p.timer);pending.delete(id);ok?p.resolve(next):p.reject(Error('save'));},destroy(){stopped=true;clearTimeout(noticeTimer);document.removeEventListener('pointerdown',usageOutside,true);window.removeEventListener('resize',positionUsage);closeUsage();observer.disconnect();unsubscribe();window.removeEventListener('keydown',keyboard,true);for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('closed'));}pending.clear();dialog?.close();dialog?.remove();style.remove();for(const attr of ['data-agpa-picker-quota','data-agpa-picker-quota-shell','data-agpa-picker-quota-divider','data-agpa-seen-new','data-agpa-group-divider'])for(const e of document.querySelectorAll('['+attr+']'))e.removeAttribute(attr);for(const e of document.querySelectorAll('[data-agpa-model-key]')){e.style.order=originalOrders.get(e)||'';e.removeAttribute('data-agpa-model-key');e.removeAttribute('data-agpa-model-hidden');e.removeAttribute('data-agpa-model-other');}for(const e of document.querySelectorAll('[data-agpa-quota-heading]'))e.removeAttribute('data-agpa-quota-heading');for(const e of document.querySelectorAll('[data-agpa-model-groups]'))e.removeAttribute('data-agpa-model-groups');for(const e of document.querySelectorAll('[data-agpa-permission]'))e.removeAttribute('data-agpa-permission');for(const e of document.querySelectorAll('[data-agpa-model-ui]'))e.remove();delete globalThis.__AGModelUI;}};
  schedule();
 })();

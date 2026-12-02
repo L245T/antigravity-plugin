@@ -19,6 +19,7 @@ test("renderer versions match the daemon's injection guards", () => {
     models: "model-ui.js",
     modelControls: "model-controls.js",
     contextBudget: "context-budget.js",
+    usageDashboard: "usage-dashboard.js",
     teamworkBadge: "teamwork-badge.js",
     appearance: "renderer.js",
     projectPresentation: "project-presentation.js",

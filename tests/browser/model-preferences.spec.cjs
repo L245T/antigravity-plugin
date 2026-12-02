@@ -627,3 +627,18 @@ test("per-model shortcuts select only the assigned entry and preserve selection 
   await expect(missing).toHaveCount(0);
   expect(await page.evaluate(() => globalThis.fixture.changes)).toBe(1);
 });
+
+test("hovering model rows does not shift model panel width", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.getByTestId("model-selector-trigger").click();
+  const panel = page.getByTestId("model-selector-panel");
+  await expect(panel).toBeVisible();
+  const before = await panel.boundingBox();
+  const row = panel.locator("[role=menuitem]").nth(1);
+  await row.hover();
+  const during = await panel.boundingBox();
+  expect(Math.abs(during.width - before.width)).toBeLessThan(0.5);
+  expect(Math.abs(during.height - before.height)).toBeLessThan(0.5);
+});

@@ -190,3 +190,51 @@ test("sidebar View Usage inherits the Settings typography", async ({
   await expect(label).toHaveCSS("font-size", "14px");
   await expect(label).toHaveCSS("line-height", "20px");
 });
+
+test("hiding native View Usage collapses duplicate separators and bordered wrapper shells", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const panelA = document.createElement("div");
+    panelA.dataset.testid = "model-selector-panel";
+    panelA.innerHTML = `
+      <div class="models">
+        <div role="menuitem"><span data-testid="model-selector-item">Gemini 4 Neon</span></div>
+      </div>
+      <div id="sep-before" role="separator" style="height:1px;background:#ccc;margin:4px 0"></div>
+      <button role="menuitem" aria-haspopup="menu">View Usage</button>
+      <div id="sep-after" role="separator" style="height:1px;background:#ccc;margin:4px 0"></div>
+      <div id="upgrade-a" style="padding:6px 0">Google AI Ultra</div>
+    `;
+    const panelB = document.createElement("div");
+    panelB.dataset.testid = "model-selector-panel";
+    panelB.innerHTML = `
+      <div class="models">
+        <div role="menuitem"><span data-testid="model-selector-item">Gemini 4 Neon</span></div>
+      </div>
+      <div id="usage-shell" style="border-top:1px solid #ccc;padding:4px 0">
+        <button role="menuitem" aria-haspopup="menu">View Usage</button>
+      </div>
+      <div id="upgrade-b" style="border-top:1px solid #ccc;padding:6px 0">Google AI Ultra</div>
+    `;
+    document.body.append(panelA, panelB);
+  });
+  await expect(page.locator("#sep-before")).toBeHidden();
+  await expect(page.locator("#sep-after")).toBeVisible();
+  await expect(page.locator("#usage-shell")).toHaveAttribute(
+    "data-agpa-picker-quota-shell",
+    "none",
+  );
+  await expect(page.locator("#usage-shell")).toHaveCSS(
+    "border-top-width",
+    "0px",
+  );
+  await expect(page.locator("#usage-shell")).toHaveCSS("padding-top", "0px");
+  await expect(page.locator("#upgrade-b")).toHaveCSS("border-top-width", "1px");
+  await page.evaluate(() => window.__AGModelUI.destroy());
+  await expect(page.locator("#sep-before")).toBeVisible();
+  await expect(page.locator("#usage-shell")).not.toHaveAttribute(
+    "data-agpa-picker-quota-shell",
+  );
+});

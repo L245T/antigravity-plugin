@@ -140,6 +140,21 @@ function hydrateFromTranscript(convKey, data, storage) {
   entry.inputTokens = typeof data.inputTokens === 'number' ? data.inputTokens : (entry.inputTokens || 0);
   entry.cacheReadTokens = typeof data.cacheReadTokens === 'number' ? data.cacheReadTokens : (entry.cacheReadTokens || 0);
   entry.outputTokens = typeof data.outputTokens === 'number' ? data.outputTokens : (entry.outputTokens || 0);
+  entry.steps = typeof data.steps === 'number' ? data.steps : (entry.steps || 0);
+  entry.totalInputTokens = typeof data.totalInputTokens === 'number' ? data.totalInputTokens : (entry.totalInputTokens || 0);
+  entry.totalCacheReadTokens = typeof data.totalCacheReadTokens === 'number' ? data.totalCacheReadTokens : (entry.totalCacheReadTokens || 0);
+  entry.totalOutputTokens = typeof data.totalOutputTokens === 'number' ? data.totalOutputTokens : (entry.totalOutputTokens || 0);
+  entry.totalTokens = typeof data.totalTokens === 'number' ? data.totalTokens : (entry.totalTokens || 0);
+  entry.cacheHitRate = typeof data.cacheHitRate === 'number' ? data.cacheHitRate : (entry.cacheHitRate || 0);
+  entry.estimatedCostUsd = typeof data.estimatedCostUsd === 'number' ? data.estimatedCostUsd : (entry.estimatedCostUsd || 0);
+  entry.errorCount = typeof data.errorCount === 'number' ? data.errorCount : (entry.errorCount || 0);
+  entry.latestModel = typeof data.latestModel === 'string' && data.latestModel ? data.latestModel : (entry.latestModel || '');
+  entry.avgTokPerSec = typeof data.avgTokPerSec === 'number' ? data.avgTokPerSec : (entry.avgTokPerSec || 0);
+  entry.peakTokPerSec = typeof data.peakTokPerSec === 'number' ? data.peakTokPerSec : (entry.peakTokPerSec || 0);
+  entry.latestTokPerSec = typeof data.latestTokPerSec === 'number' ? data.latestTokPerSec : (entry.latestTokPerSec || 0);
+  entry.modelDurationMs = typeof data.modelDurationMs === 'number' ? data.modelDurationMs : (entry.modelDurationMs || 0);
+  entry.toolDurationMs = typeof data.toolDurationMs === 'number' ? data.toolDurationMs : (entry.toolDurationMs || 0);
+  entry.throughputSeries = Array.isArray(data.throughputSeries) ? data.throughputSeries : (entry.throughputSeries || []);
   entry.mtime = typeof data.mtime === 'number' ? data.mtime : (entry.mtime || 0);
   entry.pendingChars = data.pendingChars || 0;
   entry.pendingCodeChars = data.pendingCodeChars || 0;
@@ -169,6 +184,21 @@ function hydrateFromTranscript(convKey, data, storage) {
     inputTokens: entry.inputTokens || 0,
     cacheReadTokens: entry.cacheReadTokens || 0,
     outputTokens: entry.outputTokens || 0,
+    steps: entry.steps || 0,
+    totalInputTokens: entry.totalInputTokens || 0,
+    totalCacheReadTokens: entry.totalCacheReadTokens || 0,
+    totalOutputTokens: entry.totalOutputTokens || 0,
+    totalTokens: entry.totalTokens || 0,
+    cacheHitRate: entry.cacheHitRate || 0,
+    estimatedCostUsd: entry.estimatedCostUsd || 0,
+    errorCount: entry.errorCount || 0,
+    latestModel: entry.latestModel || '',
+    avgTokPerSec: entry.avgTokPerSec || 0,
+    peakTokPerSec: entry.peakTokPerSec || 0,
+    latestTokPerSec: entry.latestTokPerSec || 0,
+    modelDurationMs: entry.modelDurationMs || 0,
+    toolDurationMs: entry.toolDurationMs || 0,
+    throughputSeries: entry.throughputSeries || [],
     mtime: entry.mtime || 0,
     pendingChars: entry.pendingChars || 0,
     pendingCodeChars: entry.pendingCodeChars || 0,
@@ -1102,6 +1132,21 @@ function extractConversationStats(doc = document, storage = undefined) {
     inputTokens: entry.inputTokens || 0,
     cacheReadTokens: entry.cacheReadTokens || 0,
     outputTokens: entry.outputTokens || 0,
+    steps: entry.steps || 0,
+    totalInputTokens: entry.totalInputTokens || 0,
+    totalCacheReadTokens: entry.totalCacheReadTokens || 0,
+    totalOutputTokens: entry.totalOutputTokens || 0,
+    totalTokens: entry.totalTokens || 0,
+    cacheHitRate: entry.cacheHitRate || 0,
+    estimatedCostUsd: entry.estimatedCostUsd || 0,
+    errorCount: entry.errorCount || 0,
+    latestModel: entry.latestModel || '',
+    avgTokPerSec: entry.avgTokPerSec || 0,
+    peakTokPerSec: entry.peakTokPerSec || 0,
+    latestTokPerSec: entry.latestTokPerSec || 0,
+    modelDurationMs: entry.modelDurationMs || 0,
+    toolDurationMs: entry.toolDurationMs || 0,
+    throughputSeries: Array.isArray(entry.throughputSeries) ? entry.throughputSeries : [],
     mtime: entry.mtime || 0,
     compactions: entry.compactions || [],
     tokens,
