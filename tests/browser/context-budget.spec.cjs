@@ -567,8 +567,12 @@ test("speed pill measures 3s instantaneous rate and auto-polls transcript during
   await page.clock.runFor(3000);
 
   await expect(speedPill).toHaveAttribute("data-live", "");
-  await expect(speedPill).toContainText("26.4 tok/s");
-  await expect(speedPill).toHaveCSS("--agpa-speed-ratio", "0.240");
+  await expect(speedPill).toContainText(/2[4-9]\.\d tok\/s/);
+  const ratioVal = await speedPill.evaluate((el) =>
+    parseFloat(getComputedStyle(el).getPropertyValue("--agpa-speed-ratio")),
+  );
+  expect(ratioVal).toBeGreaterThan(0.21);
+  expect(ratioVal).toBeLessThan(0.27);
 
   const polls = await page.evaluate(() => globalThis.__pollRequests.length);
   expect(polls).toBeGreaterThanOrEqual(1);

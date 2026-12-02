@@ -164,9 +164,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -L
 
 本项目基于[Riccardo Vecchi](https://github.com/Riccardo-Vecchi/antigravity-plugin)的开源集成代码衍生，并在本仓库完成macOS移植以及面向macOS、Linux、Windows三端的全面增强。集成代码遵循[0BSD](LICENSE)许可协议；Google相关品牌资产不在开源许可范围内，详见[NOTICE](NOTICE.md)。
 
-### 社区灵感致谢
+### 社区与上游致谢
 
-本项目在新建页本地统计概览、53周用量热力图、模型健康时间线、实时吞吐速率（`tok/s`）浮卡以及Antigravity 2.0中文界面本地化覆盖等方面，参考了以下开源社区项目的功能设计与交互理念（本仓库内全部UI与统计代码均按Antigravity原生极简风格与严格只读边界独立实现）：
+本项目基于上游开源仓库衍生，并在新建页本地统计概览、53周用量热力图、模型健康时间线、实时吞吐速率（`tok/s`）浮卡以及Antigravity 2.0中文界面本地化覆盖等方面参考了社区项目的功能设计与交互理念（本仓库内新增的全部UI、动效与统计代码均按Antigravity原生极简风格与严格只读边界独立实现）：
 
+- [Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)：原始上游项目架构、跨平台基础与核心集成能力
 - [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)：本地用量看板、53周热力图、上下文/缓存与吞吐监控理念及界面本地化覆盖参考
-- [0DNANCY/agy-claude-style](https://github.com/0DNANCY/agy-claude-style)：阻尼弹簧动效与Token HUD交互设计参考
+- [0DNANCY/agy-claude-style](https://github.com/0DNANCY/agy-claude-style)：新建页本地用量概览卡片与紧凑Token HUD交互设计参考

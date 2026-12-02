@@ -164,9 +164,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -L
 
 本專案衍生自[Riccardo Vecchi](https://github.com/Riccardo-Vecchi/antigravity-plugin)的開源整合程式碼，並於本儲存庫完成macOS移植與面向macOS、Linux、Windows三平台的全面強化。原始整合程式碼採用[0BSD](LICENSE)授權條款；Google相關品牌資產不包含於開源授權範圍內，詳見[NOTICE](NOTICE.md)。
 
-### 社群靈感致謝
+### 社群與上游致謝
 
-本專案於新對話頁本機統計概覽、53週用量熱力圖、模型健康時間軸、即時吞吐速率（`tok/s`）浮卡以及Antigravity 2.0中文介面在地化涵蓋等方面，參考了以下開源社群專案的功能設計與互動理念（本儲存庫內所有UI與統計程式碼均依Antigravity原生極簡風格與嚴格唯讀邊界獨立實作）：
+本專案衍生自上游開源儲存庫，並於新對話頁本機統計概覽、53週用量熱力圖、模型健康時間軸、即時吞吐速率（`tok/s`）浮卡以及Antigravity 2.0中文介面在地化涵蓋等方面參考了社群專案的功能設計與互動理念（本儲存庫內新增的所有UI、動效與統計程式碼均依Antigravity原生極簡風格與嚴格唯讀邊界獨立實作）：
 
+- [Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)：原始上游專案架構、跨平台基礎與核心整合能力
 - [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)：本機用量看板、53週熱力圖、上下文/快取與吞吐監控理念及介面在地化參考
-- [0DNANCY/agy-claude-style](https://github.com/0DNANCY/agy-claude-style)：彈簧物理動效與Token HUD互動設計參考
+- [0DNANCY/agy-claude-style](https://github.com/0DNANCY/agy-claude-style)：新對話頁本機用量概覽卡片與緊湊Token HUD互動設計參考

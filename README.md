@@ -166,7 +166,8 @@ Originally created by [Riccardo Vecchi](https://github.com/Riccardo-Vecchi/antig
 
 ### Acknowledgements
 
-Feature ideas and UX concepts for the local usage overview, 53-week usage heatmap, model health timeline, real-time throughput telemetry (`tok/s`), and Antigravity 2.0 localization coverage were inspired by the following open-source community projects (all UI and telemetry in this repository are independently implemented to match Antigravity's native minimalist design and read-only boundaries):
+This project builds directly on upstream open-source work and draws functional/UX inspiration from the Antigravity community (all UI, telemetry, and interaction code added in this repository are independently implemented to match Antigravity's native minimalist design and read-only boundaries):
 
+- [Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin) — original upstream plugin architecture, cross-platform foundation, and core integrations
 - [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) — local usage dashboard, 53-week heatmap, context/cache & throughput telemetry concepts, and localization coverage inspiration
-- [0DNANCY/agy-claude-style](https://github.com/0DNANCY/agy-claude-style) — spring-motion interaction and HUD telemetry design inspiration
+- [0DNANCY/agy-claude-style](https://github.com/0DNANCY/agy-claude-style) — new-chat local usage overview card and compact HUD telemetry inspiration
