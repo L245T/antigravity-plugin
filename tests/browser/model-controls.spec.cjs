@@ -1443,3 +1443,33 @@ test("parenthesized Orchestrator (Neon) shows dual Orchestrator and Executor pan
       settingsExecEffort: "Medium",
     });
 });
+
+test("reposition on scroll or resize keeps thumb aligned with High instead of snapping to Low", async ({
+  page,
+}) => {
+  await setup(page);
+  const trigger = page.getByTestId("model-selector-trigger");
+  await trigger.click();
+
+  const thumb = page.locator(".agpa-panel-effort .agpa-effort-thumb");
+  const highStop = page
+    .locator(".agpa-panel-effort .agpa-effort-stop")
+    .filter({ hasText: /^High$/ });
+  await expect(highStop).toHaveAttribute("data-active", "");
+
+  // Trigger scroll and resize events while open (simulating chat autoscroll / window resize)
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("scroll", { bubbles: true }));
+    window.dispatchEvent(new Event("resize"));
+  });
+
+  await expect
+    .poll(async () => {
+      const [tBox, hBox] = await Promise.all([
+        thumb.boundingBox(),
+        highStop.boundingBox(),
+      ]);
+      return Math.abs(tBox.x - hBox.x);
+    })
+    .toBeLessThan(4);
+});

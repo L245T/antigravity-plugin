@@ -1,7 +1,7 @@
 /* Unified model/effort controls embedded inside the native model selector panel. */
 (() => {
   "use strict";
-  const VERSION = "1.6.5";
+  const VERSION = "1.6.6";
   if (globalThis.__AGModelControls?.version === VERSION) return;
   globalThis.__AGModelControls?.destroy();
   const rules = globalThis.__AGPA_MODEL_CONTROLS__;
@@ -1467,6 +1467,8 @@
     }
 
     let activeIndex = Math.max(0, Math.min(count - 1, initialIndex));
+    const prefersReducedMotion = () =>
+      Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
     const spring = {
       x: 0,
       vx: 0,
@@ -1478,15 +1480,22 @@
       raf: 0,
       lastTime: 0,
     };
-    const geometry = () => {
+    let geom = { pad: 3, innerW: 1, segW: 1 / count, maxX: 0 };
+    let paintedWidth = "";
+    const measureGeometry = () => {
       const pad = 3;
       const innerW = Math.max(1, track.clientWidth - pad * 2);
       const segW = innerW / count;
-      return { pad, innerW, segW, maxX: Math.max(0, innerW - segW) };
+      geom = { pad, innerW, segW, maxX: Math.max(0, innerW - segW) };
+      const w = segW + "px";
+      if (paintedWidth !== w) {
+        paintedWidth = w;
+        thumb.style.width = w;
+      }
+      return geom;
     };
     const paintThumb = () => {
-      const { segW, maxX } = geometry();
-      thumb.style.width = segW + "px";
+      const { maxX } = geom;
       const speedNorm = Math.min(Math.abs(spring.vx) / 1600, 1);
       const stretchX = speedNorm * 0.13;
       const squashY = speedNorm * 0.075;
@@ -1524,6 +1533,7 @@
     const loop = (now) => {
       if (!isAlive() || !track.isConnected) {
         spring.raf = 0;
+        thumb.style.willChange = "";
         return;
       }
       const dt = Math.min(
@@ -1550,7 +1560,7 @@
         dt,
       );
       if (spring.dragging) {
-        const { segW } = geometry();
+        const { segW } = geom;
         const nearest = Math.max(
           0,
           Math.min(count - 1, Math.round(spring.x / segW)),
@@ -1574,25 +1584,28 @@
         spring.vLift = 0;
         paintThumb();
         spring.raf = 0;
+        thumb.style.willChange = "";
       } else {
         spring.raf = requestAnimationFrame(loop);
       }
     };
     const startLoop = () => {
       if (spring.raf || !isAlive()) return;
+      thumb.style.willChange = "transform";
       spring.lastTime = performance.now();
       spring.raf = requestAnimationFrame(loop);
     };
     const snapTo = (idx = activeIndex, instant = false) => {
-      const { segW } = geometry();
+      const { segW } = measureGeometry();
       const safe = Math.max(0, Math.min(count - 1, idx));
       spring.targetX = safe * segW;
       spring.targetLift = 0;
-      if (instant) {
+      if (instant || prefersReducedMotion()) {
         if (spring.raf) {
           cancelAnimationFrame(spring.raf);
           spring.raf = 0;
         }
+        thumb.style.willChange = "";
         spring.x = spring.targetX;
         spring.vx = 0;
         spring.lift = 0;
@@ -1602,11 +1615,21 @@
         startLoop();
       }
     };
+    const resizeObserver =
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(() => {
+            if (!isAlive() || !track.isConnected || spring.dragging) return;
+            snapTo(activeIndex, !spring.raf);
+          })
+        : null;
+    resizeObserver?.observe(track);
     const cleanup = () => {
+      resizeObserver?.disconnect();
       if (spring.raf) {
         cancelAnimationFrame(spring.raf);
         spring.raf = 0;
       }
+      thumb.style.willChange = "";
     };
 
     let pointerId = null,
@@ -1617,7 +1640,7 @@
       samples = [];
     const rawXFromClient = (clientX) => {
       const rect = track.getBoundingClientRect();
-      const { pad, segW, maxX } = geometry();
+      const { pad, segW, maxX } = geom;
       const raw = clientX - rect.left - pad - grabOffset;
       if (raw < 0) return rubberBand(raw, segW * 0.9, 0.55);
       if (raw > maxX) return maxX + rubberBand(raw - maxX, segW * 0.9, 0.55);
@@ -1641,7 +1664,7 @@
       event.preventDefault();
       event.stopPropagation();
       const rect = track.getBoundingClientRect();
-      const { pad, segW } = geometry();
+      const { pad, segW } = measureGeometry();
       const localX = event.clientX - rect.left - pad;
       pointerId = event.pointerId;
       downX = event.clientX;
@@ -1679,7 +1702,7 @@
       } catch {
         /* Already released. */
       }
-      const { segW, pad } = geometry();
+      const { segW, pad } = measureGeometry();
       const rect = track.getBoundingClientRect();
       let targetIdx;
       if (cancelled) {
@@ -2125,6 +2148,7 @@
         ? options.findIndex((o) => o.label === current.activeLevel)
         : chosen,
     );
+    current.activeIndex = index;
 
     const dock = createSpringTrack({
       host: section,
@@ -2141,7 +2165,8 @@
     current.dots = dock.dots;
     current.stops = dock.stops;
     current.cleanupSpring = dock.cleanup;
-    current.snapTo = (idx, instant = false) => dock.snapTo(idx, instant);
+    current.snapTo = (idx, instant = false) =>
+      dock.snapTo(idx ?? dock.getActiveIndex(), instant);
 
     section.append(head, dock.track);
     insertEffortSection(current.panel, section);
@@ -3098,7 +3123,7 @@
   .agpa-effort-track.dragging{cursor:grabbing}
   .agpa-effort-track:has(input:focus-visible){outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
   .agpa-effort-track input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none;z-index:0}
-  .agpa-effort-thumb{position:absolute;top:3px;bottom:3px;left:3px;border-radius:8px;background:var(--effort-thumb);border:1px solid var(--effort-thumb-border);box-shadow:var(--effort-thumb-shadow);pointer-events:none;z-index:1;will-change:transform;transform-origin:center center;transition:background .2s ease,border-color .2s ease,box-shadow .18s ease}
+  .agpa-effort-thumb{position:absolute;top:3px;bottom:3px;left:3px;border-radius:8px;background:var(--effort-thumb);border:1px solid var(--effort-thumb-border);box-shadow:var(--effort-thumb-shadow);pointer-events:none;z-index:1;transform-origin:center center;transition:background .2s ease,border-color .2s ease,box-shadow .18s ease}
   .agpa-effort-track.dragging .agpa-effort-thumb{box-shadow:var(--effort-thumb-drag-shadow)}
   .agpa-panel-effort:not([data-agpa-dual-effort])[data-agpa-high-effort] .agpa-effort-thumb,
   .agpa-effort-role[data-agpa-high-effort] .agpa-effort-thumb{background:var(--effort-high-thumb);border-color:var(--effort-high-border)}
@@ -3164,7 +3189,7 @@
   window.addEventListener("keydown", keyboard, true);
   const reposition = () => {
     if (panelSession?.section?.isConnected) {
-      panelSession.snapTo?.(panelSession.activeIndex ?? 0, true);
+      panelSession.snapTo?.(undefined, true);
     }
     for (const control of swarmControls.values())
       if (control.menu.matches(":popover-open")) control.positionMenu();

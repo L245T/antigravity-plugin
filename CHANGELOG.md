@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.26.1
+
+- Fix reasoning-effort dock thumb jumping back to `Low` (`index 0`) on `scroll` or `resize` events when opening the model selector while `High` (or another non-first level) is active (`common/model-controls.js` `1.6.6`): initialize `current.activeIndex` on mount and derive reposition snapping directly from the slider's active index.
+- Optimize spring-physics effort slider rendering (`common/model-controls.js` `1.6.6`): cache track geometry via `ResizeObserver` to eliminate per-frame `clientWidth` reads and `width` writes inside `requestAnimationFrame`, toggle `will-change: transform` only while animating/dragging, and honor `prefers-reduced-motion: reduce`.
+
 ## 1.26.0
 
 - Add minimalist **Local Usage Overview Card** and **Full Usage Dashboard** (`common/usage-dashboard.js` `1.0.6`, `common/transcript-reader.cjs`, `common/daemon.cjs`, `common/app-settings.js` `1.1.5`): displays 6 local KPI cards, a square-cell activity heatmap, localized classic-literature token equivalents (`《红楼梦》`, `《紅樓夢》`, *War and Peace*, 『源氏物語』, etc.), collapsible summary bar, full 53-week Usage Dashboard (Overview, Requests, Errors, Quota, and Model Health Timeline via sidebar **View Usage** click), smart centering above the new-chat composer, auto-hide in short windows (`< 550px`) so the composer always stays visible, and a **Settings → Application** toggle.
