@@ -2547,7 +2547,9 @@
         arrow.setAttribute("aria-expanded", String(open));
         if (open) {
           positionMenu();
-          (menu.querySelector('[aria-checked="true"]') || rows[0]).focus();
+          if (!menu.contains(document.activeElement)) {
+            (menu.querySelector('[aria-checked="true"]') || rows[0]).focus();
+          }
         }
       });
       menu.addEventListener("keydown", (event) => {

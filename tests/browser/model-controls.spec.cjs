@@ -387,6 +387,7 @@ test("the multi-agent control follows the draft and defaults to Swarm in a fresh
   await expect(primary).toHaveAccessibleName("Boost");
   await expect(chip("swarm")).toHaveCount(0);
   await arrow.click();
+  await expect(option("Boost")).toBeFocused();
   await expect(option("Boost")).toHaveAttribute("aria-checked", "true");
   await option("Boost").press("ArrowDown");
   await expect(option("Teamwork")).toBeFocused();
