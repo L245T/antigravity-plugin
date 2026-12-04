@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.27.2
+
+- **Fix native UI i18n loss after in-app hot-reload updates** (`common/daemon.cjs`, `common/prepare-reload.cjs`):
+  - Decouple `__AGPANativeI18n` injection and catalog refresh (`setCatalogs`) from `__AGPAI18n`'s version check in `common/daemon.cjs` so hot-reloading into a new daemon always re-injects or refreshes native localization even when `i18n.js`'s version is unchanged.
+  - Add `__AGPANativeI18n` to `common/prepare-reload.cjs`'s reload handoff list to eliminate native UI flicker back to English during in-app updates, and include `__AGUsageDashboard` and `__AGNativeWorkarounds` in `Client.destroy()` teardown.
+  - Clarify in `docs/NATIVE_WORKAROUNDS.md` (trilingual) that the 3+1 workaround sunset window counts **3 official Antigravity releases** (not plugin patch releases), keeping `UI-03` at `1 / 3` on Antigravity `2.38.0`.
+
 ## 1.27.1
 
 - **Native Context & Quota Integration, Full-Model Auto-Calibration & Turn Badges** (`common/context-budget.js` `1.5.3`, `common/context-budget.cjs`, `common/app-settings.js` `1.1.14`):

@@ -10,7 +10,7 @@
 
 # 🧩 Antigravity Plugin
 
-[![Version 1.27.1](https://img.shields.io/badge/version-1.27.1-blue)](CHANGELOG.md)
+[![Version 1.27.2](https://img.shields.io/badge/version-1.27.2-blue)](CHANGELOG.md)
 [![Checks](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml)
 [![macOS verified](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-blue)](macos/README.md)
 [![Linux x86-64](https://img.shields.io/badge/Linux-x86--64-blue)](linux/README.md)

@@ -367,6 +367,7 @@ class Client {
     this.connection = null;
     this.geminiLinks = null;
     this.catalogUpdated = false;
+    this.nativeCatalogUpdated = false;
     this.healthSignature = null;
     this.patchStatus = { version: VERSION, state: "unchecked", checks: [] };
     this.lastHydratedKey = null;
@@ -508,19 +509,26 @@ class Client {
         await this.evaluate(
           `globalThis.__AGPA_LANGUAGE__=${JSON.stringify(desktopIcon.getState().language || "system")};globalThis.__AGPA_TRANSLATIONS__=${JSON.stringify(TRANSLATIONS)};\n${I18N}`,
         );
-        if (
-          (await this.evaluate("globalThis.__AGPANativeI18n?.version")) !==
-          NATIVE_I18N_VERSION
-        )
-          await this.evaluate(
-            `globalThis.__AGPA_NATIVE_TRANSLATIONS__=${JSON.stringify(NATIVE_TRANSLATIONS)};\n${NATIVE_I18N}`,
-          );
         this.catalogUpdated = true;
       } else if (!this.catalogUpdated) {
         await this.evaluate(
-          `globalThis.__AGPAI18n.setCatalogs(${JSON.stringify(TRANSLATIONS)})`,
+          `globalThis.__AGPAI18n.setCatalogs(${JSON.stringify(TRANSLATIONS)});globalThis.__AGPAI18n.setPreference?.(${JSON.stringify(desktopIcon.getState().language || "system")});`,
         );
         this.catalogUpdated = true;
+      }
+      if (
+        (await this.evaluate("globalThis.__AGPANativeI18n?.version")) !==
+        NATIVE_I18N_VERSION
+      ) {
+        await this.evaluate(
+          `globalThis.__AGPA_NATIVE_TRANSLATIONS__=${JSON.stringify(NATIVE_TRANSLATIONS)};\n${NATIVE_I18N}`,
+        );
+        this.nativeCatalogUpdated = true;
+      } else if (!this.nativeCatalogUpdated) {
+        await this.evaluate(
+          `globalThis.__AGPANativeI18n.setCatalogs(${JSON.stringify(NATIVE_TRANSLATIONS)})`,
+        );
+        this.nativeCatalogUpdated = true;
       }
       if (
         (await this.evaluate("globalThis.__AGPluginUpdates?.version")) !==
@@ -1333,7 +1341,7 @@ class Client {
     this.geminiLinks = null;
     try {
       await this.evaluate(
-        '(async()=>{document.getElementById("agpa-window-chrome-styles")?.remove();globalThis.__AGLibrary?.destroy();globalThis.__AGWorkspace?.destroy();globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGPluginUpdates?.destroy();globalThis.__AGComputerUse?.destroy();globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();await globalThis.__AGGeminiInline?.destroy();globalThis.__AGHeaderPlacement?.destroy();globalThis.__AGGeminiSwitch?.destroy();if(!globalThis.__AGGeminiSwitch)globalThis.__AGGeminiOrigin?.destroy();if(!globalThis.__AGGeminiSwitch)document.getElementById("agpa-gemini-styles")?.remove();globalThis.__AGProjectAppearance?.destroy();globalThis.__AGProjectPresentation?.destroy();globalThis.__AGPANativeI18n?.destroy();globalThis.__AGPAI18n?.destroy();})()',
+        '(async()=>{document.getElementById("agpa-window-chrome-styles")?.remove();globalThis.__AGLibrary?.destroy();globalThis.__AGUsageDashboard?.destroy();globalThis.__AGWorkspace?.destroy();globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGPluginUpdates?.destroy();globalThis.__AGComputerUse?.destroy();globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGNativeWorkarounds?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();await globalThis.__AGGeminiInline?.destroy();globalThis.__AGHeaderPlacement?.destroy();globalThis.__AGGeminiSwitch?.destroy();if(!globalThis.__AGGeminiSwitch)globalThis.__AGGeminiOrigin?.destroy();if(!globalThis.__AGGeminiSwitch)document.getElementById("agpa-gemini-styles")?.remove();globalThis.__AGProjectAppearance?.destroy();globalThis.__AGProjectPresentation?.destroy();globalThis.__AGPANativeI18n?.destroy();globalThis.__AGPAI18n?.destroy();})()',
       );
     } catch {}
     this.connection?.close();

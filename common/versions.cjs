@@ -1,6 +1,6 @@
 "use strict";
 module.exports = Object.freeze({
-  suite: "1.27.1",
+  suite: "1.27.2",
   library: "1.3.5",
   workspace: "1.2.4",
   sidebarLayout: "1.0.2",
