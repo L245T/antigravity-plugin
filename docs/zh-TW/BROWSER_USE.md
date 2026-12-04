@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="../BROWSER_USE.md">English</a> · <a href="../zh/BROWSER_USE.md">简体中文</a> · <strong>繁體中文</strong>
+  <a href="../BROWSER_USE.md">简体中文</a> · <a href="../en/BROWSER_USE.md">English</a> · <strong>繁體中文</strong>
 </p>
 
 # 🌐 外部瀏覽器(External browser)

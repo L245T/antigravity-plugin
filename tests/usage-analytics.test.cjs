@@ -119,3 +119,51 @@ test("readUsageAnalytics aggregates local sessions, daily heatmap buckets, and m
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("modelHealth uses full request/error totals instead of truncated 30-event slice", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agpa-health-"));
+  const convId = "22222222-3333-4444-5555-666666666666";
+  const logsDir = path.join(tmp, convId, ".system_generated", "logs");
+  fs.mkdirSync(logsDir, { recursive: true });
+  const lines = [];
+  for (let i = 0; i < 50; i++) {
+    const sec = String(i % 60).padStart(2, "0");
+    lines.push(
+      JSON.stringify({
+        type: "PLANNER_RESPONSE",
+        step_index: i,
+        created_at: `2026-12-03T10:00:${sec}Z`,
+        model: "gemini-4-neon-high",
+        input_tokens: 1000,
+        cache_read_tokens: 9000,
+        output_tokens: 200,
+        content: `Step ${i}`,
+      }),
+    );
+  }
+  for (let e = 0; e < 2; e++) {
+    lines.push(
+      JSON.stringify({
+        type: "ERROR_MESSAGE",
+        step_index: 50 + e,
+        created_at: `2026-12-03T10:01:0${e}Z`,
+        error: "Rate limit",
+      }),
+    );
+  }
+  fs.writeFileSync(path.join(logsDir, "transcript.jsonl"), lines.join("\n"));
+
+  try {
+    const analytics = readUsageAnalytics({ brainDir: tmp });
+    const h = analytics.modelHealth["gemini-4-neon-high"];
+    assert.equal(h.ok, 50);
+    assert.equal(h.errors, 2);
+    assert.equal(h.total, 52);
+    assert.equal(h.rate, 96);
+    assert.equal(h.recent.length, 40);
+    assert.equal(h.recent.filter((v) => v === 0).length, 2);
+    assert.equal(h.recent.filter((v) => v === 1).length, 38);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

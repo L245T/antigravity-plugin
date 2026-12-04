@@ -1,7 +1,7 @@
 /* Optional, reversible workarounds for known upstream Antigravity UI bugs. */
 (() => {
   "use strict";
-  const VERSION = "1.0.3";
+  const VERSION = "1.0.6";
   const initialEnabled = globalThis.__AGPA_NATIVE_WORKAROUNDS__ !== false;
   delete globalThis.__AGPA_NATIVE_WORKAROUNDS__;
   if (globalThis.__AGNativeWorkarounds?.version === VERSION) {
@@ -37,6 +37,8 @@
     "拒絕",
   ]);
 
+  const HIDE_SNOW_RE = /^(?:hide\s*snow|隐藏飘雪|隱藏飄雪)$/i;
+
   const STYLE_TEXT = `
     /* Allow clicking top-bar buttons in Antigravity's media lightbox over draggable macOS titlebar */
     [data-testid="media-modal"],
@@ -46,11 +48,30 @@
     [data-testid="media-modal"] a {
       -webkit-app-region: no-drag !important;
     }
+    /* Hide the seasonal "Hide snow" button on hover; reveal only on right-click in the top snow zone */
+    [data-agpa-snow-toggle]:not([data-agpa-snow-revealed]) {
+      opacity: 0 !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+    [data-agpa-snow-toggle][data-agpa-snow-revealed],
+    [data-agpa-snow-revealed-wrap] {
+      opacity: 1 !important;
+      visibility: visible !important;
+      pointer-events: auto !important;
+    }
+    [data-agpa-snow-toggle] {
+      transition: opacity 0.16s ease, visibility 0.16s ease !important;
+    }
   `;
 
   let enabled = false;
   let destroyed = false;
   let styleEl = null;
+  let snowObserver = null;
+  let snowScanScheduled = false;
+  let revealedSnowBtn = null;
+  let revealedSnowWrap = null;
   let recoveryObserver = null;
   let recoveryTimer = null;
   let recoveryRaf = null;
@@ -233,7 +254,12 @@
   }
 
   function handleKeyDown(event) {
-    if (!enabled || destroyed || event.key !== "Enter" || event.shiftKey || event.isComposing) {
+    if (!enabled || destroyed) return;
+    if (event.key === "Escape" && revealedSnowBtn) {
+      dismissSnowButton();
+      return;
+    }
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) {
       return;
     }
     const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
@@ -344,6 +370,344 @@
     }
   }
 
+  function isHideSnowButton(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (!el.matches?.("button,[role=button]")) return false;
+    if (el.closest?.("[role=dialog],[data-agpa-gemini]")) return false;
+    const text = (el.textContent || "")
+      .replace(/[×✕✖\s]+/g, " ")
+      .trim();
+    if (HIDE_SNOW_RE.test(text)) return true;
+    const aria = (
+      el.getAttribute?.("aria-label") ||
+      el.getAttribute?.("title") ||
+      ""
+    ).trim();
+    return HIDE_SNOW_RE.test(aria);
+  }
+
+  function scanSnowButtons() {
+    if (!enabled || destroyed || !document.body) return [];
+    const found = [];
+    for (const btn of queryAll(document.body, "button,[role=button]")) {
+      if (isHideSnowButton(btn)) {
+        if (!btn.hasAttribute?.("data-agpa-snow-toggle")) {
+          btn.setAttribute?.("data-agpa-snow-toggle", "");
+        }
+        found.push(btn);
+      } else if (btn.hasAttribute?.("data-agpa-snow-toggle")) {
+        btn.removeAttribute?.("data-agpa-snow-toggle");
+        btn.removeAttribute?.("data-agpa-snow-revealed");
+      }
+    }
+    if (revealedSnowBtn && !revealedSnowBtn.isConnected) {
+      dismissSnowButton();
+    }
+    return found;
+  }
+
+  function scheduleSnowScan() {
+    if (!enabled || destroyed || snowScanScheduled) return;
+    snowScanScheduled = true;
+    queueMicrotask(() => {
+      snowScanScheduled = false;
+      scanSnowButtons();
+    });
+  }
+
+  function dismissSnowButton() {
+    revealedSnowBtn?.removeAttribute?.("data-agpa-snow-revealed");
+    revealedSnowWrap?.removeAttribute?.("data-agpa-snow-revealed-wrap");
+    revealedSnowBtn = null;
+    revealedSnowWrap = null;
+  }
+
+  function revealSnowButton(btn) {
+    if (!btn) return;
+    if (revealedSnowBtn && revealedSnowBtn !== btn) dismissSnowButton();
+    btn.setAttribute?.("data-agpa-snow-toggle", "");
+    btn.setAttribute?.("data-agpa-snow-revealed", "");
+    revealedSnowBtn = btn;
+    const parent = btn.parentElement;
+    if (
+      parent &&
+      parent !== document.body &&
+      parent.childElementCount === 1 &&
+      !parent.querySelector?.("[contenteditable=true],textarea,canvas")
+    ) {
+      parent.setAttribute?.("data-agpa-snow-revealed-wrap", "");
+      revealedSnowWrap = parent;
+    }
+  }
+
+  function clearSnowWorkaround() {
+    dismissSnowButton();
+    if (snowObserver) {
+      snowObserver.disconnect();
+      snowObserver = null;
+    }
+    if (!document.body) return;
+    for (const el of queryAll(
+      document.body,
+      "[data-agpa-snow-toggle],[data-agpa-snow-revealed],[data-agpa-snow-revealed-wrap]",
+    )) {
+      el.removeAttribute?.("data-agpa-snow-toggle");
+      el.removeAttribute?.("data-agpa-snow-revealed");
+      el.removeAttribute?.("data-agpa-snow-revealed-wrap");
+    }
+  }
+
+  function expandToComposerShell(innerCard) {
+    let bestEl = innerCard;
+    let bestRect = innerCard?.getBoundingClientRect?.();
+    if (!bestRect || bestRect.width < 120) return null;
+    // Include the outer rounded composer shell when it wraps the workspace/project bar
+    // ("本机 / project / 本地检出") directly above the text input.
+    let cur = bestEl.parentElement;
+    for (let depth = 0; depth < 3 && cur && cur !== document.body; depth++) {
+      const r = cur.getBoundingClientRect?.();
+      if (!r) break;
+      const fitsShell =
+        r.width <= bestRect.width + 48 &&
+        r.height <= bestRect.height + 76 &&
+        r.height < 400 &&
+        r.top <= bestRect.top &&
+        r.bottom >= bestRect.bottom - 2;
+      if (!fitsShell) break;
+      if (
+        cur.querySelector?.("[data-agpa-snow-toggle]") ||
+        cur.querySelector?.("canvas")
+      ) {
+        // Only climb past the snow wrapper if a child bar sits directly above bestEl
+        const prev = bestEl.previousElementSibling;
+        const prevRect = prev?.getBoundingClientRect?.();
+        if (
+          prevRect &&
+          prevRect.height >= 24 &&
+          prevRect.height <= 64 &&
+          prevRect.width >= bestRect.width * 0.7 &&
+          Math.abs(prevRect.bottom - bestRect.top) <= 12 &&
+          prev.querySelector?.("button,[role=button]") &&
+          !prev.querySelector?.("[data-agpa-snow-toggle],canvas")
+        ) {
+          return {
+            left: Math.min(bestRect.left, prevRect.left),
+            right: Math.max(bestRect.right, prevRect.right),
+            top: prevRect.top,
+            bottom: bestRect.bottom,
+            width: Math.max(bestRect.width, prevRect.width),
+            height: bestRect.bottom - prevRect.top,
+          };
+        }
+        break;
+      }
+      bestEl = cur;
+      bestRect = r;
+      cur = cur.parentElement;
+    }
+    return bestRect;
+  }
+
+  function findComposerRectNear(btn) {
+    let cur = btn?.parentElement;
+    for (let depth = 0; depth < 8 && cur && cur !== document.body; depth++) {
+      const editor = cur.querySelector?.(
+        "[contenteditable=true],textarea,[data-testid=model-selector-trigger]",
+      );
+      if (editor) {
+        let card = editor;
+        while (
+          card.parentElement &&
+          card.parentElement !== cur &&
+          card.parentElement !== document.body
+        ) {
+          const parent = card.parentElement;
+          const r = parent.getBoundingClientRect?.();
+          if (r && r.height > 40 && r.height < 360 && r.width > 200) {
+            card = parent;
+            if (
+              parent.querySelector?.("[data-testid=model-selector-trigger]") &&
+              parent.querySelector?.("[contenteditable=true],textarea")
+            ) {
+              return expandToComposerShell(parent);
+            }
+          } else {
+            break;
+          }
+        }
+        const expanded = expandToComposerShell(card);
+        if (expanded) return expanded;
+      }
+      cur = cur.parentElement;
+    }
+    const trigger = document.querySelector?.(
+      "[data-testid=model-selector-trigger]",
+    );
+    if (trigger) {
+      let box = trigger.parentElement;
+      for (let depth = 0; depth < 6 && box && box !== document.body; depth++) {
+        if (box.querySelector?.("[contenteditable=true],textarea")) {
+          const expanded = expandToComposerShell(box);
+          if (expanded) return expanded;
+        }
+        box = box.parentElement;
+      }
+    }
+    return null;
+  }
+
+  function findWorkspaceBarTop(composerRect) {
+    if (!composerRect || !document.body) return composerRect?.top ?? null;
+    let topEdge = composerRect.top;
+    // Detect the workspace/project header bar ("本机 / project / 本地检出") sitting directly
+    // above the text input regardless of wrapper nesting depth or shared snow canvas containers.
+    const candidates = queryAll(
+      document.body,
+      "[data-testid=project-selector-trigger],button,[role=button]",
+    );
+    for (const el of candidates) {
+      if (el.hasAttribute?.("data-agpa-snow-toggle")) continue;
+      const r = el.getBoundingClientRect?.();
+      if (!r || r.width <= 0 || r.height <= 0 || r.height > 48) continue;
+      const withinX =
+        r.left >= composerRect.left - 16 && r.right <= composerRect.right + 16;
+      const directlyAbove =
+        r.bottom >= composerRect.top - 16 &&
+        r.bottom <= composerRect.top + 16 &&
+        r.top >= composerRect.top - 84;
+      if (!withinX || !directlyAbove) continue;
+      // Climb to the bar row wrapper to include its top padding/border
+      let barTop = r.top - 10;
+      let p = el.parentElement;
+      for (let d = 0; d < 3 && p && p !== document.body; d++) {
+        const pr = p.getBoundingClientRect?.();
+        if (
+          pr &&
+          pr.height >= r.height &&
+          pr.height <= 64 &&
+          pr.bottom <= composerRect.top + 16 &&
+          pr.top >= composerRect.top - 90
+        ) {
+          barTop = Math.min(barTop, pr.top);
+          p = p.parentElement;
+        } else {
+          break;
+        }
+      }
+      topEdge = Math.min(topEdge, barTop);
+    }
+    return topEdge;
+  }
+
+  function isTargetInComposerHeaderBar(target) {
+    let cur = target;
+    for (let depth = 0; depth < 4 && cur && cur !== document.body; depth++) {
+      const r = cur.getBoundingClientRect?.();
+      if (r && r.height > 76) break;
+      if (
+        cur.querySelector?.("[data-testid=project-selector-trigger]") &&
+        !cur.querySelector?.("[data-agpa-snow-toggle]")
+      ) {
+        return true;
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  function isInSnowAnimationZone(event, btn) {
+    if (
+      typeof event.clientX !== "number" ||
+      typeof event.clientY !== "number"
+    ) {
+      return false;
+    }
+    const x = event.clientX;
+    const y = event.clientY;
+    const btnRect = btn.getBoundingClientRect?.();
+    const composerRect = findComposerRectNear(btn);
+
+    // Check any nearby snow canvas sitting directly above or overlapping the composer top
+    let canvasRect = null;
+    if (document.body) {
+      for (const canvas of queryAll(document.body, "canvas")) {
+        const r = canvas.getBoundingClientRect?.();
+        if (!r || r.width < 120 || r.height < 20) continue;
+        if (composerRect) {
+          const overlapsX =
+            r.right >= composerRect.left - 40 &&
+            r.left <= composerRect.right + 40;
+          const nearTop =
+            r.bottom >= composerRect.top - 24 &&
+            r.top <= composerRect.top + 24;
+          if (overlapsX && nearTop) {
+            canvasRect = r;
+            break;
+          }
+        } else if (
+          btnRect &&
+          r.left <= btnRect.right + 20 &&
+          r.right >= btnRect.left - 20 &&
+          r.top <= btnRect.bottom + 40 &&
+          r.bottom >= btnRect.top - 40
+        ) {
+          canvasRect = r;
+          break;
+        }
+      }
+    }
+
+    if (composerRect) {
+      const topBoundary = findWorkspaceBarTop(composerRect);
+      const zoneLeft = canvasRect
+        ? Math.min(canvasRect.left, composerRect.left)
+        : composerRect.left;
+      const zoneRight = canvasRect
+        ? Math.max(canvasRect.right, composerRect.right)
+        : composerRect.right;
+      const btnTop =
+        btnRect && btnRect.height > 0 ? btnRect.top - 16 : topBoundary - 96;
+      const zoneTop = canvasRect
+        ? Math.min(canvasRect.top, btnTop)
+        : Math.min(btnTop, topBoundary - 110);
+      const zoneBottom = topBoundary - 2;
+      return x >= zoneLeft && x <= zoneRight && y >= zoneTop && y <= zoneBottom;
+    }
+
+    if (canvasRect) {
+      return (
+        x >= canvasRect.left &&
+        x <= canvasRect.right &&
+        y >= canvasRect.top &&
+        y <= canvasRect.bottom
+      );
+    }
+
+    if (btnRect && btnRect.width > 0 && btnRect.height > 0) {
+      return (
+        x >= btnRect.left - 24 &&
+        x <= btnRect.right + 24 &&
+        y >= btnRect.top - 24 &&
+        y <= btnRect.bottom + 64
+      );
+    }
+    return false;
+  }
+
+  function handlePointerDown(event) {
+    if (!enabled || destroyed || !revealedSnowBtn) return;
+    if (event.button === 2) return;
+    const target =
+      event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
+    if (
+      target &&
+      (target === revealedSnowBtn || revealedSnowBtn.contains?.(target))
+    ) {
+      return;
+    }
+    dismissSnowButton();
+  }
+
   function handleContextMenu(event) {
     if (!enabled || destroyed) return;
     const target =
@@ -367,10 +731,31 @@
         }
       }
     }
-    if (!trigger) return;
+    if (trigger) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      openMenuTrigger(trigger);
+      return;
+    }
+
+    // Right-click inside the top snow animation area above the composer reveals "Hide snow"
+    if (
+      target.closest?.(
+        "button,[role=button],[data-testid=project-selector-trigger],a,code,pre,img,video",
+      ) ||
+      isTargetInComposerHeaderBar(target) ||
+      globalThis.getSelection?.()?.toString?.().trim()
+    ) {
+      return;
+    }
+    const snowButtons = scanSnowButtons();
+    const matchedSnow = snowButtons.find((btn) =>
+      isInSnowAnimationZone(event, btn),
+    );
+    if (!matchedSnow) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    openMenuTrigger(trigger);
+    revealSnowButton(matchedSnow);
   }
 
   function handleUserScroll() {
@@ -390,17 +775,33 @@
     styleEl = null;
   }
 
+  function mountSnowObserver() {
+    if (snowObserver || !document.body || typeof MutationObserver !== "function")
+      return;
+    scanSnowButtons();
+    snowObserver = new MutationObserver(() => scheduleSnowScan());
+    snowObserver.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+  }
+
   function setEnabled(next) {
     const flag = next !== false;
     if (flag === enabled) return;
     enabled = flag;
-    if (enabled) mountStyle();
-    else {
+    if (enabled) {
+      mountStyle();
+      mountSnowObserver();
+    } else {
       stopRecovery();
+      clearSnowWorkaround();
       unmountStyle();
     }
   }
 
+  listen(document, "pointerdown", handlePointerDown, true);
   listen(document, "click", handleClick, true);
   listen(document, "keydown", handleKeyDown, true);
   listen(document, "contextmenu", handleContextMenu, true);
@@ -423,6 +824,7 @@
     destroy() {
       destroyed = true;
       stopRecovery();
+      clearSnowWorkaround();
       unmountStyle();
       for (const remove of listeners) remove();
       listeners.length = 0;

@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="../UPDATES.md">English</a> · <a href="../zh/UPDATES.md">简体中文</a> · <strong>繁體中文</strong>
+  <a href="../UPDATES.md">简体中文</a> · <a href="../en/UPDATES.md">English</a> · <strong>繁體中文</strong>
 </p>
 
 # 🔄 外掛程式更新(Plugin updates)

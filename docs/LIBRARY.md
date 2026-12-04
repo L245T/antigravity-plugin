@@ -1,45 +1,43 @@
 <p align="center">
-  <strong>English</strong> · <a href="zh/LIBRARY.md">简体中文</a> · <a href="zh-TW/LIBRARY.md">繁體中文</a>
+  <strong>简体中文</strong> · <a href="en/LIBRARY.md">English</a> · <a href="zh-TW/LIBRARY.md">繁體中文</a>
 </p>
 
-# 📚 Library
+# 📚 资料库(Library)
 
-Open **Library**, below **Automations**. **Generated** is the initial view; **Uploaded** shows conversation attachments and manually added files, and **All** combines them. Search, file type and **Favorites** work independently within each view. Sort by date, name or size. Each card shows its source, and duplicate paths appear once. **Add files** adds supported local files without copying them. **Remove from Library** untracks a manually added file; it never deletes the original.
+在侧边栏**自动化(Automations)**下方打开**资料库(Library)**。默认视图为**已生成(Generated)**；**已上传(Uploaded)**展示对话附件与手动添加的文件；**全部(All)**合并展示两者。搜索、文件类型筛选与**收藏(Favorites)**在各个视图内独立生效，支持按日期、名称或大小排序。每张卡片都会标注来源，重复路径仅展示一次。点击**添加文件(Add files)**可直接登记受支持的本地文件而无需复制；**从资料库移除(Remove from Library)**仅取消索引，绝不删除原文件。
 
-## 🔎 What appears
+## 🔎 索引范围
 
-Library discovers saved files in Antigravity's local conversation artifact folders, plus supported outputs referenced by file-writing tools or file links in assistant transcripts. It does not scan your home folder, browser profiles or whole project trees. Supported local attachments inside each conversation’s `.user_uploaded` folder are included under **Uploaded**. Hidden metadata, internal logs, scratch folders and symbolic links are excluded. Attachments that are remote-only, no longer stored locally or absent from this official upload folder may require **Add files**; arbitrary user message links and files merely read by tools are not treated as uploads. Remote-only and unsaved plugin views are not local files and are not indexed.
+资料库仅扫描Antigravity本地对话制品目录中的已保存文件，以及助手转录记录中由写文件工具或文件链接引用的受支持输出文件，不会扫描你的用户主目录、浏览器配置或整个项目树。各对话`.user_uploaded`目录下的受支持本地附件会出现在**已上传**视图中。隐藏元数据、内部日志、临时目录与符号链接均会被排除。仅存放在远端、已不在本地或未位于官方上传目录的附件，可以通过**添加文件**手动加入。
 
-Use **Refresh Library** for new or changed outputs. Very large transcripts and catalogs are bounded; Library reports incomplete discovery and offers **Add files** for missing outputs. An old transcript format, an output created only by a shell command without a file link, or a moved file may require adding the file manually.
+点击**刷新资料库(Refresh Library)**以扫描新增或更新的文件。为控制资源占用，超大转录与目录扫描设置了上限；若扫描未完整，界面会提示并提供手动添加入口。
 
-Disable **Settings → Appearance → Library → Enable Library** to remove Library from navigation, close previews and stop discovery. Favorites and manually added paths are kept for reactivation; originals are never deleted.
+如需隐藏资料库，可前往**设置 → 外观 → 资料库 → 启用资料库**关闭它，这会移出侧边栏入口、关闭预览并停止索引，但保留你的收藏和手动添加路径，不会删除任何原文件。
 
-## 👁️ Previews
+## 👁️ 本地预览
 
-Cards load previews as they enter the visible area: raster images (including files over 512 KB), first-page PDFs and self-contained 3D models get thumbnails; documents and HTML get content excerpts. HTML card previews never execute artifact scripts or load online resources. Unsupported or oversized files retain a type icon. One sandbox renderer and a bounded, in-memory thumbnail cache keep resource use predictable. Closing or disabling Library releases its renderer; thumbnails are never written to disk.
+文件卡片在进入可视区域时按需加载预览：位图图片（含超过512 KB的图片）、PDF首页与自包含3D模型生成缩略图；文档与HTML展示内容摘要。HTML卡片缩略图绝不执行脚本或加载在线资源。不支持或超出大小限制的文件会保留类型图标。系统采用单一沙盒渲染器和有界内存缩略图缓存，关闭或禁用资料库时会立即释放渲染器，缩略图绝不写入磁盘。
 
-| Format | Built-in preview |
+| 格式 | 内置预览能力 |
 | --- | --- |
-| DOCX | Read-only page rendering, including ordinary formatting, images and tables; complex Word features can differ |
-| XLSX | Sheet tabs and saved cell values; up to 1,000 rows and 100 columns per sheet; no recalculation or chart rendering |
-| PPTX | Slide text and embedded images; not a pixel-exact layout or animation player |
-| Markdown, text, TeX | Formatted Markdown or source text; TeX is not compiled |
-| Images, audio and video | Local preview using Chromium-supported codecs |
-| PDF | Offline PDF.js rendering with page navigation and selectable text; complex font/decoder features can differ |
-| GLB, self-contained glTF, STL, OBJ, PLY | Interactive orbit, zoom and pan; external textures, sidecar buffers and compressed decoder extensions are not loaded |
-| HTML | Isolated interactive preview; external resources start blocked; **Allow online resources** enables HTTPS resources for that preview only, with one click |
-| ODT, ODS, ODP, RTF | Listed and revealed in the file manager; open the original in its desktop application |
+| DOCX | 只读分页渲染，支持常规排版、图片与表格（复杂Word特性可能略有差异） |
+| XLSX | 工作表标签页与已保存单元格值，单表上限1,000行 × 100列（不做公式重算或图表渲染） |
+| PPTX | 幻灯片文字与内嵌图片（非像素级还原或动画播放器） |
+| Markdown、纯文本、TeX | 格式化Markdown或源码展示（不编译TeX） |
+| 图片、音频与视频 | 基于Chromium内置编解码器的本地播放与查看 |
+| PDF | 离线PDF.js渲染，支持翻页与文字选中 |
+| GLB、自包含glTF、STL、OBJ、PLY | 交互式3D旋转、缩放与平移（不加载外部贴图、外置缓冲或压缩解码扩展） |
+| HTML | 隔离沙盒交互预览；默认拦截外部资源，点击**允许在线资源**可仅为当前预览单次放行HTTPS资源 |
+| ODT、ODS、ODP、RTF | 在列表中展示并可在文件管理器中定位，使用系统默认桌面应用打开 |
 
-Files above 25 MiB remain listed but are not loaded into the built-in viewer. **Show in folder** reveals the original. Generated files also offer **Open conversation** when their originating conversation is known.
+超过25 MiB的文件仍会列出，但不会载入内置预览器。你可以点击**在文件夹中显示(Show in folder)**定位原文件；已生成文件在可溯源时还提供**打开对话(Open conversation)**跳转。
 
-For PDF, Markdown, audio and video, **Open in Antigravity** can hand off an exact file link already visible in the active source conversation. The native side panel can play audio and video up to 200 MB in Antigravity 2.33.0. Library keeps its local preview for supported files within the 25 MiB limit.
+对于PDF、Markdown、音频与视频，如果当前来源对话中已存在对应文件链接，**在Antigravity中打开(Open in Antigravity)**可直接交由原生侧栏打开。
 
-Select text in a supported document preview, then choose **Discuss selection**. The plugin appends the file path and selected text to the native chat draft. It preserves existing draft text and does not send the message. Interactive HTML does not expose its selections to this action.
+在受支持的文档预览中选中文字后，点击**讨论选中内容(Discuss selection)**，插件会将文件路径与所选段落附加到原生输入框草稿中，保留已有草稿且不会自动发送。
 
-## 🔒 Local processing
+## 🔒 纯本地处理
 
-Preview engines ship with the plugin and load on demand. Documents are not uploaded to an online converter. Viewers run in sandboxed iframes with opaque origins, without Node, native application APIs or agent tools. File contents are loaded only for a requested preview or a visible card thumbnail, within the same 25 MiB limit. HTML can run scripts inside its isolated preview; allowing online resources enables HTTPS code and requests that can send its content to websites. The online-resources choice resets when the preview closes; there is no additional confirmation dialog. Resource CSP is not a general network-containment guarantee for arbitrary executable HTML.
+所有预览引擎均随插件离线打包并按需加载，文档绝不会上传到任何在线转换服务。预览器运行在具有不透明源(opaque origin)的沙盒iframe中，无法访问Node.js、原生应用API或智能体工具。HTML预览在点击**允许在线资源**后才放行HTTPS请求，关闭预览后该授权自动重置。
 
-Only favorites and manually added paths persist in the plugin's private `library.json`. The discovery catalog and extracted transcript references remain in memory. `workspace.json` stores the independent sidebar-mode choice and Library enable/disable preference. Sidebar transitions are always smooth while the plugin is active. Official conversation files and document originals remain read-only.
-
-The shared implementation runs on Linux and Windows. Interactive validation was performed on Linux; Windows runtime validation remains pending.
+只有收藏列表和手动添加路径会持久化保存在插件私有文件`library.json`中；索引目录和转录引用仅驻留内存。侧边栏模式与资料库开关保存在私有`workspace.json`中。官方对话文件和原始文档始终只读。

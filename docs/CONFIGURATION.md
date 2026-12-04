@@ -1,109 +1,84 @@
 <p align="center">
-  <strong>English</strong> · <a href="zh/CONFIGURATION.md">简体中文</a> · <a href="zh-TW/CONFIGURATION.md">繁體中文</a>
+  <strong>简体中文</strong> · <a href="en/CONFIGURATION.md">English</a> · <a href="zh-TW/CONFIGURATION.md">繁體中文</a>
 </p>
 
-# Configuration and development reference
+# 配置与使用参考
 
-See the [README](../README.md), [macOS guide](../macos/README.md), [Linux guide](../linux/README.md) and [Windows guide](../windows/README.md) for installation.
+安装步骤请参阅[项目说明](../README.md)、[macOS指南](../macos/README.md)、[Linux指南](../linux/README.md)与[Windows指南](../windows/README.md)。
 
-## Settings
+## 设置项说明
 
-![Appearance preferences](images/preferences.png)
+![外观偏好设置](images/preferences.png)
 
-![Application startup preferences](images/startup.png)
+![应用启动偏好设置](images/startup.png)
 
-![Patch status and recovery](images/integration.png)
+![补丁状态与恢复](images/integration.png)
 
-Open **Settings → Appearance** for visual and language options:
+### 外观（Settings → Appearance）
 
-- **Application icon:** fixed Antigravity, fixed Gemini, or Dynamic.
-- **Language:** native dropdown to choose **System**, **English**, **简体中文**, or **繁體中文** (prioritizing system display language), plus **Sync agent planning & title language** (maintains a marked rule in `~/.gemini/GEMINI.md` and removes it cleanly when disabled).
+- **应用图标(Application icon)**：支持固定为Antigravity、固定为Gemini，或**动态(Dynamic)**模式。在动态模式下，任务栏/程序坞(macOS Dock)与系统托盘图标会自动跟随当前所处视图切换。
+- **语言(Language)**：
+  - **界面语言(Interface language)**：通过下拉框选择**跟随系统**、**English**、**简体中文**或**繁體中文**。默认优先匹配操作系统显示语言，并同步汉化插件界面与Antigravity原生常见界面元素（可随时切回原语言且不改动官方应用文件）。
+  - **同步Agent规划、状态与对话标题语言**：开启后会在`~/.gemini/GEMINI.md`中维护一段带标记的全局规则，使Agent的步骤规划清单、实时状态摘要自动匹配当前界面语言，并在新对话首轮自动将非目标语言的默认对话标题更新为简洁的当前语言标题（不覆盖你手动重命名的标题）；关闭开关时自动移除，不影响你自己的其他全局规则。
+- **侧边栏(Sidebar)**：支持展开、紧凑（仅保留导航与项目图标）或**悬停展开**模式。
+- **资料库(Library)**：可开启或隐藏侧边栏的“资料库”入口，关闭时仍会保留收藏与手动添加的文件路径。
 
-Open **Settings → Application → Startup** for launch behavior:
+### 应用（Settings → Application）
 
-- **Start in:** Antigravity, Gemini, or **Remember last view**. The last view is shared across app windows and survives helper/app restarts. With no saved view, Antigravity is used.
-- **Launch at desktop sign-in:** whether the desktop should launch the app after you sign in.
-- **Preload Gemini in background:** enabled by default; silently prewarms the embedded Gemini webview after startup so the first switch is instant.
-- **Fix known native UI issues:** enabled by default; fixes macOS media-lightbox top-bar dragging, blank-viewport scroll shifts after confirmation cards, and sidebar conversation/project-folder right-click menus.
-- **Home usage overview card:** enabled by default; displays a minimalist local usage KPI card and square-cell activity heatmap centered above the new-chat composer (automatically hides in short windows `< 550px` so the composer always stays visible). Clicking sidebar **View Usage** opens the full 53-week Usage Dashboard; hovering opens the Quota popover.
+- **启动(Startup)**：
+  - **启动视图(Start in)**：可选择Antigravity、Gemini或**记住上次视图**（跨窗口共享并在重启后保留）。
+  - **登录时启动(Launch at desktop sign-in)**：配置开机/登录桌面时是否自动启动应用（macOS通过`~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`管理；Linux通过`~/.config/autostart/`管理；Windows通过用户启动文件夹快捷方式管理）。
+  - **后台预热Gemini(Preload Gemini in background)**：默认开启。应用启动后在后台静默加载内嵌Gemini页面，首次点击顶部Gemini按钮时无需等待5–10秒冷启动。
+  - **修复已知原生界面问题**：默认开启，修复macOS大图预览顶栏拖动、内联确认卡卸载后视口错位及侧边栏右击菜单。
+  - **新建页本地用量概览卡片**：默认开启，在新建对话页居中展示6项本地KPI、正方形活跃热力图与名著换算（窗口高度不足`550px`时自动隐藏以始终保留输入框）；点击侧边栏**查看用量**可进入完整53周用量仪表盘，悬停弹出实时配额浮卡。
+- **插件更新(Plugin updates)**：控制是否自动检查/安装更新、立即检查更新，以及一键启用/暂停插件。
 
-These choices are independent. For example, you can start in Gemini, use a fixed Antigravity icon, and keep autostart disabled.
+### 快捷键（Settings → Shortcuts）
 
-On Linux, the helper service starting with your session does **not** itself launch Antigravity. The separate autostart checkbox creates/removes its own launcher in `~/.config/autostart/`. Desktop policy or separate startup entries created outside this project can affect autostart behavior. See the [XDG autostart specification](https://specifications.freedesktop.org/autostart/latest/).
+可自定义窗口内切换Antigravity与Gemini的快捷键（默认`Ctrl+Alt+G`）。点击“更改快捷键”并按下`Ctrl+Alt`或`Ctrl+Shift`组合键后保存即可；按`Esc`取消录制，也支持恢复默认或禁用快捷键。修改即时生效且不会重载页面，不会注册系统全局热键，并自动忽略长按重复与输入法组合态。
 
-In Dynamic mode, the taskbar and supported tray follow the last view reported by an app window. The icon is global to the app; multiple windows do not have separate taskbar identities.
+## 模型、推理深度与审批权限
 
-Open **Settings → Shortcuts** for the configurable window-local switch between Antigravity and Gemini (default **Ctrl+Alt+G**). Choose Change shortcut, press Ctrl+Alt or Ctrl+Shift with a letter/number, then Save shortcut. Escape cancels recording; Reset shortcut restores the default, and Disable shortcut turns the binding off. Preferences update existing native and Gemini views without reloading them. System shortcuts may take priority. It does not register an operating-system-wide shortcut, and repeated keys, input-method composition, and AltGr typing are ignored. The in-page shortcut is added only on the official Gemini origin; account sign-in pages retain the visible return button.
+- **模型菜单与管理**：点击模型旁的星标即可置顶收藏；在**管理模型(Manage models)**中可设置收藏/隐藏、用上下箭头调整分组内排序、重置顺序，或为单个模型绑定`Ctrl+Alt+字母`快捷键。偏好保存在插件私有`models.json`中，与Antigravity原生模型配置互不干扰。
+- **双区推理深度滑块与底栏布局**：输入框底部左侧聚合状态项（`+`、多智能体🐝按钮、纯圆环上下文指示器与3秒瞬时刷新`0–110 tok/s`中性动态码表），右侧聚合操作项（模型选择器、无边框语义着色审批权限、语音与发送）；打开模型菜单可使用苹果物理弹簧思考档位滑块，并支持**Orchestrator + Executor双分区**静默同步`设置 → 模型`，按模型单独记忆推理深度。调整控件不会触发模型调用或修改审批权限。
+- **审批权限配色**：以无边框文字配色区分原生审批档位——蓝色（请求审查）、绿色（默认）、琥珀色（自动）和红色（极速），对话运行禁用态保持完整显色，不改变原有审批逻辑。
 
-## Models, reasoning effort and approvals
+## 启用或暂停插件
 
-Open the native model menu and use the star beside a model to pin it. **Manage models** provides Favorite/Hidden checkboxes, up/down arrows within each group, and **Reset order**. Favorites appear first; **Show hidden models** restores hidden entries in the menu. Each model row also offers a window-local Ctrl+Alt+letter shortcut. Choose the empty shortcut option to remove it. If that exact model is unavailable, the plugin displays a notice and keeps the current selection. The picker treats existing New badges as seen. Later additions keep their native New label for the first opening in which they appear. Model information and availability notices remain accessible. Use the sidebar to view usage. Gemini effort groups are organized as one family; the duplicate simple effort submenu is hidden while the custom slider is available. Complex context-window menus keep their native controls. Preferences live in the plugin's private `models.json`, separate from Antigravity model configuration.
+打开**设置 → 应用 → 插件更新 → 启用插件**。关闭开关并确认后，插件会断开电脑操作与外部浏览器、移除注入控件并恢复原生图标，同时保留所有偏好、对话数据、开机启动选项以及内嵌Gemini的会话与草稿。系统会保留极简管理层，方便随时在同一位置重新开启（包括重启应用后）；停用后再启用时，桌面和浏览器访问权限不会静默恢复，需手动重新打开。
 
-The composer groups status indicators on the left (`+`, multi-agent 🐝 **Swarm** / 🚀 **Boost** / **Teamwork**, ring-only Context Window indicator, and neutral 0–110 `tok/s` live speedometer) and action controls on the right (model/effort picker, frameless semantic-color permissions trigger that keeps full opacity while running, voice, and send). Open the model menu for the spring-physics effort dock — including dual **Orchestrator + Executor** model/effort sections with silent `Settings → Models` sync. Dragging previews a value; releasing commits it through Antigravity’s native selection. Arrow keys, Home/End and Escape work too. The plugin remembers the last chosen native effort per model in `models.json` and restores it when you select that model again. Unavailable saved levels fall back to native selection. Models without adjustable effort do not show this control; complex context-window submenus retain the full native menu. No model calls or approval changes are made when opening or adjusting these controls.
+如需彻底停止后台助手服务，请运行对应平台的停用脚本：
+- **macOS**：`./macos/disable.sh`
+- **Linux**：`./linux/disable.sh`
+- **Windows**：参阅[Windows停用说明](../windows/README.md#更新与停用)
 
-The multi-agent button next to the effort control starts with 🐝 **Swarm** in every new conversation. Its arrow opens a menu with 🐝 **Swarm**, 🚀 **Boost**, and **Teamwork**. The main icon follows the native command in the draft. Clicking the active icon removes that command, while choosing another mode replaces it. The prompt and reasoning effort are preserved.
+## Gemini会话与顶部视图切换
 
-The Context Window control shows an estimated token count and percentage. It uses a capacity shown in the model label when available and otherwise estimates capacity from the model family. Antigravity can compact older turns before reaching that capacity.
+Gemini运行在独立的持久化WebView会话中。用户点击的外部链接会在系统默认浏览器打开，而Google登录跳转保留在嵌入式会话内，不会导入浏览器Cookie或密码，也不复用原生Antigravity凭据。
 
-Anthropic, Google and OpenAI icons identify recognized providers in the menu and selected-model button. Unknown providers keep their native presentation. Approval colors indicate Request Review (blue), Default (green), Auto (amber) and Turbo (red); they do not change native approval rules.
+顶部栏提供与原生按钮风格一致的**Gemini / Antigravity**切换按钮：
+- 在Antigravity视图下显示**Gemini**，点击后切入内嵌Gemini视图；
+- 切入Gemini视图后，顶部按钮自动变为**Antigravity**，点击即可返回（同时自动隐藏页面内多余的悬浮返回按钮），双方视图均保持挂载状态，未发送草稿不会丢失。
 
-## Enable or pause the plugin
+网页安全策略、上下文隔离与沙盒均保持启用，Gemini页面无法访问Node.js、Antigravity预加载API或本地设置桥接接口。
 
-Use **Settings → Application → Plugin updates → Enable plugin**. Turning it off asks for confirmation, disconnects Computer use and Browser use, removes added controls and restores native icons. Preferences, conversation data, desktop startup choices and existing Gemini web contents are kept. A hidden Gemini view is parked without reloading or deleting its session/draft. A small management layer remains so the same switch can turn customizations back on, including after restarting the app. Desktop/browser access must be enabled separately; it is never silently regranted. The choice is stored in the private `plugin.json` file.
+## 数据目录与源码结构
 
-**Antigravity → Check Antigravity Updates** retains the official app's action. **Check Plugin Updates** opens the plugin's settings and checks GitHub releases immediately, even when customizations are paused. Manual plugin installation is available after re-enabling; automatic update timers stop while paused.
+- **macOS数据目录**：`~/Library/Application Support/antigravity-plugin/`（运行时位于其中的`runtime/`）
+- **Linux数据目录**：`~/.config/antigravity-plugin/`与`~/.local/share/antigravity-plugin/`
+- **Windows数据目录**：`%APPDATA%\antigravity-plugin\`与`%LOCALAPPDATA%\antigravity-plugin\`
 
-The platform disable scripts stop the helper entirely and have their existing platform-specific behavior. Use the GUI switch for reversible suspension with preferences retained.
+源码目录结构：
+- `common/`：跨平台共享渲染注入脚本、设置界面、多语言词库、偏好设置与守护进程。
+- `macos/`：macOS启动器、Dock/菜单栏图标附着、LaunchAgent、浏览器与电脑操作适配器及安装/停用脚本。
+- `linux/`：GNOME/托盘集成与Linux安装/停用脚本。
+- `windows/`：原生图标附着、启动器、开机自启与PowerShell脚本。
+- `tests/`：共享与各平台自动化单元测试；`common/distribution.json`定义实际部署的文件清单。
 
-## Compatibility and recovery
+## 品牌与归属声明
 
-The helper checks native interface hooks internally and periodically restores missing controls. The Application page shows update controls and the plugin enable/disable switch; technical readiness checklists are not shown. If an upstream Antigravity update changes its interface, install a compatible plugin release or rerun the platform installer. Updating the plugin preserves preferences and open Gemini sessions.
+请参阅[NOTICE.md](../NOTICE.md) 与[assets/SOURCES.md](../assets/SOURCES.md)。Antigravity与Gemini商标及官方应用归Google所有，本仓库不授予任何Google品牌或专有软件权利。
 
-## Languages
+## 🖱️ 电脑操作
 
-Under **Settings → Appearance → Language**, choose **System** (default, prioritizing the operating system display language), **English**, **简体中文**, or **繁體中文**. Unsupported languages fall back cleanly to English.
-
-Translations cover both plugin controls (settings, project editor, compact sidebar, tooltips, status/error messages, icon search) and **446+ native Antigravity UI strings plus dynamic chat chrome** (settings, permissions, shortcuts, sidebar, step summaries, diff bar, and placeholders). Switching back to English restores original native text without modifying any official app files. Project names, user text, and Google's website content are never translated.
-
-Optionally enable **Sync agent planning & title language** to maintain a marked block inside `~/.gemini/GEMINI.md` (with CRLF compatibility on Windows) so agent planning checklists, live status summaries, and initial conversation titles follow your chosen UI language. Disabling the toggle removes only the plugin-owned block.
-
-## Gemini sessions and switching
-
-Gemini runs in an isolated persistent webview session. User-initiated external links open in the default system browser; sign-in redirects remain in the embedded session. This does not enable popups or copy browser credentials. Returning to Antigravity keeps that guest mounted, preserving the page and unsent draft. The native app stays mounted as well.
-
-Sign in to Google inside the embedded website on first use. Browser cookies and passwords are not imported, and native Antigravity credentials are not reused. Google controls website availability, account checks, and whether embedded sign-in is accepted. A Google prompt may need the normal **Resend** action; this project does not bypass authentication.
-
-Only the return button is added to the Gemini page, in an isolated JavaScript world. The website does not receive Node.js, Antigravity's preload APIs, or the local settings bridge. Web security, context isolation, and sandboxing remain enabled. On Linux, no new debugging port is opened. On Windows, the customized launcher temporarily uses the existing main-process inspector capability on loopback for native icons, then closes it; see the [Windows integration details](../windows/README.md#native-window-and-tray-icons). The project relies on [Electron's existing webview support](https://www.electronjs.org/docs/latest/api/webview-tag).
-
-## Validation
-
-```bash
-node --test tests/*.test.cjs
-node --check common/daemon.cjs
-bash -n linux/install.sh linux/disable.sh linux/start.sh macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
-python3 -m py_compile linux/refresh-icon-theme.py linux/sync-tray-icon.py
-```
-
-Automated tests cover preference migration, independent startup/icon choices, one-time/remember-last startup, session-state persistence and recovery, shortcut handling and AltGr, compatibility/recovery gates, translation coverage/placeholders, regional languages, English fallback, and updating open controls without losing input. Live checks cover switching with the shortcut from both the native page and Gemini, recovery after removing a helper stylesheet, refusing recovery when a native hook is missing, helper restarts with the last view preserved, and localized controls in all seven languages. Earlier live checks cover project appearance, compact sidebar, fixed/dynamic icons, tray, menu hiding, and XDG autostart. A full logout/login is deliberately not part of the automated checks.
-
-Windows-specific tests additionally cover path handling, native icon requests, stale-process detection, inspector-closure reporting, existing-tray preservation, and owned-autostart rollback. See [Windows validation](../windows/README.md#validation-status) for actual VM coverage and remaining boundaries.
-
-This repository contains the integration source and generic tests, not personal diagnostics, account information, cookies, conversations, or feedback submission receipts.
-
-## Branding and attribution
-
-See [NOTICE.md](../NOTICE.md) and [asset sources](../assets/SOURCES.md). Google owns the Antigravity and Gemini branding. No rights in Google logos or the proprietary application are granted by this repository.
-
-## Source layout
-
-- `common/`: shared renderer, settings, localization, bootstrap core, preferences and runtime.
-- `macos/`: LaunchAgent helper, Dock/menu bar icon attachment, self-installing `.app` builder and shell scripts.
-- `linux/`: GNOME/tray integration, bootstrapper and Linux install/start/disable scripts.
-- `windows/`: native icon attachment, launcher, bootstrapper, autostart and PowerShell scripts.
-- `tests/`: shared and platform-adapter fixtures; `common/distribution.json` defines deployment payloads.
-
-Installation commands live in their platform folders. Owned Windows shortcuts from older installations are migrated, while deployed icon paths remain stable. Configuration directories, the service name and icon/backup paths retain their existing names so upgrades keep user preferences.
-
-## 🖱️ Computer use
-
-Open **Settings → Computer use** for optional Cua Driver installation, entire-desktop or selected-application access, MCP checks and disconnection. See the [computer-use guide](COMPUTER_USE.md) for setup, OS permissions and validation limits.
+打开**设置 → 电脑操作**即可按需安装Cua Driver并管理全桌面或指定应用权限。详细说明请参阅[电脑操作指南](COMPUTER_USE.md)。

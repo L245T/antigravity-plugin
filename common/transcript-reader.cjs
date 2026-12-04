@@ -139,9 +139,19 @@ function parseTranscriptContent(content) {
   const parsedEntries = [];
   const modelsMap = Object.create(null);
   const dailyMap = Object.create(null);
+  const modelOutcomes = Object.create(null);
   const events = [];
   const errors = [];
   let lastTurnPromptKey = '';
+  let lastValidTs = 0;
+  const pushOutcome = (modelId, ok, atStr) => {
+    if (!modelId || modelId === 'unknown') return;
+    const parsedTs = atStr ? Date.parse(atStr) : NaN;
+    const t = Number.isFinite(parsedTs) ? parsedTs : lastValidTs || 0;
+    const list = modelOutcomes[modelId] || (modelOutcomes[modelId] = []);
+    list.push({ t, o: ok ? 1 : 0 });
+    if (list.length > 40) list.shift();
+  };
 
   function normalizeKey(str) {
     return String(str || '')
@@ -180,6 +190,7 @@ function parseTranscriptContent(content) {
       if (obj.created_at && Number.isFinite(ts)) {
         if (!firstAt) firstAt = obj.created_at;
         lastAt = obj.created_at;
+        lastValidTs = ts;
       }
       parsedEntries.push({
         type: obj.type,
@@ -265,6 +276,7 @@ function parseTranscriptContent(content) {
         const modelId = (typeof obj.model === 'string' && obj.model) || latestModel || 'unknown';
         const m = modelsMap[modelId] || (modelsMap[modelId] = { requests: 0, errors: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: 0, speedSum: 0, speedCount: 0 });
         m.errors += 1;
+        pushOutcome(modelId, false, obj.created_at);
         const day = toDayKey(obj.created_at);
         if (day) {
           const d = dailyMap[day] || (dailyMap[day] = { tokens: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, requests: 0, errors: 0, costUsd: 0 });
@@ -303,6 +315,7 @@ function parseTranscriptContent(content) {
             m.outputTokens += outTok;
             m.totalTokens += t;
             m.costUsd += stepCost;
+            pushOutcome(modelId, true, obj.created_at);
             const day = toDayKey(obj.created_at);
             if (day) {
               const d = dailyMap[day] || (dailyMap[day] = { tokens: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, requests: 0, errors: 0, costUsd: 0 });
@@ -471,6 +484,7 @@ function parseTranscriptContent(content) {
     toolDurationMs,
     throughputSeries: throughputSeries.slice(-40),
     models: modelsMap,
+    modelOutcomes,
     daily: dailyMap,
     events: events.slice(-30),
     errors: errors.slice(-20),
@@ -621,6 +635,7 @@ function readUsageAnalytics(options = {}) {
           errorCount: parsed.errorCount,
           topModel: topModel || parsed.latestModel || '',
           models: parsed.models,
+          modelOutcomes: parsed.modelOutcomes || {},
           daily: parsed.daily,
           events: parsed.events.map((e) => ({ ...e, sessionId: ent.name })),
           errors: parsed.errors.map((e) => ({ ...e, sessionId: ent.name })),
@@ -647,6 +662,7 @@ function readUsageAnalytics(options = {}) {
         errorCount: summary.errorCount,
         topModel: summary.topModel,
         models: summary.models,
+        modelOutcomes: summary.modelOutcomes || {},
         daily: summary.daily,
       });
       for (const ev of summary.events) allEvents.push({ ...ev, project });
@@ -662,26 +678,33 @@ function readUsageAnalytics(options = {}) {
   allEvents.sort((a, b) => (b.at || '').localeCompare(a.at || ''));
   allErrors.sort((a, b) => (b.at || '').localeCompare(a.at || ''));
 
-  // Build per-model recent health timeline (last 40 outcomes per model).
+  // Build accurate per-model health from full request/error totals + chronological last 40 outcomes.
+  const modelTotals = Object.create(null);
   const outcomesByModel = Object.create(null);
-  const combinedOutcomes = [
-    ...allEvents.map((e) => ({ at: e.at, model: e.model, ok: 1 })),
-    ...allErrors.map((e) => ({ at: e.at, model: e.model, ok: 0 })),
-  ].sort((a, b) => (a.at || '').localeCompare(b.at || ''));
-  for (const item of combinedOutcomes) {
-    const key = item.model || 'unknown';
-    if (key === 'unknown') continue;
-    const list = outcomesByModel[key] || (outcomesByModel[key] = []);
-    list.push(item.ok);
+  for (const s of sessions) {
+    for (const [mName, mStat] of Object.entries(s.models || {})) {
+      if (!mName || mName === 'unknown') continue;
+      const t = modelTotals[mName] || (modelTotals[mName] = { ok: 0, err: 0 });
+      t.ok += mStat.requests || 0;
+      t.err += mStat.errors || 0;
+    }
+    for (const [mName, list] of Object.entries(s.modelOutcomes || {})) {
+      if (!mName || mName === 'unknown' || !Array.isArray(list)) continue;
+      const bucket = outcomesByModel[mName] || (outcomesByModel[mName] = []);
+      for (const item of list) bucket.push(item);
+    }
   }
   const modelHealth = Object.create(null);
-  for (const [m, list] of Object.entries(outcomesByModel)) {
-    const recent = list.slice(-40);
-    const okCount = list.reduce((sum, v) => sum + v, 0);
+  for (const [m, totals] of Object.entries(modelTotals)) {
+    const total = totals.ok + totals.err;
+    if (total <= 0) continue;
+    const raw = (outcomesByModel[m] || []).slice().sort((a, b) => (a.t || 0) - (b.t || 0));
+    const recent = raw.slice(-40).map((item) => item.o);
     modelHealth[m] = {
-      total: list.length,
-      ok: okCount,
-      rate: list.length ? Math.round((okCount / list.length) * 100) : 100,
+      total,
+      ok: totals.ok,
+      errors: totals.err,
+      rate: Math.round((totals.ok / total) * 100),
       recent,
     };
   }

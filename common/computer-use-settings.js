@@ -1,7 +1,7 @@
 /* Guided desktop access in a dedicated native Settings page. */
 (() => {
  'use strict';
- const VERSION = '1.5.4';
+ const VERSION = '1.5.5';
  if (globalThis.__AGComputerUse?.version === VERSION) return;
  globalThis.__AGComputerUse?.destroy();
  const i18n = globalThis.__AGPAI18n;
@@ -180,7 +180,7 @@
   const guideLink = section.querySelector('[data-cu-guide-link]');
   if (guideLink) {
    const lang = i18n.language;
-   const docPath = lang === 'zh' ? 'docs/zh/COMPUTER_USE.md' : lang === 'zh-TW' ? 'docs/zh-TW/COMPUTER_USE.md' : 'docs/COMPUTER_USE.md';
+   const docPath = lang === 'zh' ? 'docs/COMPUTER_USE.md' : lang === 'zh-TW' ? 'docs/zh-TW/COMPUTER_USE.md' : 'docs/en/COMPUTER_USE.md';
    guideLink.href = 'https://github.com/L245T/antigravity-plugin/blob/main/' + docPath;
   }
   const updateButton=section.querySelector('[data-cu-updates]');if(updateButton)updateButton.disabled=working||!!update?.checking;

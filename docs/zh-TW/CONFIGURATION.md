@@ -1,10 +1,10 @@
 <p align="center">
-  <a href="../CONFIGURATION.md">English</a> · <a href="../zh/CONFIGURATION.md">简体中文</a> · <strong>繁體中文</strong>
+  <a href="../CONFIGURATION.md">简体中文</a> · <a href="../en/CONFIGURATION.md">English</a> · <strong>繁體中文</strong>
 </p>
 
 # 配置與使用參考
 
-安裝步驟請參閱[專案說明](../../README.zh-TW.md)、[macOS指南](../../macos/README.zh-TW.md)、[Linux指南](../../linux/README.md)與[Windows指南](../../windows/README.md)。
+安裝步驟請參閱[專案說明](../../README.zh-TW.md)、[macOS指南](../../macos/README.zh-TW.md)、[Linux指南](../../linux/README.zh-TW.md)與[Windows指南](../../windows/README.zh-TW.md)。
 
 ## 設定項說明
 
@@ -50,7 +50,7 @@
 如需徹底停止背景助手服務，請執行對應平台的停用腳本：
 - **macOS**：`./macos/disable.sh`
 - **Linux**：`./linux/disable.sh`
-- **Windows**：參閱[Windows停用說明](../../windows/README.md#update-and-disable)
+- **Windows**：參閱[Windows停用說明](../../windows/README.zh-TW.md)
 
 ## Gemini會話與頂部視圖切換
 

@@ -1,38 +1,32 @@
 <p align="center">
-  <strong>English</strong> · <a href="zh/UPDATES.md">简体中文</a> · <a href="zh-TW/UPDATES.md">繁體中文</a>
+  <strong>简体中文</strong> · <a href="en/UPDATES.md">English</a> · <a href="zh-TW/UPDATES.md">繁體中文</a>
 </p>
 
-# 🔄 Plugin updates
+# 🔄 插件更新(Plugin updates)
 
-Install version 1.2.3 or later once using the macOS, Linux, or Windows installer (or self-installing launcher). Then open **Settings → Application → Plugin updates**.
+使用对应平台（macOS、Linux或Windows）的安装脚本安装一次后，即可在**设置 → 应用 → 插件更新（Settings → Application → Plugin updates）**中管理插件版本。
 
-- **Automatically install plugin updates** is enabled by default for managed stable installations. The helper checks every 24 hours, with the first check shortly after startup on a fresh installation. The last-check timestamp is preserved across restarts. Checks run only while the helper is running.
-- **Check for updates** always contacts GitHub immediately, independently of the scheduled-check timestamp. It also works with automatic updates disabled. Network errors and GitHub rate limiting are shown in the page.
-- **Install update** applies an available release manually. Automatic installation waits until plugin settings/editors are closed and Computer use setup is idle.
-- The page shows the installed version, latest stable release, last-check time and progress/errors. Prereleases and downgrades are excluded.
+- **自动安装插件更新**：受管稳定版默认开启。后台助手每24小时检查一次更新（首次安装后会在启动不久检查一次），上次检查时间跨重启保留，且仅在后台助手运行时执行。
+- **检查插件更新**：随时立即连接GitHub查询最新版本，不受24小时周期限制，即使关闭自动更新也可手动触发。若遇到网络异常、暂无正式Release或GitHub API限流，页面会清晰提示。
+- **安装更新**：可手动触发安装检测到的新版本。自动安装会等待插件设置页/编辑器关闭且电脑操作配置空闲后再执行。
+- 页面展示当前已安装版本、最新稳定版本、上次检查时间及进度/错误详情，并自动跳过预发布版与降级版本。
 
-## 🔒 Preservation and recovery
+## 🔒 安全校验与回滚恢复
 
-The updater uses release assets from **L245T/antigravity-plugin**, independently of Antigravity's own updater. It verifies compressed size, SHA-256, decoded file hashes, platform, version and the exact distribution manifest before changing installed files. Relative traversal, duplicate paths and symlink destinations are rejected. GitHub HTTPS and repository ownership are the trust boundary; a SHA-256 digest provides integrity, not independent publisher signing.
+更新器独立于Antigravity原生更新机制，从**L245T/antigravity-plugin**的GitHub Releases拉取发行包。在替换任何已安装文件之前，会严格校验压缩包大小、SHA-256摘要、解压后逐文件哈希、目标平台、版本号以及与`common/distribution.json`一致的部署清单，拒绝相对路径穿越、重复路径和符号链接目标。信任边界为GitHub HTTPS与仓库所有权（SHA-256用于确保完整性，不等同于独立发布者代码签名）。
 
-Only files inside the plugin installation are replaced. The official app, conversation/profile data and plugin preferences are preserved. The service keeps native/Gemini documents mounted during restart. Temporary transaction data is removed after success. If the new helper does not start, the worker restores the previous payload and restarts it; a failed rollback or OS/process interruption still requires rerunning the platform installer.
+更新过程仅替换插件自身运行时目录内的文件，不会改动官方Antigravity应用、对话/配置文件或插件偏好设置。重启后台助手期间，原生页面与内嵌Gemini页面保持挂载。更新成功后自动清理临时事务目录；若新版后台助手启动失败，独立更新器会自动回滚到上一版本并重新拉起（若回滚也因系统异常中断，重新运行对应平台安装脚本即可恢复）。
 
-An installation receipt detects code modifications made after installation. Custom source/fork builds should use a prerelease version to retain preview protection. Modified installations and `-dev`/prerelease builds continue to support **Check for updates**, but automatic replacement is paused so unpublished customizations are not lost. The receipt is refreshed when you rerun the installer. Updates do not modify a source Git checkout.
+安装回执用于检测安装后是否手动修改过代码。本地开发/魔改版本和`-dev`/预发布构建依然支持**检查插件更新**，但会自动暂停自动覆盖，防止你未发布的自定义改动丢失。重新运行安装脚本会刷新安装回执。插件更新永远不会修改你的本地Git源码仓库。
 
-## 🖥️ Platforms
+## 🖥️ 平台实现
 
-macOS uses a detached worker with user-level `launchctl` LaunchAgent restart (`darwin-universal`). Linux uses an independent user-systemd update worker (`linux-x64`) so restarting the plugin does not terminate its installer. Windows uses a detached worker and the current-user launcher (`win32-x64`). None requires administrator rights or a separate privileged service.
+- **macOS**：使用独立脱离的子进程更新器配合`launchctl bootout` / `bootstrap`重启`com.antigravity-plugin.helper` LaunchAgent，全程无需管理员权限；发行包采用通用架构`darwin-universal`（同时支持Apple Silicon `arm64`与Intel `x64`）。
+- **Linux**：使用独立的用户级systemd更新任务，避免重启助手时中断自身安装。
+- **Windows**：使用独立脱离的后台进程与当前用户启动器，无需管理员权限或特权服务。
 
-Configuration and status live in the plugin configuration directory under `updates/`. Packages contain no personal configuration, conversations, credentials or Cua Driver installation. Releases must be immutable: publish a higher version instead of replacing an existing tag/package.
+更新配置与状态保存在插件配置目录的`updates/`下。发行包不包含任何个人配置、对话、凭据或Cua Driver。正式发布版本号必须单调递增且不可覆盖复用。
 
-## 🛠️ Maintainers
+## 🛠️ 维护者构建
 
-`scripts/build-update.cjs` creates all three platform payloads (`darwin-universal`, `linux-x64`, `win32-x64`) and `plugin-update.json` from `common/distribution.json`. The release workflow checks the version against its `vX.Y.Z` tag, runs the regression suite, builds the payloads and uploads them to that release. No build tools or Git are needed on installed clients.
-
-## One-time folder migration
-
-Version 1.5 moves older `antigravity-project-appearance` installations and settings to `antigravity-plugin`. Linux uses `~/.local/share/antigravity-plugin` and `~/.config/antigravity-plugin`; Windows uses `%LOCALAPPDATA%\antigravity-plugin` and `%APPDATA%\antigravity-plugin`. The extension stays inside the installation root. There are no permanent compatibility-directory aliases.
-
-A client updating from an older release first completes the existing updater’s health check. An independent migration worker then stops the owned helper, verifies and moves its files, updates owned MCP/launcher/Native Messaging references and starts the canonical helper. Conflicting destination files stop migration; failures retain recoverable data rather than replacing conflicting user settings. Native Antigravity profiles and conversations are not relocated. Source installers perform the same migration.
-
-An unpacked extension that still points into the removed folder needs to be loaded from the new folder through the guided setup. Existing native icon watchers on Windows are stopped before moving their paths; the running Antigravity app stays open. Native Windows icon switching becomes available again after the next customized app launch. Enabled desktop leases are paused long enough for the owned driver to close before its files move; the saved scope and enabled choice are then restored. Windows source/adapter checks do not replace a target-machine runtime test.
+`scripts/build-update.cjs`根据`common/distribution.json`生成`linux-x64`、`win32-x64`与`darwin-universal`三端更新包以及`plugin-update.json`清单。GitHub Actions发布工作流(`.github/workflows/release.yml`)会在推送`vX.Y.Z`标签时校验版本号一致、运行回归测试、打包三端产物并自动上传到Release。终端用户升级时无需安装Git或构建工具。

@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>繁體中文</strong>
+  <a href="README.md">简体中文</a> · <a href="README.en.md">English</a> · <strong>繁體中文</strong>
 </p>
 
 # <img src="../assets/logos/windows.svg" width="24" alt="Windows"> Windows安裝指南（實驗性）

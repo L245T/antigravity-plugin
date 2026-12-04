@@ -5,12 +5,12 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a>
+  <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="README.zh-TW.md">繁體中文</a>
 </p>
 
-# 🧩 Antigravity Plugin (Enhanced Cross-Platform Fork)
+# 🧩 Antigravity Plugin
 
-[![Version 1.26.1](https://img.shields.io/badge/version-1.26.1-blue)](CHANGELOG.md)
+[![Version 1.27.0](https://img.shields.io/badge/version-1.27.0-blue)](CHANGELOG.md)
 [![Checks](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml)
 [![macOS verified](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-blue)](macos/README.md)
 [![Linux x86-64](https://img.shields.io/badge/Linux-x86--64-blue)](linux/README.md)
@@ -18,92 +18,92 @@
 [![Unofficial](https://img.shields.io/badge/Google-unofficial-lightgrey)](NOTICE.md)
 [![License 0BSD](https://img.shields.io/badge/license-0BSD-blue)](LICENSE)
 
-**Unofficial macOS port & cross-platform enhanced fork** of [Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin) for the Google Antigravity desktop app on **macOS (Apple Silicon `arm64` & Intel `x64`), Linux x86-64, and Windows 11 x64**. Requires the official Antigravity app to be installed separately — official binaries, code signatures, and conversation databases are **never modified**.
+面向**macOS（Apple Silicon `arm64`与Intel `x64`）、Linux x86-64与Windows 11 x64**上Google Antigravity桌面应用的开源跨平台增强插件（衍生自[Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)，现作为独立仓库维护）。使用前需先单独安装官方Antigravity应用——本插件**绝不修改**官方程序包体、代码签名或对话数据库。
 
 > [!NOTE]
-> - All shared UI, localization, Gemini prewarm, Redux MCP detection, and launch-time self-install/sync enhancements work across **macOS, Linux, and Windows**. Live verification is performed on **macOS**; **Linux** and **Windows** adapters are covered by automated CI/unit tests and ready for target-machine verification.
-> - Independent open-source project, not affiliated with or endorsed by Google. Antigravity and Gemini names and logos belong to Google. See [NOTICE](NOTICE.md).
+> - 全部共享UI增强、三语全链路汉化、Gemini后台预热、Redux MCP检测修复与启动自安装/增量同步均已移植并适配**macOS、Linux与Windows**三端。其中**macOS**已完成实机全量验证，**Linux与Windows**已完成全量自动化单测与CI校验，欢迎在实机环境验证反馈。
+> - 本项目为独立开源项目，与Google无隶属或背书关系。Antigravity与Gemini名称及商标归Google所有，详见[NOTICE](NOTICE.md)。
 
-## 🖥️ Platforms
+## 🖥️ 平台说明
 
-| Platform | Guide | Status |
+| 平台 | 使用指南 | 状态 |
 | --- | --- | --- |
-| 🍎 macOS (Apple Silicon `arm64` & Intel `x64`) | [macOS Guide](macos/README.md) | **Live verified** on macOS + Antigravity 2.36.0 |
-| 🐧 Linux x86-64 | [Linux Guide](linux/README.md) | **Ported & unit-tested** (all shared enhancements + `linux/bootstrap.cjs` & `linux/start.sh`) |
-| <img src="assets/logos/windows.svg" width="18" alt="Windows"> Windows 11 x64 | [Windows Guide](windows/README.md) | **Ported & unit-tested** (all shared enhancements + `windows/bootstrap.cjs` & `windows/start.ps1`) |
+| 🍎 macOS（Apple Silicon `arm64`与Intel `x64`） | [macOS使用指南](macos/README.md) | **已实测通过**(macOS + Antigravity 2.38.0) |
+| 🐧 Linux x86-64 | [Linux使用指南](linux/README.md) | **已移植并通过单测**（全套共享增强 + `linux/bootstrap.cjs`与`linux/start.sh`） |
+| <img src="assets/logos/windows.svg" width="18" alt="Windows"> Windows 11 x64 | [Windows使用指南](windows/README.md) | **已移植并通过单测**（全套共享增强 + `windows/bootstrap.cjs`与`windows/start.ps1`） |
 
-## 🛡️ Architecture & Trust Boundaries
+## 🛡️ 架构与合规边界
 
 <p align="center">
-  <img src="docs/images/architecture.svg" alt="Electron Dual-Process Trust Boundary & Controlled Local Interfaces" width="100%">
+  <img src="docs/images/architecture.zh-CN.svg" alt="Electron双进程信任边界与受控交互拓扑" width="100%">
 </p>
 
-- **Zero binary or traffic tampering**: The official Electron installer, `app.asar`, security fuses, OS code signature, credentials, and conversation database remain untouched; all cloud API & quota traffic stays direct over HTTPS to Google.
-- **Strictly scoped local interfaces (`127.0.0.1`)**: Runs as a separate local companion process (`ELECTRON_RUN_AS_NODE=1`), attaching only to the verified top-level native main frame via Chromium CDP (8 allowlisted JSON bindings; zero privileged access in `<webview>` or preview `<iframe>`) and using an ephemeral Node Inspector (`--inspect=127.0.0.1:0`, closed immediately) for Dock/tray icons.
-- **Reversible localization & native rule sync**: Native UI localization maps only allowlisted chrome strings (skipping user chat/code) with `WeakMap` rollback; Agent planning & initial title language uses Antigravity's native `~/.gemini/GEMINI.md` via an isolated `<!-- agpa-planning-language -->` block that is stripped cleanly when disabled.
+- **零包体修改、零流量代理**：官方Electron安装包、`app.asar`、安全Fuses、系统数字签名、账号凭据与会话数据库100%保持原版；所有对话与额度请求均由官方客户端加密直连Google云端，不经过任何代理或第三方服务。
+- **仅限本机回环(`127.0.0.1`)的受控接口**：插件通过`ELECTRON_RUN_AS_NODE=1`作为独立进程运行；渲染层仅通过Chromium CDP附着校验通过的原生主窗口（8项白名单JSON绑定，内嵌Gemini `<webview>`与预览`<iframe>`零特权隔离）；主进程图标同步仅在启动瞬间通过`--inspect=127.0.0.1:0`附着后立刻关闭端口。
+- **可逆界面汉化与官方规则同步**：原生界面汉化采用白名单过滤（跳过用户对话、代码块与输入框）并由`WeakMap`记录原文，切回英文或停用即无损还原；思考步骤与首轮对话标题通过原子写入官方`~/.gemini/GEMINI.md`中的`<!-- agpa-planning-language -->`隔离标记块原生引导模型输出，关闭开关即精准剥离。
 
-## 🔀 Differences from Upstream (`Riccardo-Vecchi/antigravity-plugin`)
+## 🔀 与原始上游(`Riccardo-Vecchi/antigravity-plugin`)的区别与核心增强
 
-All shared enhancements below are available across **macOS, Linux, and Windows** (with macOS-specific adapters under `macos/`):
+本项目源自[Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)，在保留兼容上游关键修复的基础上独立演进。以下共享增强功能均覆盖**macOS、Linux与Windows**三端（macOS底层适配位于`macos/`）：
 
-| Area | Upstream (`Riccardo-Vecchi/antigravity-plugin`) | This Fork (`L245T/antigravity-plugin`) |
+| 模块 | 原始上游(`Riccardo-Vecchi/antigravity-plugin`) | 本项目(`L245T/antigravity-plugin`) |
 | --- | --- | --- |
-| **macOS Platform Port** | Linux & Windows only | Full macOS port (`macos/`): LaunchAgent helper & autostart, Dock & monochrome template menu bar icon sync, Chrome DevTools MCP browser discovery, universal `cua-driver` (`arm64` + `x64`), and Unix socket 104-byte path compatibility |
-| **Launch-Time Self-Install & Source Sync** | Re-run installer manually after every update | Shared `common/bootstrap-core.cjs` engine with per-platform bootstrappers (`macos/bootstrap.cjs`, `windows/bootstrap.cjs`, `linux/bootstrap.cjs`): SHA-256 incremental sync on launch, anti-downgrade guard for in-app updates, self-installing macOS `.app` bundle, and `--source-sync` / `-SourceSync` across all 3 platforms |
-| **Computer Use & Redux MCP Fix** | Linux & Windows; legacy React context check | Adds macOS universal `cua-driver mcp --direct` + quick-open Accessibility/Screen Recording buttons; fixes Antigravity 2.36.0 Redux (`mcpServerStatesApi`) server detection across all platforms |
-| **Native Grouped UI & Light Mode** | Custom dark-biased cards & controls | Restyled to match native Antigravity grouped cards with localized plugin badges; fixed light-mode dark blocks; unified `28px` composer/header heights (left status `+` · 🐝 · context ring · live `tok/s` gauge; right actions model · frameless full-color permissions · mic · send); streamlined model rows with auto group dividers; dual **Orchestrator + Executor** spring-physics reasoning-effort dock with silent `Settings → Models` sync; flat **Context Window** & **Session Stats** popovers |
-| **Local Usage Overview & Full Dashboard** | Sidebar quota popup only | Minimalist **Local Usage Overview Card** centered above the new-chat composer (6 KPIs, square-cell activity heatmap, localized classic-book token equivalents, collapsible bar, short-window auto-hide, **Settings → Application** toggle), **Full 53-Week Usage Dashboard** (Overview, Requests, Errors, Quota, Model Health Timeline on **View Usage** click; hover opens redesigned Quota popover), and 3-second instantaneous `tok/s` dynamic speedometer (`0–110 tok/s`) with automatic mid-turn refresh |
-| **Gemini View Switching** | Cold-loads Gemini on first click; fixed top offset | **Silent background Gemini prewarm** (default ON) for instant switching + **bidirectional input auto-focus** (Gemini `<webview>` & Antigravity Lexical composer); dynamic top-bar toggle button; auto-measures native titlebar height across macOS, Windows, and Linux |
-| **i18n & Native App Localization** | Follows `<html lang>` (plugin controls only; no selector) | Native pill dropdown (`System` / `简体中文` / `繁體中文` / `English`), system-language priority, **720+ zero-flicker native Antigravity UI strings** (live timers, 40+ step action verbs, tooltips, built-in `/` & `@` menus, Usage popup, and localized plugin badges), and reversible **Agent Planning & Title Language Sync** via `~/.gemini/GEMINI.md` (including Windows CRLF support) |
-| **Optional Native UI Workarounds** | Not included | Cross-platform **Fix known native UI issues** toggle (default ON): clickable macOS media-lightbox top bar, post-confirmation-card blank-viewport scroll recovery, and sidebar conversation/project-folder right-click DOM menu redirect |
-| **Plugin Updates & Trilingual Docs** | Linux & Windows English-only releases | Independent `L245T/antigravity-plugin` updater building `darwin-universal`, `linux-x64`, and `win32-x64` packages + complete trilingual docs (**English**, **简体中文**, **繁體中文**) across macOS, Linux, and Windows |
+| **macOS平台支持** | 近期加入实验性macOS支持 | 经完整实机验证的macOS适配层(`macos/`)：用户级LaunchAgent后台守护与开机自启、Dock与单色模板菜单栏图标同步、独立自安装`.app`/`.dmg`打包、Chrome DevTools MCP自动发现、通用架构`cua-driver`(`arm64`+`x64`)及Unix Socket 104字节路径兼容 |
+| **启动自安装与源码增量同步** | 每次更新代码都需手动重跑安装脚本 | 抽取跨平台`common/bootstrap-core.cjs`内核，配合`macos/bootstrap.cjs`、`windows/bootstrap.cjs`、`linux/bootstrap.cjs`实现启动时SHA-256内容比对增量同步、防降级保护、macOS独立自安装`.app`以及三端`--source-sync` / `-SourceSync` |
+| **电脑操作与Redux MCP修复** | 旧版React Context检测 | 同步Cua Driver 0.73.0（含macOS通用架构`cua-driver mcp --direct`与辅助功能/录屏系统设置快捷按钮）；全平台修复Antigravity 2.36.0+新版Redux(`mcpServerStatesApi`)检测卡Pending问题 |
+| **原生分组UI与响应式排版** | 偏暗色自定义卡片样式 | 全部插件设置区重构为Antigravity原生分组卡片并随语言切换插件标签；修复浅色模式黑色块；统一`28px`输入框按钮高度与窄面板双行自适应响应式布局（`+`·🐝·上下文环·动态速率码表 ↔ 模型·无边框全显色权限·语音·发送）；兼容Antigravity 2.38.0原生模型图标去重与自动分组分隔；支持**Orchestrator + Executor双分区**苹果物理弹簧档位滑块与静默`设置 → 模型`同步；重构扁平极简**上下文窗口**与**会话统计**浮卡 |
+| **本地用量概览与完整仪表盘** | 仅侧边栏配额弹窗 | 新建页问候区下方居中展示极简**本地用量概览卡片**（6项KPI、正方形活跃热力图、按语言具象化的名著换算如《红楼梦》、一键折叠、矮窗口自动隐藏保护输入框、可在**设置 → 应用**开关）；点击侧边栏**查看用量**打开**完整53周用量仪表盘**（概览/请求/错误/配额与按筛选联动的模型健康时间线，支持标题栏返回关闭，悬停仍展示极简配额浮卡）；提供3秒瞬时`tok/s`刷新与`0–110 tok/s`中性动态码表 |
+| **Gemini视图切换体验** | 首次点击冷启动；固定顶部留白 | 新增**启动时后台预热Gemini**（默认开启）与**切屏双向自动聚焦输入框**（Gemini `<webview>`与Antigravity Lexical主输入框）；顶栏按钮动态在**Gemini**与**Antigravity**间切换；动态测量原生标题栏高度，自动适配macOS/Windows/Linux |
+| **全链路i18n与原生界面汉化** | 仅插件控件跟随`<html lang>`，无语言选择器且不汉化原生界面 | 原生下拉语言选择（跟随系统/简体中文/繁體中文/English），默认优先系统语言；零闪烁同步直译**720+条Antigravity原生文案**（含实时计时器、40+组步骤动作词、悬停提示、内置`/`与`@`菜单、用量弹窗与插件标签）；支持**同步Agent规划、状态与对话标题语言**（兼容Windows CRLF） |
+| **可选原生界面问题修复** | 无 | 跨三端**修复已知原生界面问题**可逆开关（默认开启）：修复macOS大图预览顶部按钮不可点、确认卡卸载后视口空白/滚动错位、侧边栏对话行与项目文件夹右击展开DOM中文菜单，以及飘雪彩蛋`隐藏飘雪`悬停防误触（改为顶端雪花动画区右击触发） |
+| **独立三端自动更新与三语文档** | 仅英文文档，更新器指向原仓库 | 独立`L245T/antigravity-plugin`更新器，同时构建`darwin-universal`、`linux-x64`、`win32-x64`更新包，配齐以简体中文为主的**简体中文 / English / 繁體中文**全套三语文档 |
 
-## ✨ Features
+## ✨ 核心功能
 
-- **Embedded Gemini with Instant Prewarm & Bidirectional Auto-Focus**: Switch between Antigravity and Gemini in the same window via the top-bar button (morphs between **Gemini** and **Antigravity**) or custom shortcut (default `Ctrl+Alt+G`). Silent background prewarm avoids 5–10s cold-start waits, automatically focuses the active input box in both directions, and opens external links in your default browser.
-- **Full Plugin + Native App i18n (`zh-CN` / `zh-TW` / `en`)**: Dropdown selector under **Settings → Appearance → Language** prioritizing system display language. Localizes both plugin controls (including Usage popup and plugin badges) and 720+ native Antigravity UI elements (sidebar, settings, permissions, shortcuts, composer placeholder, diff bar, live timers, step actions, tooltips, and built-in `/` & `@` menus) synchronously and reversibly, plus optional **Sync agent planning & title language**.
-- **Optional Native UI Workarounds**: Reversible **Fix known native UI issues** toggle under **Settings → Application** (default ON) fixing macOS media-modal top-bar dragging, blank-viewport scroll shifts after confirmation cards, and sidebar conversation/project-folder right-click menus.
-- **Optional Computer Use (`Cua Driver 0.68.0`)**: Guided setup for **Entire desktop** or **Selected apps** with SHA-256 verification, 7-point connection diagnostics, Redux MCP detection fix, and macOS Accessibility / Screen Recording quick-open buttons. [Setup guide](docs/COMPUTER_USE.md).
-- **Extension-Free External Browser**: Auto-detects Chrome, Brave, Edge, Vivaldi, Opera, and Chromium across macOS, Linux, and Windows, connecting via Google's official `chrome-devtools-mcp` while reusing existing logins. [Setup guide](docs/BROWSER_USE.md).
-- **Model, Dual Orchestrator/Executor Effort & Multi-Agent Controls**: Streamlined model picker with automatic group dividers and Favorites/Hidden/Ordering/Shortcuts in **Manage models**, dual **Orchestrator + Executor** Apple-style spring-physics reasoning-effort dock (2–5+ adaptive stops, silent `Settings → Models` sync) with per-model memory, frameless semantic-color permissions trigger, and quick 🐝 **Swarm** / 🚀 **Boost** / **Teamwork** toggle.
-- **Local Usage Dashboard, Real-Time Throughput & Context Window**: Minimalist **Local Usage Overview Card** centered above new chats (6 KPIs, square-cell heatmap, localized book equivalents, auto-hides in short windows), **Full 53-Week Usage Dashboard** (Requests, Errors, Quota, Model Health Timeline via **View Usage** click; hover opens the Quota popover), neutral 0–110 `tok/s` dynamic speedometer gauge with 3-second live sampling & Session Stats sparkline, and a flat **Context Window** ring/popover with preserved inline compaction markers, `#turn` jump chips, and one-click `/compact` insertion. [Details](docs/CONTEXT_BUDGET.md).
-- **Artifact Library, Project Icons & Sidebar Modes**: Offline **Library** with previews for images, PDF, Office, Markdown, media, HTML, and 3D models ([details](docs/LIBRARY.md)); custom project icons/emoji/colors; Expanded, Compact, and **Expand on hover** sidebar modes.
-- **Dynamic Icons, Autostart & Verified Updates**: Fixed Antigravity/Gemini or Dynamic view-following app & tray icons (including monochrome template menu bar icons on macOS), desktop sign-in autostart, launch-time self-sync, and verified automatic/manual updates. [Update guide](docs/UPDATES.md).
+- **同窗口内嵌Gemini + 后台热预热与自动聚焦**：点击顶部栏按钮（自动在**Gemini**与**Antigravity**间切换）或自定义快捷键（默认`Ctrl+Alt+G`）即可瞬间切换视图；默认后台静默预热，双向切屏自动激活输入光标，外部链接由系统默认浏览器打开。
+- **插件+原生界面双层零闪烁i18n（简中/繁中/英文）**：在**设置 → 外观 → 语言**通过下拉框切换，默认跟随系统语言；安全同步汉化插件控件（含用量弹窗与设置页插件标签）与720+条Antigravity原生设置页、权限弹窗、快捷键、侧边栏、实时计时器、步骤动作词、悬停提示与内置`/`、`@`菜单（切回英文可无损还原），并可选开启**同步Agent规划、状态与对话标题语言**（通过`~/.gemini/GEMINI.md`维护带标记规则）。
+- **可选「修复已知原生界面问题」开关**：位于**设置 → 应用**（默认开启，可随时关闭），涵盖macOS大图预览顶栏可点、内联确认卡后视口滚回修复、侧边栏对话/项目文件夹右击展开中文DOM菜单，以及节日飘雪`隐藏飘雪`按钮改为仅在顶端雪花动画区右击显示。
+- **可选电脑操作（Computer use，Cua Driver 0.73.0）**：支持**整个桌面**或**选定的应用**白名单授权，内置SHA-256校验、7项连接自检、Redux MCP检测修复与macOS系统权限一键直达。[电脑操作指南](docs/COMPUTER_USE.md)。
+- **免扩展外部浏览器(External browser)**：跨平台自动发现Chrome、Brave、Edge、Vivaldi、Opera与Chromium，通过Google官方`chrome-devtools-mcp`直连并复用已有登录态。[外部浏览器指南](docs/BROWSER_USE.md)。
+- **模型、双区推理深度与多Agent增强**：兼容Antigravity 2.38.0原生模型图标去重与Orchestrator管理/旧快捷键迁移，精简模型选择器（自动分组细线、收藏/隐藏/排序/快捷键）、**Orchestrator + Executor双分区**苹果物理弹簧拖动吸附思考档位选择器（2~5+档自适应、静默双向同步`设置 → 模型`、按模型记忆档位）、窄输入面板双行响应式自适应排版、无边框语义着色权限按钮及🐝 **Swarm** / 🚀 **Boost** / **Teamwork**一键切换。
+- **本地用量仪表盘、实时码表与上下文窗口**：新建页居中展示极简**本地用量概览卡片**（6项KPI、正方形活跃热力图、本地化名著换算、矮窗口自动隐藏保留输入框），点击侧边栏**查看用量**直达**完整53周用量仪表盘**（含筛选联动的模型健康时间线、请求/错误/配额分页，支持标题栏返回关闭，悬停弹出配额浮卡）；输入框左侧提供纯圆环**上下文窗口**指示器（保留对话内压缩标记与`#轮次`跳转芯片及一键插入`/compact`）与3秒瞬时刷新、`0–110 tok/s`中性动态码表及吞吐折线图浮卡。[上下文窗口说明](docs/CONTEXT_BUDGET.md)。
+- **离线资料库、项目图标与侧边栏模式**：内置**资料库(Library)**支持图片、PDF、Office、Markdown、音视频、HTML与3D模型纯本地离线预览（[详情](docs/LIBRARY.md)）；支持自定义项目图标/Emoji/颜色（同步覆盖侧边栏、选择器与项目设置文件夹图标）；支持展开、紧凑与悬停展开侧边栏。
+- **动态图标、开机自启与自动更新**：支持固定或随视图动态切换的应用与托盘图标（macOS提供单色模板菜单栏图标）、桌面开机自启、三端启动自同步与安全校验更新。[插件更新说明](docs/UPDATES.md)。
 
-## 📸 Screenshots
+## 📸 界面预览
 
 <table width="100%">
   <tr>
-    <th width="50%">Enhanced Antigravity UI</th>
-    <th width="50%">Gemini in the same window</th>
+    <th width="50%">增强后的Antigravity主界面</th>
+    <th width="50%">同窗口内嵌Gemini视图</th>
   </tr>
   <tr>
-    <td width="50%" align="center" valign="middle"><img src="docs/images/antigravity-demo.png?v=1.22.0" width="560" alt="Antigravity with compact sidebar, Swarm active, and effort controls"></td>
-    <td width="50%" align="center" valign="middle"><img src="docs/images/gemini-demo.png" width="560" alt="Gemini embedded in the same window"></td>
+    <td width="50%" align="center" valign="middle"><img src="docs/images/antigravity-demo.png?v=1.22.0" width="560" alt="紧凑侧边栏、Swarm模式与推理深度滑块"></td>
+    <td width="50%" align="center" valign="middle"><img src="docs/images/gemini-demo.png" width="560" alt="同窗口内嵌Gemini页面"></td>
   </tr>
   <tr>
-    <th width="50%">Application and tray icons</th>
-    <th width="50%">Startup and autostart</th>
+    <th width="50%">应用与托盘图标设置</th>
+    <th width="50%">启动视图与开机自启</th>
   </tr>
   <tr>
-    <td width="50%" align="center" valign="middle"><img src="docs/images/preferences.png" width="560" alt="Fixed Antigravity or Gemini icons and Dynamic mode"></td>
-    <td width="50%" align="center" valign="middle"><img src="docs/images/startup.png" width="560" alt="Startup view, remember last view and desktop autostart"></td>
+    <td width="50%" align="center" valign="middle"><img src="docs/images/preferences.png" width="560" alt="固定或动态应用图标设置"></td>
+    <td width="50%" align="center" valign="middle"><img src="docs/images/startup.png" width="560" alt="启动视图与开机自启设置"></td>
   </tr>
   <tr>
-    <th width="50%">Library of generated artifacts</th>
-    <th width="50%">Computer use</th>
+    <th width="50%">离线资料库（3D/文档预览）</th>
+    <th width="50%">电脑操作(Computer use)</th>
   </tr>
   <tr>
-    <td width="50%" align="center" valign="middle"><img src="docs/images/library.png?v=1.10.1" width="560" alt="Interactive 3D viewer inside Library"></td>
-    <td width="50%" align="center" valign="middle"><img src="docs/images/computer-use.png?v=1.11.0" width="560" alt="Computer use settings with desktop access controls"></td>
+    <td width="50%" align="center" valign="middle"><img src="docs/images/library.png?v=1.10.1" width="560" alt="资料库交互式3D模型预览"></td>
+    <td width="50%" align="center" valign="middle"><img src="docs/images/computer-use.png?v=1.11.0" width="560" alt="电脑操作访问范围与自检界面"></td>
   </tr>
 </table>
 
-## 🚀 Installation
+## 🚀 安装指南
 
-### 🍎 macOS (Apple Silicon & Intel)
+### 🍎 macOS（Apple Silicon与Intel）
 
-Install the **latest official** [Antigravity app for macOS](https://antigravity.google/download) first. No separate Node.js installation is required at runtime (uses Antigravity's bundled Electron Node runtime).
+请先安装最新版官方[Antigravity for macOS](https://antigravity.google/download)。运行时直接复用Antigravity内置Electron Node环境，无需单独安装Node.js。
 
 ```bash
 git clone https://github.com/L245T/antigravity-plugin.git
@@ -112,14 +112,14 @@ chmod +x macos/install.sh macos/disable.sh macos/start.sh
 ./macos/install.sh --launch
 ```
 
-- **Subsequent launches**: Open **Antigravity (Customized)** from Spotlight (`Cmd+Space`) or `~/Applications/Antigravity (Customized).app`, or run `./macos/start.sh`.
-- **Auto-sync from local git repo on launch**: Pass `./macos/install.sh --source-sync` so reopening `Antigravity (Customized).app` incrementally syncs updated repo files without re-running `install.sh`.
-- **Disable / uninstall helper**: Run `./macos/disable.sh` (preserves preferences and Gemini sessions).
-- See [macOS Guide](macos/README.md) for custom app paths (`--app-path`), standalone `.app`/`.dmg` packaging, and permissions.
+- **后续启动**：通过Spotlight(`Cmd+Space`)或`~/Applications/Antigravity (Customized).app`打开**Antigravity (Customized)**，或在终端运行`./macos/start.sh`。
+- **启动自动同步本地源码**：安装时附加`./macos/install.sh --source-sync`，此后更新代码只需重开`Antigravity (Customized).app`即可自动增量同步，无需手动重跑安装脚本。
+- **停用插件助手**：运行`./macos/disable.sh`（完整保留个人偏好与Gemini登录态）。
+- 更多配置（自定义应用路径`--app-path`、独立`.app`/`.dmg`打包、系统权限说明）请参阅[macOS指南](macos/README.md)。
 
 ### 🐧 Linux x86-64
 
-Install the latest official Antigravity AppImage and Node.js 22+ first.
+请先安装最新版官方Antigravity AppImage与Node.js 22+。
 
 ```bash
 git clone https://github.com/L245T/antigravity-plugin.git
@@ -127,12 +127,12 @@ cd antigravity-plugin
 ./linux/install.sh
 ```
 
-- **Auto-sync on launch**: Run `./linux/install.sh --source-sync` and launch with `~/.local/share/antigravity-plugin/linux/start.sh` (or run `./linux/start.sh` directly from a repo/extracted folder for first-run self-install).
-- **Disable**: Run `./linux/disable.sh`. See [Linux Guide](linux/README.md).
+- **启动自动同步**：运行`./linux/install.sh --source-sync`后，使用`~/.local/share/antigravity-plugin/linux/start.sh`启动即可在每次启动时按变更自动同步运行时；也可直接从源码/解压目录运行`./linux/start.sh`完成首次自安装并启动。
+- **停用插件助手**：运行`./linux/disable.sh`。详见[Linux指南](linux/README.md)。
 
 ### <img src="assets/logos/windows.svg" width="18" alt="Windows"> Windows 11 x64
 
-Install the latest official Antigravity Windows x64 build first (no separate Node.js required).
+请先安装最新版官方Antigravity Windows x64应用（运行时直接复用应用内置Electron Node，无需另装Node.js）。
 
 ```powershell
 git clone https://github.com/L245T/antigravity-plugin.git
@@ -140,34 +140,34 @@ cd antigravity-plugin
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -Launch
 ```
 
-- **Auto-sync on launch**: Pass `-SourceSync` (`.\windows\install.ps1 -SourceSync -Launch`) so launching **Antigravity (customized)** from the Start menu incrementally syncs updated repo files automatically. You can also run `.\windows\start.ps1 -Launch` directly for portable first-run self-install.
-- **Disable**: Run `%LOCALAPPDATA%\antigravity-plugin\windows\disable.ps1`. See [Windows Guide](windows/README.md).
+- **启动自动同步**：安装时附加`-SourceSync`（`.\windows\install.ps1 -SourceSync -Launch`），此后从开始菜单打开**Antigravity (customized)**即会在启动前自动检测并同步本地仓库改动；也可直接运行`.\windows\start.ps1 -Launch`便携自安装启动。
+- **停用插件助手**：运行`%LOCALAPPDATA%\antigravity-plugin\windows\disable.ps1`。详见[Windows指南](windows/README.md)。
 
-## 📚 Documentation
+## 📚 完整文档
 
-- [macOS Guide](macos/README.md) · [简体中文](macos/README.zh-CN.md) · [繁體中文](macos/README.zh-TW.md)
-- [Linux Guide](linux/README.md) · [简体中文](linux/README.zh-CN.md) · [繁體中文](linux/README.zh-TW.md)
-- [Windows Guide](windows/README.md) · [简体中文](windows/README.zh-CN.md) · [繁體中文](windows/README.zh-TW.md)
-- [Computer Use Setup](docs/COMPUTER_USE.md) · [简体中文](docs/zh/COMPUTER_USE.md) · [繁體中文](docs/zh-TW/COMPUTER_USE.md)
-- [External Browser](docs/BROWSER_USE.md) · [简体中文](docs/zh/BROWSER_USE.md) · [繁體中文](docs/zh-TW/BROWSER_USE.md)
-- [Configuration Reference](docs/CONFIGURATION.md) · [简体中文](docs/zh/CONFIGURATION.md) · [繁體中文](docs/zh-TW/CONFIGURATION.md)
-- [Context Window & Token Budget](docs/CONTEXT_BUDGET.md) · [简体中文](docs/zh/CONTEXT_BUDGET.md) · [繁體中文](docs/zh-TW/CONTEXT_BUDGET.md)
-- [Artifact Library](docs/LIBRARY.md) · [简体中文](docs/zh/LIBRARY.md) · [繁體中文](docs/zh-TW/LIBRARY.md)
-- [Plugin Updates](docs/UPDATES.md) · [简体中文](docs/zh/UPDATES.md) · [繁體中文](docs/zh-TW/UPDATES.md)
-- [Privacy & Data Boundaries](docs/PRIVACY.md) · [简体中文](docs/zh/PRIVACY.md) · [繁體中文](docs/zh-TW/PRIVACY.md)
+- [macOS使用指南](macos/README.md) · [English](macos/README.en.md) · [繁體中文](macos/README.zh-TW.md)
+- [Linux使用指南](linux/README.md) · [English](linux/README.en.md) · [繁體中文](linux/README.zh-TW.md)
+- [Windows使用指南](windows/README.md) · [English](windows/README.en.md) · [繁體中文](windows/README.zh-TW.md)
+- [电脑操作(Computer use)指南](docs/COMPUTER_USE.md) · [English](docs/en/COMPUTER_USE.md) · [繁體中文](docs/zh-TW/COMPUTER_USE.md)
+- [外部浏览器(External browser)指南](docs/BROWSER_USE.md) · [English](docs/en/BROWSER_USE.md) · [繁體中文](docs/zh-TW/BROWSER_USE.md)
+- [配置与使用参考](docs/CONFIGURATION.md) · [English](docs/en/CONFIGURATION.md) · [繁體中文](docs/zh-TW/CONFIGURATION.md)
+- [上下文窗口与Token预算](docs/CONTEXT_BUDGET.md) · [English](docs/en/CONTEXT_BUDGET.md) · [繁體中文](docs/zh-TW/CONTEXT_BUDGET.md)
+- [离线资料库(Library)说明](docs/LIBRARY.md) · [English](docs/en/LIBRARY.md) · [繁體中文](docs/zh-TW/LIBRARY.md)
+- [插件更新与回滚机制](docs/UPDATES.md) · [English](docs/en/UPDATES.md) · [繁體中文](docs/zh-TW/UPDATES.md)
+- [隐私与数据边界](docs/PRIVACY.md) · [English](docs/en/PRIVACY.md) · [繁體中文](docs/zh-TW/PRIVACY.md)
 
-## 🛠️ Development & Verification
+## 🛠️ 开发与验证
 
-`common/` contains the shared runtime, localization catalogs, bootstrap core, and UI controllers; `macos/`, `linux/`, and `windows/` contain platform adapters, bootstrappers, and scripts; `common/distribution.json` defines deployed files. Run tests with `node --test tests/*.test.cjs`. See [Contributing](https://github.com/L245T/antigravity-plugin/blob/main/CONTRIBUTING.md) · [Developer guide](docs/DEVELOPMENT.md).
+`common/`包含跨平台运行时、多语言词库、同步内核与UI控制器；`macos/`、`linux/`、`windows/`包含各平台适配器、启动引导器与脚本；`common/distribution.json`定义部署文件清单。运行`node --test tests/*.test.cjs`可执行自动化测试。详见[贡献指南](CONTRIBUTING.md)与[开发文档](docs/DEVELOPMENT.md)。
 
-## 📜 License & Attribution
+## 📜 开源许可与致谢
 
-Originally created by [Riccardo Vecchi](https://github.com/Riccardo-Vecchi/antigravity-plugin), ported to macOS and enhanced across macOS, Linux, and Windows in this fork. Original integration code is licensed under [0BSD](LICENSE). Google branding is excluded; see [NOTICE](NOTICE.md).
+本项目最初衍生自[Riccardo Vecchi](https://github.com/Riccardo-Vecchi/antigravity-plugin)的开源项目，现已解除Fork关系并作为独立仓库持续维护，面向macOS、Linux与Windows三端提供深度增强。集成代码遵循[0BSD](LICENSE)许可协议；Google相关品牌资产不在开源许可范围内，详见[NOTICE](NOTICE.md)。
 
-### Acknowledgements
+### 社区与上游致谢
 
-This project builds directly on upstream open-source work and draws functional/UX inspiration from the Antigravity community (all UI, telemetry, and interaction code added in this repository are independently implemented to match Antigravity's native minimalist design and read-only boundaries):
+本项目承袭原始上游开源仓库的架构基础，并在新建页本地统计概览、53周用量热力图、模型健康时间线、实时吞吐速率(`tok/s`)浮卡以及Antigravity 2.0中文界面本地化覆盖等方面参考了社区项目的功能设计与交互理念（本仓库内新增的全部UI、动效与统计代码均按Antigravity原生极简风格与严格只读边界独立实现）：
 
-- [Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin) — original upstream plugin architecture, cross-platform foundation, and core integrations
-- [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) — local usage dashboard, 53-week heatmap, context/cache & throughput telemetry concepts, and localization coverage inspiration
-- [0DNANCY/agy-claude-style](https://github.com/0DNANCY/agy-claude-style) — new-chat local usage overview card and compact HUD telemetry inspiration
+- [Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)：原始上游项目架构、跨平台基础与核心集成能力
+- [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)：本地用量看板、53周热力图、上下文/缓存与吞吐监控理念及界面本地化覆盖参考
+- [0DNANCY/agy-claude-style](https://github.com/0DNANCY/agy-claude-style)：新建页本地用量概览卡片与紧凑Token HUD交互设计参考

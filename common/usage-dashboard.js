@@ -1,7 +1,7 @@
 /* Local usage analytics: minimalist home overview card and full usage dashboard. */
 (() => {
   "use strict";
-  const VERSION = "1.0.6";
+  const VERSION = "1.0.7";
   if (globalThis.__AGUsageDashboard?.version === VERSION) return;
   globalThis.__AGUsageDashboard?.destroy();
 
@@ -39,6 +39,7 @@
     quotaGroups = null,
     quotaLoading = false,
     dashboardOpen = false,
+    dashboardOpenedUrl = "",
     dashboardPanel = null,
     dashboardHost = null,
     homeCard = null,
@@ -230,6 +231,7 @@
       daily: Object.create(null),
       events: [],
       errorList: [],
+      modelHealth: [],
     };
     if (!data?.sessions) return empty;
     const cutoff = cutoffMsForRange(range);
@@ -238,6 +240,7 @@
       : "";
     const activeDaySet = new Set();
     const modelAgg = Object.create(null);
+    const outcomeAgg = Object.create(null);
 
     for (const s of data.sessions) {
       if (project !== "all" && (s.project || "") !== project) continue;
@@ -339,6 +342,14 @@
         target.speedSum += mStat.speedSum || 0;
         target.speedCount += mStat.speedCount || 0;
       }
+      for (const [mName, list] of Object.entries(s.modelOutcomes || {})) {
+        if (!mName || mName === "unknown" || !Array.isArray(list)) continue;
+        const bucket = outcomeAgg[mName] || (outcomeAgg[mName] = []);
+        for (const item of list) {
+          if (cutoff && item.t && item.t < cutoff) continue;
+          bucket.push(item);
+        }
+      }
     }
 
     const cacheDenom = empty.inputTokens + empty.cacheReadTokens;
@@ -375,6 +386,39 @@
       if (cutoff && e.at && Date.parse(e.at) < cutoff) return false;
       return true;
     });
+
+    const healthList = [];
+    for (const m of empty.models) {
+      if (!m.name || m.name === "unknown") continue;
+      const ok = m.requests || 0;
+      const err = m.errors || 0;
+      const total = ok + err;
+      if (total <= 0) continue;
+      const rawOutcomes = outcomeAgg[m.name];
+      let recent;
+      if (rawOutcomes && rawOutcomes.length) {
+        recent = rawOutcomes
+          .slice()
+          .sort((a, b) => (a.t || 0) - (b.t || 0))
+          .slice(-40);
+      } else if (data.modelHealth?.[m.name]?.recent) {
+        recent = data.modelHealth[m.name].recent.map((o) =>
+          typeof o === "object" ? o : { t: 0, o },
+        );
+      } else {
+        recent = [];
+      }
+      healthList.push({
+        name: m.name,
+        total,
+        ok,
+        errors: err,
+        rate: Math.round((ok / total) * 100),
+        recent,
+      });
+    }
+    healthList.sort((a, b) => b.total - a.total);
+    empty.modelHealth = healthList;
 
     return empty;
   }
@@ -1256,6 +1300,21 @@
     );
   }
 
+  function measureDashboardTopOffset(host) {
+    if (!host) return 0;
+    const hostRect = host.getBoundingClientRect();
+    const titlebar =
+      document.querySelector("[data-testid=pane-titlebar-toolbar]") ||
+      document.querySelector("[data-testid=titlebar-more-actions]") ||
+      document.querySelector("[data-testid=title-menu-bar]");
+    if (!titlebar) return 0;
+    const barRect = (titlebar.parentElement || titlebar).getBoundingClientRect();
+    if (barRect.height > 0 && barRect.height <= 88 && barRect.bottom > hostRect.top) {
+      return Math.max(0, Math.round(barRect.bottom - hostRect.top));
+    }
+    return 0;
+  }
+
   function renderDashboard() {
     if (!dashboardOpen) {
       dashboardPanel?.remove();
@@ -1280,6 +1339,8 @@
       });
       host.append(dashboardPanel);
     }
+    const topOffset = measureDashboardTopOffset(host);
+    dashboardPanel.style.top = topOffset + "px";
 
     const agg = aggregateUsage(analyticsData, dashRange, dashProject);
     dashboardPanel.replaceChildren();
@@ -1320,7 +1381,10 @@
       text: "↻",
     });
     refreshBtn.disabled = analyticsLoading;
-    refreshBtn.onclick = () => {
+    refreshBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    refreshBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       requestAnalytics(true);
       refreshQuota(true);
     };
@@ -1331,7 +1395,12 @@
       title: t("Close"),
       text: "×",
     });
-    closeBtn.onclick = () => closeDashboard();
+    closeBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    closeBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeDashboard();
+    };
     const topRight = el(
       "div",
       { class: "agpa-dash-top-right" },
@@ -1394,7 +1463,8 @@
       const tokSeries = sortedDays.map((d) => agg.daily[d].tokens || 0);
       const costSeries = sortedDays.map((d) => agg.daily[d].costUsd || 0);
       const avgCost = agg.requests > 0 ? agg.costUsd / agg.requests : 0;
-      const okRequests = Math.max(0, agg.requests - agg.errors);
+      const okRequests = agg.requests;
+      const totalAttempts = agg.requests + agg.errors;
 
       const heroGrid = el("div", { class: "agpa-dash-kpi-grid" });
       heroGrid.append(
@@ -1404,7 +1474,7 @@
           el("div", { class: "agpa-dash-card-label", text: t("Requests") }),
           el("div", {
             class: "agpa-dash-card-val",
-            text: formatNumber(agg.requests),
+            text: formatNumber(totalAttempts),
           }),
           el(
             "div",
@@ -1484,21 +1554,16 @@
       heatCard.append(heatHead, buildHeatmap(agg.daily, 53, dashHeatMetric));
       inner.append(heatCard);
 
-      // Model Health Timeline Card
-      const healthEntries = Object.entries(analyticsData?.modelHealth || {})
-        .sort((a, b) => (b[1].total || 0) - (a[1].total || 0))
-        .slice(0, 8);
+      // Model Health Timeline Card (filtered by range & project, exact full-period rates + last 40 chronological outcomes)
+      const healthEntries = (agg.modelHealth || []).slice(0, 8);
       const healthCard = el("div", {
         class: "agpa-dash-card agpa-dash-section",
       });
       const overallTotal = healthEntries.reduce(
-        (sum, [, h]) => sum + (h.total || 0),
+        (sum, h) => sum + (h.total || 0),
         0,
       );
-      const overallOk = healthEntries.reduce(
-        (sum, [, h]) => sum + (h.ok || 0),
-        0,
-      );
+      const overallOk = healthEntries.reduce((sum, h) => sum + (h.ok || 0), 0);
       const overallRate = overallTotal
         ? Math.round((overallOk / overallTotal) * 100)
         : 100;
@@ -1525,17 +1590,24 @@
         );
       } else {
         const list = el("div", { class: "agpa-health-list" });
-        for (const [mName, h] of healthEntries) {
+        for (const h of healthEntries) {
           const bars = el("div", { class: "agpa-health-bars" });
+          const recentList = Array.isArray(h.recent) ? h.recent : [];
           const padded = [
-            ...Array(Math.max(0, 40 - h.recent.length)).fill(-1),
-            ...h.recent,
+            ...Array(Math.max(0, 40 - recentList.length)).fill(null),
+            ...recentList,
           ];
-          for (const code of padded) {
+          for (const item of padded) {
+            const code = item === null ? -1 : item.o;
+            const barTitle =
+              item === null
+                ? undefined
+                : `${item.t ? formatShortTime(new Date(item.t).toISOString()) + " · " : ""}${code === 1 ? t("succeeded") : t("errors")}`;
             bars.append(
               el("span", {
                 class: "agpa-health-bar",
                 "data-state": code === 1 ? "ok" : code === 0 ? "err" : "empty",
+                title: barTitle,
               }),
             );
           }
@@ -1545,10 +1617,15 @@
               { class: "agpa-health-row" },
               el("span", {
                 class: "agpa-health-model",
-                text: formatModelName(mName),
+                title: formatModelName(h.name),
+                text: formatModelName(h.name),
               }),
               bars,
-              el("span", { class: "agpa-health-rate", text: `${h.rate}%` }),
+              el("span", {
+                class: "agpa-health-rate",
+                title: `${formatNumber(h.ok)} / ${formatNumber(h.total)}`,
+                text: `${h.rate}%`,
+              }),
             ),
           );
         }
@@ -1672,14 +1749,23 @@
     dashboardPanel.append(inner);
   }
 
+  function currentUrlKey() {
+    return `${location.pathname || ""}${location.search || ""}${location.hash || ""}`;
+  }
+
   function renderAll() {
     if (stopped) return;
+    if (dashboardOpen && dashboardOpenedUrl && currentUrlKey() !== dashboardOpenedUrl) {
+      dashboardOpen = false;
+      dashboardOpenedUrl = "";
+    }
     renderHomeCard();
     renderDashboard();
   }
 
   function openDashboard() {
     dashboardOpen = true;
+    dashboardOpenedUrl = currentUrlKey();
     requestAnalytics(false);
     refreshQuota(false);
     renderAll();
@@ -1688,6 +1774,7 @@
   function closeDashboard() {
     if (!dashboardOpen) return;
     dashboardOpen = false;
+    dashboardOpenedUrl = "";
     renderAll();
   }
 
@@ -1736,7 +1823,8 @@
   .agpa-seg-tab[aria-selected=true],.agpa-seg-tab[aria-pressed=true]{background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);box-shadow:0 1px 2px rgba(0,0,0,.08)}
   .agpa-home-select{height:22px;padding:0 7px;border:1px solid var(--border,rgba(10,10,12,.11));border-radius:7px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font:11px/1 inherit;cursor:pointer;max-width:150px}
   .agpa-home-actions{margin-inline-start:auto;display:inline-flex;align-items:center;gap:3px}
-  .agpa-home-icon-btn,.agpa-dash-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground,#71717a);font:13px/1 system-ui;cursor:pointer}
+  .agpa-home-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground,#71717a);font:13px/1 system-ui;cursor:pointer}
+  .agpa-dash-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:var(--muted-foreground,#71717a);font:15px/1 system-ui;cursor:pointer;-webkit-app-region:no-drag}
   .agpa-home-icon-btn:hover,.agpa-dash-icon-btn:hover{background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c)}
   .agpa-home-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:6px}
   .agpa-home-kpi{padding:4px 8px;border-radius:8px;border:1px solid var(--border,rgba(10,10,12,.07));background:var(--muted,rgba(10,10,12,.025))}
@@ -1758,8 +1846,9 @@
   .agpa-heat-cell:hover:not([data-future=true]){transform:scale(1.18)}
   .agpa-heat-axis{display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted-foreground,#71717a)}
   .agpa-heat-tip{position:absolute;top:-26px;right:0;padding:2px 8px;border-radius:6px;background:var(--card,var(--background,#fff));border:1px solid var(--border,rgba(10,10,12,.12));font-size:11px;color:var(--foreground,#0a0a0c);box-shadow:0 4px 12px rgba(0,0,0,.08);pointer-events:none;white-space:nowrap}
-  .agpa-usage-dashboard{position:absolute;inset:0;z-index:40;overflow:auto;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font:12.5px/1.45 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
-  .agpa-dash-inner{max-width:960px;margin:0 auto;padding:24px 28px 40px;display:flex;flex-direction:column;gap:14px}
+  .agpa-usage-dashboard{position:absolute;inset:0;z-index:50;overflow:auto;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font:12.5px/1.45 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;-webkit-app-region:no-drag}
+  .agpa-usage-dashboard button,.agpa-usage-dashboard select,.agpa-usage-dashboard a{-webkit-app-region:no-drag}
+  .agpa-dash-inner{max-width:960px;margin:0 auto;padding:18px 28px 40px;display:flex;flex-direction:column;gap:14px}
   .agpa-dash-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
   .agpa-dash-title{margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em}
   .agpa-dash-top-right{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -1811,18 +1900,82 @@
   `;
   document.head.append(style);
 
-  // Close dashboard cleanly when user selects a sidebar conversation or presses Escape.
+  const BACK_NAV_RE =
+    /^(?:go\s+back|back|navigate\s+back|后退|返回|上一页|上一頁|後退|戻る|zurück|indietro|atrás|retour)(?:\s*\(|$)/i;
+
+  function isBackNavButton(node) {
+    if (!node || node.nodeType !== 1) return false;
+    const btn = node.closest?.("button,[role=button]");
+    if (!btn || btn.closest?.("[data-agpa-usage-dashboard]")) return false;
+    const rect = btn.getBoundingClientRect?.();
+    if (!rect || rect.top > 84 || rect.height === 0) return false;
+    const label = (
+      btn.getAttribute("aria-label") ||
+      btn.getAttribute("title") ||
+      ""
+    ).trim();
+    const testId = btn.getAttribute("data-testid") || "";
+    return BACK_NAV_RE.test(label) || /\bgo\s+back\b/i.test(label) || /back/i.test(testId);
+  }
+
+  function findBackButtonAtPoint(e) {
+    if (isBackNavButton(e.target)) return e.target.closest?.("button,[role=button]") || e.target;
+    if (
+      typeof e.clientX === "number" &&
+      typeof e.clientY === "number" &&
+      e.clientY <= 84 &&
+      typeof document.elementsFromPoint === "function"
+    ) {
+      for (const hit of document.elementsFromPoint(e.clientX, e.clientY)) {
+        if (isBackNavButton(hit)) return hit.closest?.("button,[role=button]") || hit;
+      }
+    }
+    return null;
+  }
+
+  let swallowBackClickUntil = 0;
+
+  // Close dashboard cleanly when user clicks top-left Back, sidebar navigation, or presses Escape / Back shortcut.
+  on(
+    document,
+    "pointerdown",
+    (e) => {
+      if (!dashboardOpen) return;
+      if (findBackButtonAtPoint(e)) {
+        swallowBackClickUntil = Date.now() + 450;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        closeDashboard();
+      }
+    },
+    true,
+  );
   on(
     document,
     "click",
     (e) => {
+      if (Date.now() < swallowBackClickUntil && findBackButtonAtPoint(e)) {
+        swallowBackClickUntil = 0;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        return;
+      }
       if (!dashboardOpen) return;
+      if (findBackButtonAtPoint(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        closeDashboard();
+        return;
+      }
       const target = e.target;
       if (target?.closest?.("[data-agpa-usage-dashboard],[data-agpa-view-usage]"))
         return;
       if (
         target?.closest?.(
-          "[data-testid=conversation-row-sidebar],[data-testid=new-conversation-button],[data-agpa-library-nav],[data-testid=settings-button]",
+          "[data-testid=conversation-row-sidebar],[data-testid=new-conversation-button],[data-agpa-library-nav],[data-testid=settings-button],[data-testid*=automation],[data-testid*=plugin]",
         )
       ) {
         closeDashboard();
@@ -1834,15 +1987,29 @@
     window,
     "keydown",
     (e) => {
-      if (e.key === "Escape" && dashboardOpen) {
+      if (!dashboardOpen) return;
+      if (
+        e.key === "Escape" ||
+        (e.metaKey && e.key === "[") ||
+        (e.altKey && e.key === "ArrowLeft")
+      ) {
+        e.preventDefault();
         e.stopPropagation();
         closeDashboard();
       }
     },
     true,
   );
+  on(window, "popstate", () => {
+    if (dashboardOpen) closeDashboard();
+  });
   on(window, "resize", () => {
-    if (!stopped) renderHomeCard();
+    if (!stopped) {
+      renderHomeCard();
+      if (dashboardOpen && dashboardPanel && dashboardHost) {
+        dashboardPanel.style.top = measureDashboardTopOffset(dashboardHost) + "px";
+      }
+    }
   });
 
   const observer = new MutationObserver((records) => {

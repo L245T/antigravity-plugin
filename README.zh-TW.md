@@ -5,12 +5,12 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>繁體中文</strong>
+  <a href="README.md">简体中文</a> · <a href="README.en.md">English</a> · <strong>繁體中文</strong>
 </p>
 
-# 🧩 Antigravity Plugin（跨平台增強分支）
+# 🧩 Antigravity Plugin
 
-[![Version 1.26.1](https://img.shields.io/badge/version-1.26.1-blue)](CHANGELOG.md)
+[![Version 1.27.0](https://img.shields.io/badge/version-1.27.0-blue)](CHANGELOG.md)
 [![Checks](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml)
 [![macOS verified](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-blue)](macos/README.zh-TW.md)
 [![Linux x86-64](https://img.shields.io/badge/Linux-x86--64-blue)](linux/README.zh-TW.md)
@@ -18,7 +18,7 @@
 [![Unofficial](https://img.shields.io/badge/Google-unofficial-lightgrey)](NOTICE.md)
 [![License 0BSD](https://img.shields.io/badge/license-0BSD-blue)](LICENSE)
 
-基於上游[Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)深度強化打造的**macOS移植與跨平台增強分支**，支援**macOS（Apple Silicon `arm64`與Intel `x64`）、Linux x86-64與Windows 11 x64**上的Google Antigravity桌面應用程式。使用前需先安裝官方Antigravity應用程式——此外掛**絕不修改**官方套件、程式碼簽章或對話資料庫。
+面向**macOS（Apple Silicon `arm64`與Intel `x64`）、Linux x86-64與Windows 11 x64**上Google Antigravity桌面應用程式的開源跨平台強化外掛（衍生自[Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)，現作為獨立儲存庫維護）。使用前需先安裝官方Antigravity應用程式——此外掛**絕不修改**官方套件、程式碼簽章或對話資料庫。
 
 > [!NOTE]
 > - 全部共用UI強化、三語完整在地化、Gemini背景預載、Redux MCP偵測修正與啟動自安裝/增量同步皆已移植至**macOS、Linux與Windows**三平台。其中**macOS**已完成實機完整驗證，**Linux與Windows**已完成自動化單元測試與CI檢查，歡迎於實機環境驗證回報。
@@ -28,7 +28,7 @@
 
 | 平台 | 使用指南 | 狀態 |
 | --- | --- | --- |
-| 🍎 macOS（Apple Silicon `arm64`與Intel `x64`） | [macOS使用指南](macos/README.zh-TW.md) | **已實測通過**(macOS + Antigravity 2.36.0) |
+| 🍎 macOS（Apple Silicon `arm64`與Intel `x64`） | [macOS使用指南](macos/README.zh-TW.md) | **已實測通過**(macOS + Antigravity 2.38.0) |
 | 🐧 Linux x86-64 | [Linux使用指南](linux/README.zh-TW.md) | **已移植並通過單元測試**（全套共用強化 + `linux/bootstrap.cjs`與`linux/start.sh`） |
 | <img src="assets/logos/windows.svg" width="18" alt="Windows"> Windows 11 x64 | [Windows使用指南](windows/README.zh-TW.md) | **已移植並通過單元測試**（全套共用強化 + `windows/bootstrap.cjs`與`windows/start.ps1`） |
 
@@ -42,32 +42,32 @@
 - **僅限本機回環(`127.0.0.1`)的受控介面**：外掛透過`ELECTRON_RUN_AS_NODE=1`作為獨立行程執行；渲染層僅經Chromium CDP附著通過驗證的原生主視窗（8項白名單JSON繫結，內嵌Gemini `<webview>`與預覽`<iframe>`零特權隔離）；主行程圖示同步僅於啟動瞬間透過`--inspect=127.0.0.1:0`附著後立刻關閉連接埠。
 - **可逆介面在地化與官方規則同步**：原生介面翻譯採用白名單過濾（略過使用者對話、程式碼區塊與輸入框）並由`WeakMap`記錄原文，切回英文或停用即無損還原；思考步驟與首輪對話標題透過原子寫入官方`~/.gemini/GEMINI.md`中的`<!-- agpa-planning-language -->`隔離標記區塊原生引導模型輸出，關閉開關即精準移除。
 
-## 🔀 與原版(`Riccardo-Vecchi/antigravity-plugin`)的差異與主要改動
+## 🔀 與原始上游(`Riccardo-Vecchi/antigravity-plugin`)的差異與主要強化
 
-以下共用強化項目均涵蓋**macOS、Linux與Windows**三平台（macOS底層適配位於`macos/`）：
+本專案源自[Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)，在選擇性吸收上游關鍵修正的基礎上獨立演進。以下共用強化項目均涵蓋**macOS、Linux與Windows**三平台（macOS底層適配位於`macos/`）：
 
-| 項目 | 上游原版(`Riccardo-Vecchi/antigravity-plugin`) | 本分支(`L245T/antigravity-plugin`) |
+| 項目 | 原始上游(`Riccardo-Vecchi/antigravity-plugin`) | 本專案(`L245T/antigravity-plugin`) |
 | --- | --- | --- |
-| **macOS平台支援** | 僅支援Linux與Windows | 完整macOS適配層(`macos/`)：使用者層級LaunchAgent背景常駐與登入自動啟動、Dock與單色範本選單列圖示同步、Chrome DevTools MCP瀏覽器自動偵測、通用架構`cua-driver`(`arm64`+`x64`)與Unix Socket 104位元組路徑相容 |
+| **macOS平台支援** | 近期加入實驗性macOS支援 | 經完整實機驗證的macOS適配層(`macos/`)：使用者層級LaunchAgent背景常駐與登入自動啟動、Dock與單色範本選單列圖示同步、獨立自安裝`.app`/`.dmg`封裝、Chrome DevTools MCP瀏覽器自動偵測、通用架構`cua-driver`(`arm64`+`x64`)與Unix Socket 104位元組路徑相容 |
 | **啟動自安裝與原始碼增量同步** | 每次更新程式碼皆需手動重跑安裝指令碼 | 抽取跨平台`common/bootstrap-core.cjs`核心，搭配`macos/bootstrap.cjs`、`windows/bootstrap.cjs`、`linux/bootstrap.cjs`於啟動時以SHA-256增量同步、內建防降版保護、macOS獨立自安裝`.app`與三平台`--source-sync` / `-SourceSync` |
-| **電腦操作與Redux MCP修正** | 僅Linux/Windows；舊版React Context偵測 | 新增macOS通用架構`cua-driver mcp --direct`與輔助使用/螢幕錄製系統設定按鈕；跨平台修正Antigravity 2.36.0新版Redux(`mcpServerStatesApi`)偵測卡Pending問題 |
-| **原生分組UI與淺色模式修正** | 偏深色自訂卡片樣式 | 全部外掛設定區重構為Antigravity原生分組卡片並隨語言切換外掛標籤；修正淺色模式深色區塊；統一`28px`輸入框按鈕高度與左狀態右操作配置（`+`·🐝·上下文環·動態速率碼表 ↔ 模型·無邊框全顯色權限·語音·傳送）；精簡模型面板並自動分組分隔；支援**Orchestrator + Executor雙分區**蘋果物理彈簧檔位滑桿與靜默`設定 → 模型`同步；重構扁平極簡**上下文視窗**與**工作階段統計**浮卡 |
-| **本機用量概覽與完整儀表板** | 僅側邊欄配額彈窗 | 新對話頁問候區下方置中顯示極簡**本機用量概覽卡片**（6項KPI、正方形活躍熱力圖、依語系在地化的名著換算如《紅樓夢》、一鍵收合、矮視窗自動隱藏保護輸入框、可於**設定 → 應用程式**開關）；點選側邊欄**查看用量**開啟**完整53週用量儀表板**（概覽/請求/錯誤/配額與模型健康時間軸，游標停駐仍顯示極簡配額浮卡）；提供3秒瞬時`tok/s`更新與`0–110 tok/s`中性動態碼表 |
+| **電腦操作與Redux MCP修正** | 舊版React Context偵測 | 同步Cua Driver 0.73.0（含macOS通用架構`cua-driver mcp --direct`與輔助使用/螢幕錄製系統設定按鈕）；跨平台修正Antigravity 2.36.0+新版Redux(`mcpServerStatesApi`)偵測卡Pending問題 |
+| **原生分組UI與響應式排版** | 偏深色自訂卡片樣式 | 全部外掛設定區重構為Antigravity原生分組卡片並隨語言切換外掛標籤；修正淺色模式深色區塊；統一`28px`輸入框按鈕高度與窄面板雙行自適應排版（`+`·🐝·上下文環·動態速率碼表 ↔ 模型·無邊框全顯色權限·語音·傳送）；相容Antigravity 2.38.0原生模型圖示去重與自動分組分隔；支援**Orchestrator + Executor雙分區**蘋果物理彈簧檔位滑桿與靜默`設定 → 模型`同步；重構扁平極簡**上下文視窗**與**工作階段統計**浮卡 |
+| **本機用量概覽與完整儀表板** | 僅側邊欄配額彈窗 | 新對話頁問候區下方置中顯示極簡**本機用量概覽卡片**（6項KPI、正方形活躍熱力圖、依語系在地化的名著換算如《紅樓夢》、一鍵收合、矮視窗自動隱藏保護輸入框、可於**設定 → 應用程式**開關）；點選側邊欄**查看用量**開啟**完整53週用量儀表板**（概覽/請求/錯誤/配額與篩選聯動的模型健康時間軸，支援標題列返回關閉，游標停駐仍顯示極簡配額浮卡）；提供3秒瞬時`tok/s`更新與`0–110 tok/s`中性動態碼表 |
 | **Gemini檢視切換體驗** | 首次點選冷啟動；固定頂部留白 | 新增**啟動時背景預載Gemini**（預設開啟）與**切換檢視雙向自動聚焦輸入框**（Gemini `<webview>`與Antigravity Lexical主輸入框）；頂部列按鈕於**Gemini**與**Antigravity**間動態切換；動態量測原生標題列高度，自動適配macOS/Windows/Linux |
 | **完整i18n與原生介面在地化** | 僅外掛控制項跟隨`<html lang>`，無語言選單且未翻譯原生介面 | 原生下拉語言選單（跟隨系統/简体中文/繁體中文/English），預設優先系統語言；零閃爍同步直譯**720+條Antigravity原生文案**（含即時倒數計時、40+組步驟動作詞、懸停提示、內建`/`與`@`選單、用量彈窗與外掛標籤）；支援**同步Agent規劃、狀態與對話標題語言**（相容Windows CRLF） |
-| **選用原生介面問題修正** | 無 | 跨三平台**修正已知原生介面問題**可逆開關（預設開啟）：修正macOS大圖預覽頂部按鈕無法點擊、確認卡卸載後視埠空白/捲動錯位，以及側邊欄對話列與專案資料夾右擊展開DOM中文選單 |
-| **獨立三平台自動更新與三語文件** | 僅英文文件，更新器指向原專案 | 獨立`L245T/antigravity-plugin`更新器，同時建置`darwin-universal`、`linux-x64`、`win32-x64`更新套件並附涵蓋macOS/Linux/Windows的完整**English / 简体中文 / 繁體中文（台灣用語）**文件 |
+| **選用原生介面問題修正** | 無 | 跨三平台**修正已知原生介面問題**可逆開關（預設開啟）：修正macOS大圖預覽頂部按鈕無法點擊、確認卡卸載後視埠空白/捲動錯位、側邊欄對話列與專案資料夾右擊展開DOM中文選單，以及飄雪彩蛋`隱藏飄雪`游標停駐防誤觸（改為頂端雪花動畫區右擊顯示） |
+| **獨立三平台自動更新與三語文件** | 僅英文文件，更新器指向原專案 | 獨立`L245T/antigravity-plugin`更新器，同時建置`darwin-universal`、`linux-x64`、`win32-x64`更新套件並附以简体中文為主的完整**简体中文 / English / 繁體中文（台灣用語）**文件 |
 
 ## ✨ 核心功能
 
 - **同視窗內嵌Gemini + 背景預載與自動聚焦**：點選頂部列按鈕（自動於**Gemini**與**Antigravity**間切換）或自訂快速鍵（預設`Ctrl+Alt+G`）即可瞬間切換檢視；預設背景靜音預載，雙向切換自動聚焦輸入游標，外部連結由系統預設瀏覽器開啟。
 - **外掛+原生介面雙層零閃爍i18n（簡中/繁中/英文）**：於**設定 → 外觀 → 語言**透過下拉選單切換，預設跟隨系統語言；安全同步在地化外掛控制項（含用量彈窗與設定頁外掛標籤）與720+條Antigravity原生設定頁、權限選單、快速鍵、側邊欄、即時倒數計時、步驟動作詞、懸停提示與內建`/`、`@`選單（切回英文可無損還原），並可選開啟**同步Agent規劃、狀態與對話標題語言**（透過`~/.gemini/GEMINI.md`維護帶標記規則）。
-- **選用「修正已知原生介面問題」開關**：位於**設定 → 應用程式**（預設開啟，可隨時停用），涵蓋macOS大圖預覽頂欄可點、內嵌確認卡後視埠捲回修正，以及側邊欄對話/專案資料夾右擊展開中文DOM選單。
-- **選用電腦操作（Computer use，Cua Driver 0.68.0）**：支援**整個桌面**或**選定的應用程式**白名單授權，內建SHA-256驗證、7項連線診斷、Redux MCP偵測修正與macOS系統權限一鍵跳轉。[電腦操作指南](docs/zh-TW/COMPUTER_USE.md)。
+- **選用「修正已知原生介面問題」開關**：位於**設定 → 應用程式**（預設開啟，可隨時停用），涵蓋macOS大圖預覽頂欄可點、內嵌確認卡後視埠捲回修正、側邊欄對話/專案資料夾右擊展開中文DOM選單，以及節日飄雪`隱藏飄雪`按鈕改為僅在頂端雪花動畫區右擊顯示。
+- **選用電腦操作（Computer use，Cua Driver 0.73.0）**：支援**整個桌面**或**選定的應用程式**白名單授權，內建SHA-256驗證、7項連線診斷、Redux MCP偵測修正與macOS系統權限一鍵跳轉。[電腦操作指南](docs/zh-TW/COMPUTER_USE.md)。
 - **免擴充功能外部瀏覽器(External browser)**：跨平台自動偵測Chrome、Brave、Edge、Vivaldi、Opera與Chromium，透過Google官方`chrome-devtools-mcp`直連並沿用現有登入狀態。[外部瀏覽器指南](docs/zh-TW/BROWSER_USE.md)。
-- **模型、雙區推理深度與多Agent控制**：精簡模型選擇器（自動分組細線、收藏/隱藏/排序/快速鍵）、**Orchestrator + Executor雙分區**蘋果物理彈簧拖曳吸附思考檔位選擇器（2~5+檔自適應、靜默雙向同步`設定 → 模型`、依模型記憶檔位）、無邊框語意著色權限按鈕（對話執行時維持完整顯色）及🐝 **Swarm** / 🚀 **Boost** / **Teamwork**快速切換。
-- **本機用量儀表板、即時碼表與上下文視窗**：新對話頁置中顯示極簡**本機用量概覽卡片**（6項KPI、正方形活躍熱力圖、在地化名著換算、矮視窗自動隱藏保留輸入框），點選側邊欄**查看用量**開啟**完整53週用量儀表板**（含模型健康時間軸、請求/錯誤/配額分頁，游標停駐顯示配額浮卡）；輸入框左側提供純圓環**上下文視窗**指示器（保留對話內壓縮標記與`#輪次`跳轉晶片及一鍵插入`/compact`）與3秒瞬時更新、`0–110 tok/s`中性動態碼表及吞吐折線圖浮卡。[上下文視窗說明](docs/zh-TW/CONTEXT_BUDGET.md)。
-- **離線資料庫、專案圖示與側邊欄模式**：內建**資料庫(Library)**支援圖片、PDF、Office、Markdown、音訊/影片、HTML與3D模型純本機離線預覽（[詳情](docs/zh-TW/LIBRARY.md)）；支援自訂專案圖示/Emoji/顏色；支援展開、精簡與游標停駐展開側邊欄。
+- **模型、雙區推理深度與多Agent控制**：相容Antigravity 2.38.0原生模型圖示去重與Orchestrator管理/舊快速鍵移轉，精簡模型選擇器（自動分組細線、收藏/隱藏/排序/快速鍵）、**Orchestrator + Executor雙分區**蘋果物理彈簧拖曳吸附思考檔位選擇器（2~5+檔自適應、靜默雙向同步`設定 → 模型`、依模型記憶檔位）、窄輸入面板雙行響應式自適應排版、無邊框語意著色權限按鈕及🐝 **Swarm** / 🚀 **Boost** / **Teamwork**快速切換。
+- **本機用量儀表板、即時碼表與上下文視窗**：新對話頁置中顯示極簡**本機用量概覽卡片**（6項KPI、正方形活躍熱力圖、在地化名著換算、矮視窗自動隱藏保留輸入框），點選側邊欄**查看用量**開啟**完整53週用量儀表板**（含篩選聯動的模型健康時間軸、請求/錯誤/配額分頁，支援標題列返回關閉，游標停駐顯示配額浮卡）；輸入框左側提供純圓環**上下文視窗**指示器（保留對話內壓縮標記與`#輪次`跳轉晶片及一鍵插入`/compact`）與3秒瞬時更新、`0–110 tok/s`中性動態碼表及吞吐折線圖浮卡。[上下文視窗說明](docs/zh-TW/CONTEXT_BUDGET.md)。
+- **離線資料庫、專案圖示與側邊欄模式**：內建**資料庫(Library)**支援圖片、PDF、Office、Markdown、音訊/影片、HTML與3D模型純本機離線預覽（[詳情](docs/zh-TW/LIBRARY.md)）；支援自訂專案圖示/Emoji/顏色（同步覆蓋側邊欄、選擇器與專案設定資料夾圖示）；支援展開、精簡與游標停駐展開側邊欄。
 - **動態圖示、開機自啟與自動更新**：支援固定或隨檢視動態切換的應用程式與系統匣圖示（macOS提供單色範本選單列圖示）、開機自動啟動、三平台啟動自同步與安全驗證更新。[外掛更新說明](docs/zh-TW/UPDATES.md)。
 
 ## 📸 介面預覽
@@ -145,28 +145,28 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -L
 
 ## 📚 完整文件
 
-- [macOS使用指南](macos/README.zh-TW.md) · [English](macos/README.md) · [简体中文](macos/README.zh-CN.md)
-- [Linux使用指南](linux/README.zh-TW.md) · [English](linux/README.md) · [简体中文](linux/README.zh-CN.md)
-- [Windows使用指南](windows/README.zh-TW.md) · [English](windows/README.md) · [简体中文](windows/README.zh-CN.md)
-- [電腦操作(Computer use)指南](docs/zh-TW/COMPUTER_USE.md) · [English](docs/COMPUTER_USE.md) · [简体中文](docs/zh/COMPUTER_USE.md)
-- [外部瀏覽器(External browser)指南](docs/zh-TW/BROWSER_USE.md) · [English](docs/BROWSER_USE.md) · [简体中文](docs/zh/BROWSER_USE.md)
-- [設定與使用參考](docs/zh-TW/CONFIGURATION.md) · [English](docs/CONFIGURATION.md) · [简体中文](docs/zh/CONFIGURATION.md)
-- [上下文視窗與Token預算](docs/zh-TW/CONTEXT_BUDGET.md) · [English](docs/CONTEXT_BUDGET.md) · [简体中文](docs/zh/CONTEXT_BUDGET.md)
-- [離線資料庫(Library)說明](docs/zh-TW/LIBRARY.md) · [English](docs/LIBRARY.md) · [简体中文](docs/zh/LIBRARY.md)
-- [外掛更新與復原機制](docs/zh-TW/UPDATES.md) · [English](docs/UPDATES.md) · [简体中文](docs/zh/UPDATES.md)
-- [隱私與資料邊界](docs/zh-TW/PRIVACY.md) · [English](docs/PRIVACY.md) · [简体中文](docs/zh/PRIVACY.md)
+- [macOS使用指南](macos/README.zh-TW.md) · [简体中文](macos/README.md) · [English](macos/README.en.md)
+- [Linux使用指南](linux/README.zh-TW.md) · [简体中文](linux/README.md) · [English](linux/README.en.md)
+- [Windows使用指南](windows/README.zh-TW.md) · [简体中文](windows/README.md) · [English](windows/README.en.md)
+- [電腦操作(Computer use)指南](docs/zh-TW/COMPUTER_USE.md) · [简体中文](docs/COMPUTER_USE.md) · [English](docs/en/COMPUTER_USE.md)
+- [外部瀏覽器(External browser)指南](docs/zh-TW/BROWSER_USE.md) · [简体中文](docs/BROWSER_USE.md) · [English](docs/en/BROWSER_USE.md)
+- [設定與使用參考](docs/zh-TW/CONFIGURATION.md) · [简体中文](docs/CONFIGURATION.md) · [English](docs/en/CONFIGURATION.md)
+- [上下文視窗與Token預算](docs/zh-TW/CONTEXT_BUDGET.md) · [简体中文](docs/CONTEXT_BUDGET.md) · [English](docs/en/CONTEXT_BUDGET.md)
+- [離線資料庫(Library)說明](docs/zh-TW/LIBRARY.md) · [简体中文](docs/LIBRARY.md) · [English](docs/en/LIBRARY.md)
+- [外掛更新與復原機制](docs/zh-TW/UPDATES.md) · [简体中文](docs/UPDATES.md) · [English](docs/en/UPDATES.md)
+- [隱私與資料邊界](docs/zh-TW/PRIVACY.md) · [简体中文](docs/PRIVACY.md) · [English](docs/en/PRIVACY.md)
 
 ## 🛠️ 開發與驗證
 
-`common/`包含跨平台執行階段、多語系詞庫、同步核心與UI控制器；`macos/`、`linux/`、`windows/`包含各平台適配器、啟動引導程式與指令碼；`common/distribution.json`定義部署檔案清單。執行`node --test tests/*.test.cjs`即可執行自動化測試。詳見[貢獻指南](https://github.com/L245T/antigravity-plugin/blob/main/CONTRIBUTING.md)與[開發文件](docs/DEVELOPMENT.md)。
+`common/`包含跨平台執行階段、多語系詞庫、同步核心與UI控制器；`macos/`、`linux/`、`windows/`包含各平台適配器、啟動引導程式與指令碼；`common/distribution.json`定義部署檔案清單。執行`node --test tests/*.test.cjs`即可執行自動化測試。詳見[貢獻指南](CONTRIBUTING.md)與[開發文件](docs/DEVELOPMENT.md)。
 
 ## 📜 開源授權與致謝
 
-本專案衍生自[Riccardo Vecchi](https://github.com/Riccardo-Vecchi/antigravity-plugin)的開源整合程式碼，並於本儲存庫完成macOS移植與面向macOS、Linux、Windows三平台的全面強化。原始整合程式碼採用[0BSD](LICENSE)授權條款；Google相關品牌資產不包含於開源授權範圍內，詳見[NOTICE](NOTICE.md)。
+本專案最初衍生自[Riccardo Vecchi](https://github.com/Riccardo-Vecchi/antigravity-plugin)的開源專案，現已解除Fork關係並作為獨立儲存庫持續維護，面向macOS、Linux與Windows三平台提供深度強化。原始與新增整合程式碼採用[0BSD](LICENSE)授權條款；Google相關品牌資產不包含於開源授權範圍內，詳見[NOTICE](NOTICE.md)。
 
 ### 社群與上游致謝
 
-本專案衍生自上游開源儲存庫，並於新對話頁本機統計概覽、53週用量熱力圖、模型健康時間軸、即時吞吐速率（`tok/s`）浮卡以及Antigravity 2.0中文介面在地化涵蓋等方面參考了社群專案的功能設計與互動理念（本儲存庫內新增的所有UI、動效與統計程式碼均依Antigravity原生極簡風格與嚴格唯讀邊界獨立實作）：
+本專案承襲原始上游開源儲存庫的架構基礎，並於新對話頁本機統計概覽、53週用量熱力圖、模型健康時間軸、即時吞吐速率(`tok/s`)浮卡以及Antigravity 2.0中文介面在地化涵蓋等方面參考了社群專案的功能設計與互動理念（本儲存庫內新增的所有UI、動效與統計程式碼均依Antigravity原生極簡風格與嚴格唯讀邊界獨立實作）：
 
 - [Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)：原始上游專案架構、跨平台基礎與核心整合能力
 - [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)：本機用量看板、53週熱力圖、上下文/快取與吞吐監控理念及介面在地化參考

@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="../LIBRARY.md">English</a> · <a href="../zh/LIBRARY.md">简体中文</a> · <strong>繁體中文</strong>
+  <a href="../LIBRARY.md">简体中文</a> · <a href="../en/LIBRARY.md">English</a> · <strong>繁體中文</strong>
 </p>
 
 # 📚 資料庫(Library)

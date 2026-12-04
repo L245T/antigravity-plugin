@@ -761,7 +761,9 @@
     "Copy code": "复制代码",
     "Clear filter": "清除筛选",
     "Filter conversations": "筛选对话",
-    "Export conversation": "导出对话"
+    "Export conversation": "导出对话",
+    "Hide snow": "隐藏飘雪",
+    "Show snow": "显示飘雪"
   },
   "zh-TW": {
     "New Conversation": "新增對話",
@@ -1525,6 +1527,8 @@
     "Copy code": "複製程式碼",
     "Clear filter": "清除篩選",
     "Filter conversations": "篩選對話",
-    "Export conversation": "匯出對話"
+    "Export conversation": "匯出對話",
+    "Hide snow": "隱藏飄雪",
+    "Show snow": "顯示飄雪"
   }
 }

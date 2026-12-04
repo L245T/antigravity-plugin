@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.27.0
+
+- **Antigravity 2.38.0 compatibility & selective upstream ports**:
+  - Deduplicate model provider icons when Antigravity 2.38.0 renders native leading provider icons while preserving Orchestrator fallback and reusing native provider artwork in **Manage models** and **Usage** popups (`common/model-ui.js` `1.8.5`).
+  - Hide Antigravity 2.38.0 updated native effort chevrons (`>`) in the model selector, remove `Orchestrator`'s empty leading `[data-icon]` placeholder, and include `Orchestrator` in **Manage models** with automatic migration of legacy `Orchestrator (Neon/Argon/...)` shortcuts, ordering, and preferences (`common/model-preferences.cjs`, `common/daemon.cjs`, `common/model-controls.cjs`).
+  - Reuse custom project icons/emoji on unambiguously matching project folders in Project Settings (`common/settings-navigation.js` `1.3.2`).
+  - Upgrade reviewed Cua Driver from `0.68.0` to `0.73.0` with pinned Linux, Windows, and macOS universal SHA-256 checksums (`common/computer-use-release.cjs`).
+- **Narrow composer responsive layout & FLIP transitions** (`common/model-controls.js` `1.6.15`):
+  - Dynamically detect actual single-row fit and smoothly transition via bounded GPU FLIP animation in strict priority order: full single row → balanced 2-row layout (Row 1: `+ 🐝v` left, `○ ⏱ tok/s` right; Row 2: model left, permissions + voice/send right) → collapse permission text (`自动` → shield icon) while preserving expanded button padding/spacing when space allows → shorten model prefixes (`Neon` / `Carbon` / `Hydrogen` / `Orc ...` / `Opus` / `Sonnet`, `Extra High` → `ExHigh`) → ellipsize only the model name while keeping the effort badge permanently unclipped.
+- **Usage Dashboard & Model Health Timeline fixes** (`common/transcript-reader.cjs`, `common/usage-dashboard.js` `1.0.7`):
+  - Compute per-model health success rates from full request/error totals with chronological per-model outcome sampling and wire **Model Health Timeline** to active Time Range and Project filters.
+  - Offset the full-screen dashboard below the native macOS titlebar with `-webkit-app-region: no-drag` so top-right `×` / `↻` buttons are always clickable, and intercept the top-left native Back (`←`) button (plus `Cmd+[` / `Alt+ArrowLeft`) to close the dashboard cleanly.
+- **Seasonal `Hide snow` localization & right-click reveal** (`common/native-locales.json`, `common/native-i18n.js` `1.2.6`, `common/native-workarounds.js` `1.0.6`):
+  - Localize `Hide snow` / `Show snow` (`隐藏飘雪` / `显示飘雪` & `隱藏飄雪` / `顯示飄雪`), suppress hover pop-in by default, and reveal the toggle only on right-click inside the top snow animation area strictly above the outer composer workspace bar.
+- **Independent repository docs restructure & `AGENTS.md` update**:
+  - Promote Simplified Chinese to the default primary language across root `README.md`, `{macos,linux,windows}/README.md`, and `docs/*.md`, moving English to `*.en.md` / `docs/en/*.md` (updating `common/computer-use-settings.js` `1.5.5` doc links and `tests/macos.test.cjs`).
+  - Refresh repo phrasing and upstream/community acknowledgements after detaching from the upstream fork, and document origin/selective-porting/doc-language rules in `AGENTS.md`.
+
 ## 1.26.1
 
 - Fix reasoning-effort dock thumb jumping back to `Low` (`index 0`) on `scroll` or `resize` events when opening the model selector while `High` (or another non-first level) is active (`common/model-controls.js` `1.6.6`): initialize `current.activeIndex` on mount and derive reposition snapping directly from the slider's active index.

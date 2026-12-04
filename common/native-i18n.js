@@ -1,7 +1,7 @@
 /* Safe, reversible zh/zh-TW localization for native Antigravity UI chrome. */
 (() => {
   "use strict";
-  const VERSION = "1.2.5";
+  const VERSION = "1.2.6";
   let catalogs = globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   delete globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   if (globalThis.__AGPANativeI18n?.version === VERSION) {
@@ -258,6 +258,8 @@
     "Reload",
     "Working",
     "Thinking",
+    "Hide snow",
+    "Show snow",
     "Worked",
     "Expand",
     "Collapse",

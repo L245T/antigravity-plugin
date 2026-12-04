@@ -1,7 +1,7 @@
 /* Unified model/effort controls embedded inside the native model selector panel. */
 (() => {
   "use strict";
-  const VERSION = "1.6.6";
+  const VERSION = "1.6.15";
   if (globalThis.__AGModelControls?.version === VERSION) return;
   globalThis.__AGModelControls?.destroy();
   const rules = globalThis.__AGPA_MODEL_CONTROLS__;
@@ -147,8 +147,15 @@
     "data-agpa-composer-footer",
     "data-agpa-footer-flat",
     "data-agpa-footer-model",
+    "data-agpa-model-compact-mode",
     "data-agpa-footer-permission",
+    "data-agpa-perm-expanded",
+    "data-agpa-perm-compact",
     "data-agpa-footer-tail",
+    "data-agpa-footer-tail-start",
+    "data-agpa-footer-busy",
+    "data-agpa-footer-two-row",
+    "data-agpa-speed-compact",
     "data-agpa-effort-suffix",
     "data-agpa-effort-preview-hide",
     "data-agpa-effort-tone",
@@ -2399,6 +2406,423 @@
     }
   }
 
+  const permWidthCache = new Map();
+  const modelWidthCache = new Map();
+  const speedWidthCache = new Map();
+  const observedFooters = new WeakSet();
+  const footerFlipState = new WeakMap();
+  const footerActiveAnims = new WeakMap();
+  let footerDensityRaf = 0;
+  function reducedMotion() {
+    return Boolean(
+      globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+    );
+  }
+  function footerAnimItems(footer) {
+    const items = [];
+    const seen = new Set();
+    const push = (el) => {
+      if (!el || seen.has(el) || el.hidden || !el.getClientRects().length)
+        return;
+      seen.add(el);
+      items.push(el);
+    };
+    const addBtn = footer.querySelector(
+      "button:not([data-agpa-effort-ui]):not([data-agpa-model-ui]):not([data-agpa-footer-model]):not([data-agpa-footer-permission]):not([data-agpa-context-budget]):not([data-agpa-speed-pill])",
+    );
+    if (addBtn && !addBtn.closest("[data-agpa-footer-tail]")) push(addBtn);
+    push(footer.querySelector(".agpa-multi-agent"));
+    push(
+      footer.querySelector(
+        ".agpa-context-pill, [data-testid=context-usage-indicator]",
+      ),
+    );
+    push(footer.querySelector(".agpa-speed-pill"));
+    push(footer.querySelector("[data-agpa-footer-model]"));
+    push(footer.querySelector("[data-agpa-footer-permission]"));
+    for (const tail of footer.querySelectorAll("[data-agpa-footer-tail]"))
+      push(tail);
+    return items;
+  }
+  function measureFooterPositions(footer, items) {
+    const fRect = footer.getBoundingClientRect();
+    const map = new Map();
+    for (const el of items) {
+      const r = el.getBoundingClientRect();
+      map.set(el, {
+        x: r.left - fRect.left,
+        y: r.top - fRect.top,
+        w: r.width,
+      });
+    }
+    return map;
+  }
+  function animateFooterFlip(footer, prevRects, nextRects, items) {
+    if (!prevRects || reducedMotion() || document.visibilityState === "hidden")
+      return;
+    const footerW = footer.getBoundingClientRect().width;
+    for (const el of items) {
+      const prev = prevRects.get(el);
+      const cur = nextRects.get(el);
+      if (!prev || !cur || typeof el.animate !== "function") continue;
+      // Keep the FLIP starting position strictly within the current footer bounds
+      // so elements glide smoothly without ever flying outside the composer border.
+      const maxStartX = Math.max(0, footerW - cur.w);
+      const startX = Math.max(0, Math.min(prev.x, maxStartX));
+      const dx = startX - cur.x;
+      const dy = Math.max(-44, Math.min(44, prev.y - cur.y));
+      if (Math.abs(dx) < 2 && Math.abs(dy) < 2) continue;
+      const anim = el.animate(
+        [
+          { transform: `translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0)` },
+          { transform: "translate3d(0,0,0)" },
+        ],
+        {
+          duration: 210,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          fill: "none",
+        },
+      );
+      footerActiveAnims.set(el, anim);
+      anim.onfinish = () => {
+        if (footerActiveAnims.get(el) === anim) footerActiveAnims.delete(el);
+      };
+    }
+  }
+  function estimateTextWidth(text) {
+    let width = 0;
+    for (const ch of String(text || ""))
+      width += ch.charCodeAt(0) > 0x7f ? 13 : 7.2;
+    return Math.ceil(width);
+  }
+  function estimatePermExtra(text) {
+    return Math.max(36, 18 + estimateTextWidth(text));
+  }
+  function shortVariantName(raw) {
+    const name = String(raw || "").trim();
+    if (!name) return "";
+    const gemini = /^Gemini\s+\d+(?:\.\d+)?\s+(.+)$/i.exec(name);
+    if (gemini) return gemini[1].trim();
+    const claude = /^Claude\s+(Opus|Sonnet|Haiku)(?:\s+[\d.]+.*)?$/i.exec(name);
+    if (claude) return claude[1];
+    const claudeOther = /^Claude\s+(.+)$/i.exec(name);
+    if (claudeOther) return claudeOther[1].trim();
+    return name;
+  }
+  function shortModelName(selection) {
+    if (!selection?.base) return "";
+    const base = selection.base.trim();
+    if (/^Orchestrator$/i.test(base)) {
+      const masterShort = shortVariantName(selection.master || "");
+      return masterShort ? "Orc " + masterShort : "Orc";
+    }
+    const legacyOrch = /^Orchestrator\s*\(([^)]+)\)$/i.exec(base);
+    if (legacyOrch) {
+      const inner = shortVariantName(legacyOrch[1]);
+      return inner ? "Orc " + inner : "Orc";
+    }
+    return shortVariantName(base);
+  }
+  function modelSelectionKey(selection) {
+    if (!selection?.base) return "";
+    return `${selection.base}|${selection.master || ""}|${selection.effortLabel || ""}`;
+  }
+  function estimateFullModelWidth(selection) {
+    if (!selection?.base) return 140;
+    const parts = [selection.base];
+    if (selection.master) parts.push(selection.master);
+    if (selection.effortLabel) parts.push(selection.effortLabel);
+    return 52 + estimateTextWidth(parts.join(" "));
+  }
+  function syncCompactModelLabel(model, selection, active) {
+    if (!model?.isConnected) return;
+    if (!active || !selection?.base) {
+      model.removeAttribute("data-agpa-model-compact-mode");
+      model.querySelector(":scope > [data-agpa-model-compact]")?.remove();
+      return;
+    }
+    const nativeLabel = model.querySelector(
+      ":scope > span:not([data-agpa-model-ui]):not([data-icon])",
+    );
+    if (!nativeLabel) {
+      model.removeAttribute("data-agpa-model-compact-mode");
+      model.querySelector(":scope > [data-agpa-model-compact]")?.remove();
+      return;
+    }
+    const shortName = shortModelName(selection);
+    const effortLabel = selection.effortLabel || "";
+    const compactEffortLabel = /^Extra\s+High$/i.test(effortLabel)
+      ? "ExHigh"
+      : effortLabel;
+    const tone = effortTone(effortLabel);
+    let compact = model.querySelector(":scope > [data-agpa-model-compact]");
+    if (!compact) {
+      compact = element("span", {
+        "data-agpa-model-ui": "",
+        "data-agpa-model-compact": "",
+        "aria-hidden": "true",
+      });
+    }
+    let nameNode = compact.querySelector(".agpa-compact-name");
+    if (!nameNode) {
+      nameNode = element("span", { class: "agpa-compact-name" });
+      compact.prepend(nameNode);
+    }
+    if (nameNode.textContent !== shortName) nameNode.textContent = shortName;
+    let effortNode = compact.querySelector(".agpa-compact-effort");
+    if (compactEffortLabel) {
+      if (!effortNode) {
+        effortNode = element("span", { class: "agpa-compact-effort" });
+        compact.append(effortNode);
+      }
+      if (effortNode.textContent !== compactEffortLabel)
+        effortNode.textContent = compactEffortLabel;
+      effortNode.setAttribute("data-agpa-effort-tone", tone);
+    } else {
+      effortNode?.remove();
+    }
+    if (compact.previousElementSibling !== nativeLabel)
+      nativeLabel.after(compact);
+    if (model.getAttribute("data-agpa-model-compact-mode") !== "compact") {
+      model.setAttribute("data-agpa-model-compact-mode", "compact");
+    }
+  }
+  function syncFooterDensity(footer, animate = false) {
+    if (!footer?.isConnected) return;
+    const permission = footer.querySelector("[data-agpa-footer-permission]");
+    const model = footer.querySelector("[data-agpa-footer-model]");
+    if (!model) {
+      footer.style.removeProperty("--agpa-row2-reserve");
+      return;
+    }
+    const cs = getComputedStyle(footer);
+    const availW =
+      footer.clientWidth -
+      (parseFloat(cs.paddingLeft) || 0) -
+      (parseFloat(cs.paddingRight) || 0);
+    if (availW <= 0) return;
+
+    const prevState = footerFlipState.get(footer);
+    const selection = selectedModel(model);
+    const modelKey = modelSelectionKey(selection);
+    const wasModelCompact = model.hasAttribute("data-agpa-model-compact-mode");
+
+    const tails = [
+      ...footer.querySelectorAll("[data-agpa-footer-tail]"),
+    ].filter((n) => !n.hidden && n.getClientRects().length);
+    const tailW =
+      tails.reduce((sum, n) => sum + n.getBoundingClientRect().width, 0) +
+      Math.max(0, tails.length - 1) * 4;
+
+    const labelText = permission ? (permission.textContent || "").trim() : "";
+    const hasPerm = Boolean(permission && labelText);
+    const isPermExpanded = Boolean(
+      permission &&
+      (availW > 400
+        ? !permission.hasAttribute("data-agpa-perm-compact")
+        : permission.hasAttribute("data-agpa-perm-expanded")),
+    );
+    const curPermW = permission ? permission.getBoundingClientRect().width : 0;
+    if (hasPerm && isPermExpanded && curPermW > 36) {
+      permWidthCache.set(labelText, Math.ceil(curPermW));
+    }
+
+    const wasTwoRow = footer.hasAttribute("data-agpa-footer-two-row");
+    const wasSpeedCompact = footer.hasAttribute("data-agpa-speed-compact");
+    const speedPill = footer.querySelector(".agpa-speed-pill");
+    const hasSpeed = Boolean(
+      speedPill && !speedPill.hidden && speedPill.getClientRects().length,
+    );
+    const speedValText =
+      speedPill?.querySelector(".agpa-speed-pill-val")?.textContent.trim() ||
+      "";
+    if (hasSpeed && !wasSpeedCompact) {
+      const curSpeedW = speedPill.getBoundingClientRect().width;
+      if (curSpeedW > 34) {
+        speedWidthCache.set(speedValText || "default", Math.ceil(curSpeedW));
+      }
+    }
+    const fullSpeedW = hasSpeed
+      ? speedWidthCache.get(speedValText || "default") ||
+        Math.max(40, 26 + estimateTextWidth(speedValText) + 14)
+      : 0;
+
+    let leftBaseW = 0;
+    const leftNodes = [];
+    const addBtn = footer.querySelector(
+      "button:not([data-agpa-effort-ui]):not([data-agpa-model-ui]):not([data-agpa-footer-model]):not([data-agpa-footer-permission]):not([data-agpa-context-budget]):not([data-agpa-speed-pill])",
+    );
+    if (
+      addBtn &&
+      !addBtn.closest("[data-agpa-footer-tail]") &&
+      !addBtn.hidden &&
+      addBtn.getClientRects().length
+    ) {
+      leftNodes.push(addBtn);
+    }
+    const multiAgent = footer.querySelector(".agpa-multi-agent");
+    if (multiAgent && !multiAgent.hidden && multiAgent.getClientRects().length)
+      leftNodes.push(multiAgent);
+    const ctxPill = footer.querySelector(
+      ".agpa-context-pill, [data-testid=context-usage-indicator]",
+    );
+    if (ctxPill && !ctxPill.hidden && ctxPill.getClientRects().length)
+      leftNodes.push(ctxPill);
+    for (const node of leftNodes) {
+      leftBaseW += node.getBoundingClientRect().width + 4;
+    }
+
+    if (!wasModelCompact && modelKey) {
+      const modelRectW = model.getBoundingClientRect().width;
+      let extraClip = 0;
+      for (const sp of model.querySelectorAll("span")) {
+        if (sp.scrollWidth > sp.clientWidth + 1) {
+          extraClip = Math.max(extraClip, sp.scrollWidth - sp.clientWidth);
+        }
+      }
+      const measuredModelW = Math.max(
+        model.scrollWidth || 0,
+        modelRectW + extraClip,
+      );
+      if (
+        extraClip === 0 &&
+        (model.scrollWidth || 0) <= model.clientWidth + 1 &&
+        measuredModelW > 0
+      ) {
+        modelWidthCache.set(modelKey, Math.ceil(measuredModelW));
+      }
+    }
+
+    const fullModelW =
+      modelWidthCache.get(modelKey) || estimateFullModelWidth(selection);
+    const fullPermW = hasPerm
+      ? permWidthCache.get(labelText) ||
+        Math.max(curPermW, 28) + estimatePermExtra(labelText)
+      : 0;
+    const compactPermW = hasPerm ? Math.min(Math.max(curPermW, 24), 32) : 0;
+
+    const singleRowRightW = fullModelW + (hasPerm ? fullPermW + 4 : 0) + tailW;
+    const singleRowFullW =
+      leftBaseW + (hasSpeed ? fullSpeedW + 4 : 0) + singleRowRightW + 18;
+
+    let nextTwoRow;
+    let nextSpeedCompact;
+    let nextPermExpanded;
+    let nextPermCompact;
+    let nextModelCompact;
+
+    if (availW >= singleRowFullW + (wasTwoRow ? 12 : 0)) {
+      // Single row with full speed value visible
+      nextTwoRow = false;
+      nextSpeedCompact = false;
+      nextPermExpanded = availW <= 400 && hasPerm;
+      nextPermCompact = false;
+      nextModelCompact = false;
+      footer.style.removeProperty("--agpa-row2-reserve");
+    } else {
+      // Directly switch to two balanced rows when single row runs out of space:
+      // 2 rows -> collapse "自动" -> shorten model prefix (keep effort) -> ellipsize model name
+      nextTwoRow = true;
+      nextSpeedCompact =
+        hasSpeed &&
+        availW < leftBaseW + fullSpeedW + (wasSpeedCompact ? 16 : 6);
+      const gapBudget = hasPerm ? 14 : 10;
+      let permReserve;
+      // Tier 0: full model + full permission label
+      const tier0Margin = isPermExpanded ? 4 : 14;
+      if (
+        hasPerm &&
+        availW >= fullModelW + fullPermW + tailW + gapBudget + tier0Margin
+      ) {
+        nextPermExpanded = availW <= 400;
+        nextPermCompact = false;
+        nextModelCompact = false;
+        permReserve = fullPermW;
+      } else if (
+        // Tier 1: collapse permission label first ("自动" -> shield only), keep full model
+        availW >=
+        fullModelW +
+          compactPermW +
+          tailW +
+          gapBudget +
+          (wasModelCompact ? 12 : 2)
+      ) {
+        nextPermExpanded = false;
+        nextPermCompact = hasPerm;
+        nextModelCompact = false;
+        permReserve = compactPermW;
+      } else {
+        // Tier 2 & 3: keep permission compact, shorten model prefix (e.g. Neon / Orc Neon / Opus),
+        // keep effort unclipped, and ellipsize only the model name if still tight.
+        nextPermExpanded = false;
+        nextPermCompact = hasPerm;
+        nextModelCompact = true;
+        permReserve = compactPermW;
+      }
+      footer.style.setProperty(
+        "--agpa-row2-reserve",
+        Math.ceil(permReserve + tailW + gapBudget) + "px",
+      );
+    }
+
+    footer.toggleAttribute("data-agpa-footer-two-row", nextTwoRow);
+    footer.toggleAttribute("data-agpa-speed-compact", nextSpeedCompact);
+    if (permission) {
+      permission.toggleAttribute("data-agpa-perm-expanded", nextPermExpanded);
+      permission.toggleAttribute("data-agpa-perm-compact", nextPermCompact);
+    }
+    syncCompactModelLabel(model, selection, nextModelCompact);
+
+    const tierKey = `${nextTwoRow ? 2 : 1}|${nextSpeedCompact ? "sc" : "sf"}|${nextPermExpanded ? "pe" : nextPermCompact ? "pc" : "pn"}|${nextModelCompact ? "mc" : "mf"}`;
+    const items = footerAnimItems(footer);
+    const shouldFlip = Boolean(
+      animate && prevState && prevState.tierKey !== tierKey,
+    );
+    let fromRects = prevState?.rects;
+    if (shouldFlip) {
+      const fRect = footer.getBoundingClientRect();
+      const merged = new Map(prevState.rects);
+      for (const el of items) {
+        const active = footerActiveAnims.get(el);
+        if (active) {
+          const r = el.getBoundingClientRect();
+          merged.set(el, {
+            x: r.left - fRect.left,
+            y: r.top - fRect.top,
+            w: r.width,
+          });
+          active.cancel();
+          footerActiveAnims.delete(el);
+        }
+      }
+      fromRects = merged;
+    }
+    const nextRects = measureFooterPositions(footer, items);
+    if (shouldFlip) {
+      animateFooterFlip(footer, fromRects, nextRects, items);
+    }
+    footerFlipState.set(footer, {
+      tierKey,
+      rects: nextRects,
+    });
+  }
+  function scheduleFooterDensity() {
+    if (footerDensityRaf || stopped) return;
+    footerDensityRaf = requestAnimationFrame(() => {
+      footerDensityRaf = 0;
+      if (stopped) return;
+      for (const footer of document.querySelectorAll(
+        "[data-agpa-composer-footer]",
+      )) {
+        syncFooterDensity(footer, true);
+      }
+    });
+  }
+  const footerResizeObserver =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver(() => scheduleFooterDensity())
+      : null;
+
   function apply() {
     scheduled = false;
     if (stopped) return;
@@ -2422,12 +2846,44 @@
       if (layout) {
         mark(layout.footer, "data-agpa-composer-footer");
         for (const node of layout.flatten) mark(node, "data-agpa-footer-flat");
-        for (const node of layout.tail) mark(node, "data-agpa-footer-tail");
+        let tailStarted = false;
+        let tailButtons = 0;
+        for (const node of layout.tail) {
+          mark(node, "data-agpa-footer-tail");
+          if (!node.hidden) {
+            tailButtons += node.matches?.("button")
+              ? 1
+              : node.querySelectorAll?.("button:not([hidden])").length || 0;
+          }
+          if (!tailStarted && !node.hidden) {
+            mark(node, "data-agpa-footer-tail-start");
+            tailStarted = true;
+          } else {
+            node.removeAttribute("data-agpa-footer-tail-start");
+          }
+        }
+        layout.footer.toggleAttribute(
+          "data-agpa-footer-busy",
+          tailButtons >= 3,
+        );
         mark(trigger, "data-agpa-footer-model");
         if (permission) mark(permission, "data-agpa-footer-permission");
+        if (!layout.footer.querySelector(":scope > [data-agpa-footer-break]")) {
+          layout.footer.append(
+            element("span", {
+              "data-agpa-footer-break": "",
+              "aria-hidden": "true",
+            }),
+          );
+        }
+        if (footerResizeObserver && !observedFooters.has(layout.footer)) {
+          observedFooters.add(layout.footer);
+          footerResizeObserver.observe(layout.footer);
+        }
       }
       syncSwarm(trigger);
       paintTriggerEffort(trigger, selection);
+      if (layout) syncFooterDensity(layout.footer);
     }
     for (const [trigger, control] of swarmControls) {
       if (trigger.isConnected && swarm.editorFor(trigger)) continue;
@@ -3046,11 +3502,42 @@
 
   const style = element("style");
   style.textContent = `
-  [data-agpa-composer-footer]{align-items:center!important;gap:4px!important;flex-wrap:wrap}
+  [data-agpa-composer-footer]{container-name:input-footer;container-type:inline-size;align-items:center!important;justify-content:flex-start!important;gap:4px!important;flex-wrap:wrap}
   [data-agpa-footer-flat]{display:contents!important}
-  [data-agpa-footer-model]{order:20;margin-inline-start:auto!important;height:28px!important;display:inline-flex!important;align-items:center!important;gap:5px!important;color:var(--foreground,#0a0a0c)!important;font-size:12px!important;line-height:16px!important;font-weight:500;max-width:min(62%,380px)!important}
-  [data-agpa-footer-permission]{order:25}
-  [data-agpa-footer-tail]{order:40}
+  [data-agpa-footer-break]{display:none}
+  [data-agpa-footer-model]{order:20;margin-inline-start:auto!important;height:28px!important;display:inline-flex!important;align-items:center!important;gap:5px!important;color:var(--foreground,#0a0a0c)!important;font-size:12px!important;line-height:16px!important;font-weight:500;max-width:min(56%,360px)!important;min-width:0;white-space:nowrap!important;overflow:hidden}
+  [data-agpa-footer-permission]{order:25;flex-shrink:0}
+  [data-agpa-footer-tail]{order:40;flex-shrink:0}
+  [data-agpa-composer-footer][data-agpa-speed-compact] .agpa-multi-agent-arrow{width:16px!important}
+  [data-agpa-composer-footer][data-agpa-speed-compact] .agpa-speed-pill{width:26px!important;padding:0!important;gap:0!important}
+  [data-agpa-composer-footer][data-agpa-speed-compact] .agpa-speed-pill-val{display:none!important}
+  [data-agpa-composer-footer][data-agpa-footer-two-row] .agpa-context-pill,
+  [data-agpa-composer-footer][data-agpa-footer-two-row] [data-testid=context-usage-indicator]{margin-inline-start:auto!important}
+  [data-agpa-composer-footer][data-agpa-footer-two-row]:not(:has(.agpa-context-pill,[data-testid=context-usage-indicator])) .agpa-speed-pill{margin-inline-start:auto!important}
+  [data-agpa-composer-footer][data-agpa-footer-two-row] [data-agpa-footer-break]{display:block!important;flex:0 0 100%!important;height:0!important;margin-block:-2px!important;order:18!important;pointer-events:none!important}
+  [data-agpa-composer-footer][data-agpa-footer-two-row] [data-agpa-footer-model]{margin-inline-start:0!important;max-width:calc(100% - var(--agpa-row2-reserve,110px))!important;min-width:0!important}
+  [data-agpa-composer-footer][data-agpa-footer-two-row]:has([data-agpa-footer-permission]) [data-agpa-footer-model]{max-width:calc(100% - var(--agpa-row2-reserve,178px))!important}
+  [data-agpa-composer-footer][data-agpa-footer-two-row] [data-agpa-footer-permission]{margin-inline-start:auto!important}
+  [data-agpa-composer-footer][data-agpa-footer-two-row]:not(:has([data-agpa-footer-permission])) [data-agpa-footer-tail-start]{margin-inline-start:auto!important}
+  @container input-footer (max-width: 400px){
+    .agpa-multi-agent-arrow{width:16px!important}
+    [data-agpa-footer-permission][data-agpa-perm-expanded]{width:auto!important;min-width:max-content!important;padding-inline:8px!important;gap:4px!important}
+    [data-agpa-footer-permission][data-agpa-perm-expanded] span:not(.sr-only):not([hidden]):not([data-agpa-model-ui]){display:inline!important;animation:agpa-footer-fade .18s cubic-bezier(.22,1,.36,1)}
+    [data-agpa-footer-permission][data-agpa-perm-expanded] svg:not(.sr-only):not([hidden]):not([data-agpa-model-ui]){display:inline-block!important}
+  }
+  @keyframes agpa-footer-fade{from{opacity:0;transform:translateX(-3px)}to{opacity:1;transform:none}}
+  [data-agpa-footer-model][data-agpa-model-compact-mode] > span:not([data-agpa-model-ui]):not([data-icon]){display:none!important}
+  [data-agpa-footer-model][data-agpa-model-compact-mode] > :is(svg,img,[data-icon]){flex-shrink:0!important}
+  [data-agpa-model-compact]{display:inline-flex!important;align-items:center;gap:4px;min-width:0;flex:0 1 auto;overflow:hidden;animation:agpa-footer-fade .18s cubic-bezier(.22,1,.36,1)}
+  .agpa-compact-name{min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .agpa-compact-effort{flex:0 0 auto!important;white-space:nowrap!important}
+  [data-agpa-footer-permission][data-agpa-perm-compact]{width:28px!important;padding-inline:0!important;justify-content:center!important}
+  [data-agpa-footer-permission][data-agpa-perm-compact] span:not([data-icon]):not(:has(svg)){display:none!important}
+  [data-agpa-footer-permission][data-agpa-perm-compact] > svg:last-of-type:not(:first-of-type){display:none!important}
+  [data-agpa-footer-permission][data-agpa-perm-compact][aria-disabled=true]::after{display:none!important}
+  @media (prefers-reduced-motion:reduce){
+    [data-agpa-footer-permission][data-agpa-perm-expanded] span,[data-agpa-model-compact]{animation:none!important}
+  }
   [data-agpa-effort-suffix],[data-agpa-effort-preview-hide]{display:none!important}
   [data-agpa-master-label]{color:var(--muted-foreground,#71717a);font-weight:400}
   [data-agpa-effort-tone=neutral]{color:var(--muted-foreground,#71717a);font-weight:500}
@@ -3063,8 +3550,9 @@
   [data-testid=model-selector-panel] [data-testid=model-selector-effort-group]+span.shrink-0:not(.rounded-full,[data-tooltip-id]):not(:has(*)),
   [data-agpa-native-model-row] [data-testid=model-selector-effort-group]+span{display:none!important}
   [data-testid=model-selector-panel] [role=menuitem]:has([data-testid=model-selector-effort-group]):not([data-agpa-keep-effort-chevron])
-  > span:has(> svg path[d^="M517.85-480l-184-184"]){display:none!important}
-  body:has([data-testid=model-selector-panel]) [data-testid=orchestrator-picker-row] > span:has(> svg path[d^="M517.85-480l-184-184"]){
+  > span:is(.opacity-50:has(>svg),:has(> svg path[d^="M517.85-480"])){display:none!important}
+  [data-testid=model-selector-orchestrator] > span:is(.opacity-50:has(>svg),:has(> svg path[d^="M517.85-480"])){display:none!important}
+  body:has([data-testid=model-selector-panel]) [data-testid=orchestrator-picker-row] > span:is(.opacity-50:has(>svg),:has(> svg path[d^="M517.85-480"])){
     visibility:hidden!important;pointer-events:none!important
   }
   body:has([data-testid=model-selector-panel]) [data-testid=orchestrator-picker-row] > span > span.shrink-0:not(:has(*)),
@@ -3160,16 +3648,16 @@
           return false;
         return (
           target?.closest(
-            "[data-testid=model-selector-trigger],[data-testid=model-selector-panel],[role=menu],[role=dialog],[contenteditable=true]",
+            "[data-testid=model-selector-trigger],[data-testid=model-selector-panel],[data-agpa-composer-footer],[role=menu],[role=dialog],[contenteditable=true]",
           ) ||
           nodes.some(
             (node) =>
               node.nodeType === 1 &&
               (node.matches(
-                "[data-testid=model-selector-trigger],[data-testid=model-selector-panel],[data-testid=permissions-selector-trigger],[role=menu],[role=dialog],[contenteditable=true]",
+                "[data-testid=model-selector-trigger],[data-testid=model-selector-panel],[data-testid=permissions-selector-trigger],[data-agpa-context-budget],[data-agpa-speed-pill],[role=menu],[role=dialog],[contenteditable=true]",
               ) ||
                 node.querySelector(
-                  "[data-testid=model-selector-trigger],[data-testid=model-selector-panel],[data-testid=permissions-selector-trigger],[role=menu],[role=dialog],[contenteditable=true]",
+                  "[data-testid=model-selector-trigger],[data-testid=model-selector-panel],[data-testid=permissions-selector-trigger],[data-agpa-context-budget],[data-agpa-speed-pill],[role=menu],[role=dialog],[contenteditable=true]",
                 )),
           )
         );
@@ -3223,6 +3711,14 @@
     }),
     destroy() {
       stopped = true;
+      if (footerDensityRaf) cancelAnimationFrame(footerDensityRaf);
+      footerDensityRaf = 0;
+      footerResizeObserver?.disconnect();
+      for (const footer of document.querySelectorAll(
+        "[data-agpa-composer-footer]",
+      )) {
+        footer.style.removeProperty("--agpa-row2-reserve");
+      }
       clearTimeout(suppressTriggerTimer);
       clearTimeout(settingsProbeTimer);
       suppressTriggerClick = null;
@@ -3245,8 +3741,11 @@
         clearPreview(trigger);
         trigger.querySelector("[data-agpa-master-label]")?.remove();
         trigger.querySelector("[data-agpa-effort-inline]")?.remove();
+        trigger.querySelector(":scope > [data-agpa-model-compact]")?.remove();
       }
       style.remove();
+      for (const node of document.querySelectorAll("[data-agpa-footer-break]"))
+        node.remove();
       for (const { group, menu, error } of swarmControls.values()) {
         group.remove();
         menu.remove();

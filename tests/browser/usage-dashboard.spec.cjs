@@ -480,3 +480,46 @@ test("home overview card auto-hides in short windows so composer stays visible a
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(home).toBeVisible();
 });
+
+test("dashboard offsets below native titlebar, closes cleanly on X, and intercepts top-left Back button", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.evaluate(() => {
+    window.__nativeBackClicks = 0;
+    const bar = document.createElement("div");
+    bar.style.cssText =
+      "position:fixed;top:0;left:0;right:0;height:44px;display:flex;align-items:center;padding:0 12px;z-index:60";
+    const backBtn = document.createElement("button");
+    backBtn.type = "button";
+    backBtn.setAttribute("aria-label", "Go Back");
+    backBtn.textContent = "←";
+    backBtn.onclick = () => {
+      window.__nativeBackClicks++;
+    };
+    const rightToolbar = document.createElement("div");
+    rightToolbar.dataset.testid = "pane-titlebar-toolbar";
+    rightToolbar.style.marginLeft = "auto";
+    bar.append(backBtn, rightToolbar);
+    document.body.prepend(bar);
+    globalThis.__AGUsageDashboard.open();
+  });
+
+  const dash = page.locator("[data-agpa-usage-dashboard]");
+  await expect(dash).toBeVisible();
+  const topPx = await dash.evaluate((el) =>
+    parseFloat(getComputedStyle(el).top),
+  );
+  expect(topPx).toBeGreaterThanOrEqual(40);
+
+  // Clicking top-left Back closes the dashboard without firing native back handler
+  await page.getByRole("button", { name: "Go Back" }).click();
+  await expect(dash).toHaveCount(0);
+  expect(await page.evaluate(() => window.__nativeBackClicks)).toBe(0);
+
+  // Reopen and close via top-right X button
+  await page.evaluate(() => globalThis.__AGUsageDashboard.open());
+  await expect(dash).toBeVisible();
+  await dash.getByRole("button", { name: "Close" }).click();
+  await expect(dash).toHaveCount(0);
+});

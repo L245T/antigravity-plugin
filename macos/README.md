@@ -1,18 +1,18 @@
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a>
+  <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="README.zh-TW.md">繁體中文</a>
 </p>
 
-# Antigravity Plugin on macOS
+# Antigravity Plugin macOS使用指南
 
-Full macOS port of [Antigravity Plugin](https://github.com/L245T/antigravity-plugin) (derived from [Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)) for Apple Silicon (`arm64`) and Intel (`x64`) Macs.
+面向Apple Silicon(`arm64`)与Intel(`x64`)Mac的[Antigravity Plugin](../README.md)完整适配指南（衍生自[Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)，现作为独立仓库维护）。
 
-## Requirements
+## 环境要求
 
-- Official **Google Antigravity** macOS app installed at `/Applications/Antigravity.app` (or `~/Applications/Antigravity.app`).
-- No separate Node.js installation is required at runtime — the helper uses Antigravity's bundled Electron Node runtime (`ELECTRON_RUN_AS_NODE=1`).
-- The official `Antigravity.app` bundle, `app.asar`, code signature, and conversation database are **never modified**.
+- 已安装官方**Google Antigravity** macOS应用（默认位于`/Applications/Antigravity.app`或`~/Applications/Antigravity.app`）。
+- 运行时无需额外安装Node.js —— 后台助手直接使用Antigravity内置Electron Node运行时（`ELECTRON_RUN_AS_NODE=1`）。
+- 官方`Antigravity.app`包体、`app.asar`、代码签名与对话数据库**绝不会被修改**。
 
-## Install
+## 安装步骤
 
 ```bash
 git clone https://github.com/L245T/antigravity-plugin.git
@@ -21,56 +21,55 @@ chmod +x macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
 ./macos/install.sh --launch
 ```
 
-Useful installer options:
+常用安装选项：
 
-- `--app-path "/path/to/Antigravity.app"`: select a non-standard official app location.
-- `--source-sync`: link `~/Applications/Antigravity (Customized).app` to your local git checkout so reopening the app incrementally syncs changed runtime files on launch (no need to re-run `install.sh` after pulling updates).
-- `--no-app-wrapper` / `--no-launchd`: skip building the wrapper app or LaunchAgent.
+- `--app-path "/path/to/Antigravity.app"`：指定非默认位置的官方Antigravity路径。
+- `--source-sync`：将`~/Applications/Antigravity (Customized).app`关联到当前本地仓库，此后拉取更新或修改代码后只需重新打开应用即可自动增量同步，无需手动重跑`install.sh`。
+- `--no-app-wrapper` / `--no-launchd`：跳过创建包装`.app`或LaunchAgent。
 
-### Standalone Self-Installing `.app` / `.dmg`
+### 独立自安装`.app` / `.dmg`打包
 
-`Antigravity (Customized).app` embeds the plugin payload and `macos/bootstrap.cjs`. On first launch (or when updated), it installs/syncs into `~/Library/Application Support/antigravity-plugin/runtime` automatically while refusing to downgrade a newer runtime installed via in-app Plugin Updates.
+`Antigravity (Customized).app`已内置插件运行时与`macos/bootstrap.cjs`，首次打开或文件变更时自动同步到`~/Library/Application Support/antigravity-plugin/runtime`，且内置防降级保护（不会覆盖应用内自动更新过的更高版本）：
 
 ```bash
 ./macos/build-app.sh --output ./dist --dmg
-# Optional Apple Developer signing:
+# 如需使用Apple Developer证书签名：
 ./macos/build-app.sh --output ./dist --sign "Developer ID Application: Your Name (TEAMID)" --dmg
 ```
 
-## Launching Antigravity with the Plugin
+## 启动方式
 
-After installation, launch **Antigravity (Customized)** from:
+安装完成后，可通过以下任意方式启动**Antigravity (Customized)**：
 
-- **Spotlight** (`Cmd+Space` → `Antigravity (Customized)`)
-- **Finder / Launchpad** (`~/Applications/Antigravity (Customized).app`)
-- **Terminal**: `./macos/start.sh`
+- **聚焦搜索(Spotlight)**：`Cmd+Space`搜索`Antigravity (Customized)`
+- **访达 / 启动台**：打开`~/Applications/Antigravity (Customized).app`
+- **终端**：运行`./macos/start.sh`
 
 > [!NOTE]
-> Opening the stock `/Applications/Antigravity.app` directly does not enable local remote debugging (`--remote-debugging-port=0`), so the plugin will not attach until Antigravity is started via **Antigravity (Customized)**. If stock Antigravity is already running, quit it (`Cmd+Q`) first, then open **Antigravity (Customized)**.
+> 直接打开原版`/Applications/Antigravity.app`不会启用本地调试通道（`--remote-debugging-port=0`），因此插件不会自动附着。若原版Antigravity已在运行，请先按`Cmd+Q`完全退出，再通过**Antigravity (Customized)**启动。
 
-## Features on macOS
+## macOS特性与适配
 
-- **Native macOS UI & i18n**: Grouped card styling with `(plugin)` badges, light-mode polish, `System` / `简体中文` / `繁體中文` / `English` selector, 446+ native UI translations, and Agent planning/title language sync.
-- **Instant Gemini switching**: Background silent prewarm (default ON) with a dynamic top-bar **Gemini / Antigravity** toggle.
-- **Dynamic Dock & monochrome menu bar tray icons**: Attaches briefly via local loopback inspector (`--inspect=127.0.0.1:0`, closed immediately after setup) to update the Dock icon (`app.dock.setIcon`) and monochrome macOS template menu bar icon (`setTemplateImage(true)`).
-- **Autostart & helper daemon**: Managed via user LaunchAgents (`com.antigravity-plugin.helper.plist` and `com.antigravity-plugin.autostart.plist`).
-- **External browser**: Detects Brave, Chrome, Edge, Vivaldi, Opera, and Chromium in `/Applications` and `~/Applications` and connects via Chrome DevTools MCP without extensions.
-- **Computer Use**: Downloads and verifies the official macOS universal `cua-driver` binary (`cua-driver-rs-0.68.0-darwin-universal-binary.tar.gz`) running via `cua-driver mcp --direct`, with one-click **Accessibility** and **Screen Recording** System Settings buttons. See [Computer Use Guide](../docs/COMPUTER_USE.md).
-- **Plugin updates**: Verified `darwin-universal` updates from `L245T/antigravity-plugin` with `launchctl` restart and rollback. See [Plugin Updates](../docs/UPDATES.md).
-
-## Data Locations
-
-- Config & state: `~/Library/Application Support/antigravity-plugin/`
-- Installed runtime: `~/Library/Application Support/antigravity-plugin/runtime/`
-- Official Antigravity profile: `~/Library/Application Support/Antigravity/`
-- LaunchAgents:
+- **原生macOS视觉与界面汉化**：所有插件设置区统一为原生Antigravity分组卡片样式并标注`(plugin)`标签；支持简体中文 / 繁體中文 / English下拉切换、720+条原生界面汉化与Agent规划/标题语言联动。
+- **Gemini同窗与热静默预热**：默认在后台静默预热Gemini视图，切入后顶部栏按钮自动变为**Antigravity**一键返回。
+- **动态Dock与单色菜单栏托盘图标**：通过本地回环临时调试通道（`--inspect=127.0.0.1:0`，附着完成后立即关闭）实时同步macOS程序坞彩色图标(`app.dock.setIcon`)与原生单色模板菜单栏图标（`setTemplateImage(true)`）。
+- **开机自启与后台守护**：使用标准用户级LaunchAgent管理：
   - `~/Library/LaunchAgents/com.antigravity-plugin.helper.plist`
   - `~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`
+- **外部浏览器**：自动发现`/Applications`与`~/Applications`中的Brave、Chrome、Edge、Vivaldi、Opera、Chromium，免扩展接入Chrome DevTools MCP。
+- **电脑操作(Computer use)**：自动下载并校验官方macOS通用架构驱动(`cua-driver-rs-0.73.0-darwin-universal-binary.tar.gz`)，以直连模式(`--direct`)运行，并在设置页内置**辅助功能**与**录屏与系统录音**快捷跳转按钮。详见[电脑操作指南](../docs/COMPUTER_USE.md)。
+- **插件自动更新**：支持通过`L245T/antigravity-plugin`的`darwin-universal`发行包检查与安全更新，详见[插件更新说明](../docs/UPDATES.md)。
 
-## Disable / Stop
+## 本地数据路径
+
+- 配置与状态：`~/Library/Application Support/antigravity-plugin/`
+- 已安装运行时：`~/Library/Application Support/antigravity-plugin/runtime/`
+- 官方Antigravity配置：`~/Library/Application Support/Antigravity/`
+
+## 停用与停止
 
 ```bash
 ./macos/disable.sh
 ```
 
-This stops the helper daemon, removes the LaunchAgents, and restores native icons while keeping your preferences and Gemini session.
+该命令会停止后台守护进程、移除LaunchAgent并恢复原生图标，同时完整保留你的个人偏好设置与Gemini登录会话。

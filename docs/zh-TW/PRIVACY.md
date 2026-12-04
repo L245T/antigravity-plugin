@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="../PRIVACY.md">English</a> · <a href="../zh/PRIVACY.md">简体中文</a> · <strong>繁體中文</strong>
+  <a href="../PRIVACY.md">简体中文</a> · <a href="../en/PRIVACY.md">English</a> · <strong>繁體中文</strong>
 </p>
 
 # 🔒 隱私與資料邊界

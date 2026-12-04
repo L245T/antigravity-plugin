@@ -1,29 +1,29 @@
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a>
+  <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="README.zh-TW.md">繁體中文</a>
 </p>
 
-# 🐧 Linux installation and desktop integration
+# 🐧 Linux安装与桌面集成指南
 
-For quick setup, see the [README](../README.md). Shared settings and sessions are covered in the [configuration guide](../docs/CONFIGURATION.md).
+快速上手请参阅[主README](../README.md)，共享配置与会话说明请参阅[配置参考](../docs/CONFIGURATION.md)。
 
-## Tested Linux setup
+## 已测试Linux环境
 
-- Official Antigravity AppImage for Linux x86-64. See the platform table in the [main README](../README.md) for the tested version.
-- Zorin OS with **GNOME Shell 46**, Wayland, Zorin taskbar, and Zorin AppIndicator.
-- Node.js **22+**, with built-in `fetch` and `WebSocket`.
-- Python 3 with PyGObject/Gio, a user systemd session, `update-desktop-database`, and `gtk-update-icon-cache`.
+- 官方Antigravity Linux x86-64 AppImage（具体测试版本请参阅[主README](../README.md)平台说明表）。
+- Zorin OS（**GNOME Shell 46**、Wayland、Zorin任务栏与Zorin AppIndicator）。
+- Node.js **22+**（需内置`fetch`与`WebSocket`）。
+- Python 3（带PyGObject/Gio）、用户级systemd会话、`update-desktop-database`与`gtk-update-icon-cache`。
 
-The integration uses a loopback debugging endpoint. From Antigravity 2.33.0, the plugin enables it explicitly in the detected application launcher and its owned login launcher. Other app versions, packaging formats, desktop environments, and future Google UI changes may require adjustments. Tray customization is detected at runtime and is optional; it is not claimed to work on every Linux tray implementation.
+插件通过本机回环调试端口附着渲染层。从Antigravity 2.33.0起，插件会在检测到的应用启动器及其自管登录启动项中显式启用本机调试参数。其他应用版本、打包格式、桌面环境或后续Google界面变动可能需要相应调整。托盘图标自定义会在运行时按环境自动检测且为可选项，不承诺覆盖所有Linux托盘实现。
 
-## Install on Linux
+## 在Linux上安装
 
-Install the latest official Antigravity AppImage first.
+请先安装最新版官方Antigravity AppImage。
 
-Linux discovery first reads valid Antigravity `.desktop` entries in the XDG user and system applications directories. It accepts executable AppImages with the AppImage header, including quoted paths and launcher arguments. System launchers are represented by a user override; system files are not edited.
+Linux自动发现会优先读取XDG用户与应用系统目录中有效的Antigravity `.desktop`条目，接受带AppImage文件头的可执行文件（兼容带引号路径及启动参数）。对系统级启动器仅创建用户级覆盖条目，不会修改系统文件。
 
-If there is no matching launcher, discovery checks common AppImage locations (`~/.local/opt`, `~/.local/bin`, `~/Applications`, `~/AppImages`, and the configured download folder). A unique image gets a user launcher when desktop integration is applied. Multiple distinct images are not resolved by guessing a version.
+若未找到匹配启动器，发现逻辑会继续扫描常见AppImage目录（`~/.local/opt`、`~/.local/bin`、`~/Applications`、`~/AppImages`及系统下载目录）。仅当存在唯一镜像时才会自动生成用户启动器，遇到多个不同镜像时不会猜测版本。
 
-To choose an installation explicitly, run `systemctl --user edit antigravity-plugin.service` and add:
+如需手动指定安装路径，可运行`systemctl --user edit antigravity-plugin.service`并添加：
 
 ```ini
 [Service]
@@ -31,9 +31,9 @@ Environment="AGPA_APPIMAGE=/absolute/path/Antigravity.AppImage"
 Environment="AGPA_DESKTOP_FILE=/absolute/path/antigravity.desktop"
 ```
 
-The launcher must point directly to that AppImage. Quoted paths and arguments are preserved. The plugin appends `--remote-debugging-address=127.0.0.1 --remote-debugging-port=0` when no debugging port is already configured. Disabling restores the prior command if it still matches the plugin-managed value. After saving, restart the helper with `systemctl --user restart antigravity-plugin.service`. Explicit invalid selections are reported rather than replaced with another app. Missing/ambiguous desktop detection leaves the other plugin controls available.
+启动器需直接指向该AppImage（保留引号路径与既有参数）。若尚未配置调试端口，插件会自动追加`--remote-debugging-address=127.0.0.1 --remote-debugging-port=0`；停用时若命令仍匹配插件托管值则自动还原。保存后执行`systemctl --user restart antigravity-plugin.service`重启助手。若显式指定的路径无效会直接报错，而不会悄悄回退到其他应用；即使未检测到桌面启动器，其余共享控件依然保持可用。
 
-After an Antigravity AppImage update, the automatic restart can omit the launcher’s local debugging flags. When the plugin shows a desktop notification, finish your work, choose **Quit** from Antigravity’s menu, then reopen it from the applications menu. The plugin reconnects automatically.
+官方Antigravity AppImage更新后自动重启时可能会遗漏本机调试启动参数。看到插件桌面通知后，请先保存当前工作，从Antigravity菜单选择**退出(Quit)**，再从应用菜单重新打开，插件即可自动重连。
 
 ```bash
 git clone https://github.com/L245T/antigravity-plugin.git
@@ -41,80 +41,80 @@ cd antigravity-plugin
 ./linux/install.sh
 ```
 
-To enable launch-time incremental sync from your local repository (so pulling updates no longer requires re-running `install.sh`), install with `--source-sync` and launch via `linux/start.sh`:
+如需在每次启动时从本地仓库自动增量同步（拉取新代码后无需重复执行`install.sh`），安装时加上`--source-sync`并通过`linux/start.sh`启动：
 
 ```bash
 ./linux/install.sh --source-sync
 ~/.local/share/antigravity-plugin/linux/start.sh
 ```
 
-Running `./linux/start.sh` directly from a cloned or unpacked repository also self-installs on first launch and skips copying when files are unchanged (never downgrading a newer in-app update).
+直接从克隆或解压后的仓库运行`./linux/start.sh`也会在首次启动时自动完成安装，文件未变化时跳过拷贝（且内置防降级保护，绝不会覆盖应用内已更新的更高版本）。
 
-The installer uses the current `node` executable and creates a user service. No root privileges or npm dependencies are required. Keep the selected Node.js runtime available.
+安装脚本会使用当前`node`可执行文件并创建用户级systemd服务，无需root权限或额外npm依赖，请保持所选Node.js运行时可用。
 
 ```bash
 systemctl --user status antigravity-plugin.service
 journalctl --user -u antigravity-plugin.service -n 30 --no-pager
 ```
 
-Open Antigravity from the detected application launcher. If it was already running without debugging, close and reopen it once after installation. The helper waits when the app is closed and reapplies the UI additions to new windows. After an in-app Antigravity update restarts without launch arguments, reopen it from that launcher.
+安装后请通过检测到的应用启动器打开Antigravity。若此前已在无调试参数状态下运行，请先完全关闭再重新打开一次。应用关闭期间后台助手会自动等待，并在新窗口打开时重新应用UI增强。
 
-The shared controls are available in the same locations across macOS, Linux, and Windows:
+跨平台共享功能入口与macOS、Windows保持一致：
 
-- **Settings → Appearance:** Antigravity, Gemini, or Dynamic icons; interface language selector (**System / English / 简体中文 / 繁體中文**) with zero-flicker reversible native UI localization (720+ strings, live timers, tooltips, and built-in slash/mention menus) and optional **Sync agent planning & title language**.
-- **Settings → Application → Startup:** startup view, Remember last view, **Preload Gemini in background** (with bidirectional input auto-focus when switching views), launch at sign-in, and optional **Fix known native UI issues** toggle (default on).
-- **Settings → Application → Plugin updates:** automatic/manual updates and reversible plugin enable/pause toggle.
-- **Settings → Shortcuts:** configurable view switching (`Ctrl+Alt+G` by default), including reset and disable.
-- **Composer & Model Picker:** streamlined model rows with automatic group dividers, spring-physics draggable snap reasoning-effort dock, and quick multi-agent mode selector.
-- **Project ⋯ → Edit:** project icons, emoji, colors, and search.
+- **设置 → 外观**：固定Antigravity/Gemini或动态图标；语言选择器（**跟随系统/English/简体中文/繁體中文**），支持零闪烁可逆原生界面汉化（720+条文案、实时计时器、浮层提示及内置`/`与`@`菜单）及可选**同步Agent规划、状态与对话标题语言**。
+- **设置 → 应用 → 启动**：启动视图、记住上次视图、**后台预热Gemini**（切屏双向自动聚焦输入框）、登录桌面自启以及可选**修复已知原生界面问题**开关（默认开启）。
+- **设置 → 应用 → 插件更新**：自动/手动更新检查与可逆启停开关。
+- **设置 → 快捷键**：可自定义视图切换快捷键（默认`Ctrl+Alt+G`），支持重设与禁用。
+- **输入框与模型选择器**：精简模型行与自动分组细线、苹果物理弹簧拖动吸附思考档位选择器（点选/拖动后保持展开）以及多Agent模式快捷切换。
+- **项目 ⋯ → 编辑**：自定义项目图标、Emoji、颜色与搜索。
 
-## How the Linux live icons work
+## Linux动态图标工作原理
 
-The launcher keeps its application identity and uses a stable icon file. Compatibility paths and the existing Antigravity icons in the user's hicolor theme are updated as needed. Original images are retained for restoration; Gemini's source assets are separate from the mutable display files.
+启动器保留原有应用身份并使用稳定的图标文件路径，按需同步兼容路径及用户hicolor主题中的现有Antigravity图标；原始图片完整备份以便还原，Gemini源素材与可变显示文件隔离存放。
 
-GNOME can retain an old icon even after files change. To invalidate that cache, the helper briefly selects an empty internal theme inheriting the current icon theme, then restores the original preference. Its recovery record also handles an interrupted refresh, and a concurrent theme change by the user is respected. No shell restart is needed.
+GNOME在图标文件更新后仍可能保留缓存。后台助手会短暂切换到一个继承当前主题的空内部主题再恢复原偏好，以无感刷新图标缓存（无需重启Shell），并记录恢复状态以兼容中断或用户并发切主题的场景。
 
-Tray support uses the existing Zorin/GNOME AppIndicator `custom-icons` setting for Antigravity's indicator ID. It preserves other indicators and records the previous Antigravity override. It does not replace the native tray process or its menu.
+托盘支持复用Zorin/GNOME AppIndicator的`custom-icons`设置来匹配Antigravity指示器ID，保留其他应用指示器并备份原有覆盖项，不替换原生托盘进程或菜单。
 
-## Linux files and data
+## Linux本地文件与数据路径
 
 ```text
-~/.local/share/antigravity-plugin/       installed code and icon assets
+~/.local/share/antigravity-plugin/       已安装代码与图标资源
 ~/.config/antigravity-plugin/projects.json
 ~/.config/antigravity-plugin/app.json
-~/.config/antigravity-plugin/session.json  last view only
+~/.config/antigravity-plugin/session.json  仅记录上次视图
 ~/.config/antigravity-plugin/icon-originals/
 ~/.config/antigravity-plugin/asset-originals/
 ~/.config/antigravity-plugin/tray-settings-original.json
 ~/.config/antigravity-plugin/installation.json
 ~/.config/antigravity-plugin/bootstrap-state.json
 ~/.config/systemd/user/antigravity-plugin.service
-~/.config/autostart/antigravity-plugin.desktop  only while enabled
-~/.config/Antigravity/Partitions/agpa-gemini/         Chromium-managed Gemini session
+~/.config/autostart/antigravity-plugin.desktop  仅启用自启时存在
+~/.config/Antigravity/Partitions/agpa-gemini/         Chromium托管的Gemini独立会话
 ```
 
-Project files, conversation databases, and the official AppImage are not patched. The icon selection updates the local launcher and icon assets; autostart updates only this project's marked startup entry.
+项目文件、对话数据库与官方AppImage均不被修改。图标设置仅更新本地启动器与图标资源；开机自启仅维护本插件标记的启动项。
 
-Preferences and icon backups are local and excluded from this repository. Do not delete the original-icon backups if you want exact restoration.
+个人偏好与原始图标备份保存在本地且不纳入仓库。如需精确还原原始图标，请勿删除`icon-originals/`备份目录。
 
-## Update, disable, restore on Linux
+## 在Linux上更新、停用与还原
 
-After updating the source:
+拉取最新代码后运行：
 
 ```bash
 ./linux/install.sh
 ```
 
-The installer preserves already-open Antigravity/Gemini documents while restarting the helper. If an app update changes its DOM, preload APIs, debugging endpoint, or packaging, the integration may need an updated patch.
+安装脚本在重启后台助手时会尽量保留已打开的Antigravity/Gemini页面。若官方应用更新导致DOM、preload接口、调试端口或打包结构变化，可能需要同步更新插件适配。
 
-To remove the active integration and restore original desktop/tray icons:
+如需停用插件并还原原始桌面与托盘图标：
 
 ```bash
 ./linux/disable.sh
 ```
 
-This disables the helper and this project's desktop autostart entry. Code, preferences, icon backups, and Google's persistent web session remain on disk for later use. Disabling removes the embedded view, so save or send any Gemini draft before doing so.
+该操作会停止后台助手并移除本插件的开机自启项；代码、偏好设置、图标备份与Google持久化网页会话仍保留在磁盘以便后续重新启用。停用会卸载内嵌Gemini视图，操作前请先保存或发送未提交的Gemini草稿。
 
-## 🖱️ Computer use
+## 🖱️ 电脑操作(Computer use)
 
-Open **Settings → Computer use** for optional Cua Driver installation, entire-desktop or selected-application access, MCP checks and disconnection. See the [computer-use guide](../docs/COMPUTER_USE.md) for setup, OS permissions and validation limits.
+打开**设置 → 电脑操作**即可按需安装Cua Driver、选择整个桌面或选定应用访问范围、执行MCP自检或断开连接。完整配置步骤、系统权限与限制请参阅[电脑操作指南](../docs/COMPUTER_USE.md)。

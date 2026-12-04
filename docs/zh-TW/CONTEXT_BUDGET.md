@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="../CONTEXT_BUDGET.md">English</a> · <a href="../zh/CONTEXT_BUDGET.md">简体中文</a> · <strong>繁體中文</strong>
+  <a href="../CONTEXT_BUDGET.md">简体中文</a> · <a href="../en/CONTEXT_BUDGET.md">English</a> · <strong>繁體中文</strong>
 </p>
 
 # 🧭 上下文視窗(Context window)

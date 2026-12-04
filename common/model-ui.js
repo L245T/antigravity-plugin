@@ -1,28 +1,75 @@
 /* Decorate native model/permission controls; never change their selection or policy. */
 (()=>{
- 'use strict';const VERSION='1.8.2';
+ 'use strict';const VERSION='1.8.5';
  if(globalThis.__AGModelUI?.version===VERSION)return;
  globalThis.__AGModelUI?.destroy();
- const i=globalThis.__AGPAI18n,providerFor=globalThis.__AGPAProviderFor,permissionFor=globalThis.__AGPAPermissionFor,assets=globalThis.__AGPA_LAB_ICONS__;
+ const i=globalThis.__AGPAI18n,providerFor=globalThis.__AGPAProviderFor,permissionFor=globalThis.__AGPAPermissionFor,migrateOrchestrator=globalThis.__AGPAMigrateOrchestrator,assets=globalThis.__AGPA_LAB_ICONS__;
  let preferences=globalThis.__AGPA_MODEL_PREFERENCES__||{version:1,models:{}};
- for(const key of ['__AGPAProviderFor','__AGPAPermissionFor','__AGPA_LAB_ICONS__','__AGPA_MODEL_PREFERENCES__'])delete globalThis[key];
- const pending=new Map(),originalOrders=new WeakMap(),seenPanels=new WeakSet();let stopped=false,scheduled=0,showHidden=false,known=[],dialog=null,saving=false,error='';
+ for(const key of ['__AGPAProviderFor','__AGPAPermissionFor','__AGPAMigrateOrchestrator','__AGPA_LAB_ICONS__','__AGPA_MODEL_PREFERENCES__'])delete globalThis[key];
+ const pending=new Map(),originalOrders=new WeakMap(),seenPanels=new WeakSet(),nativeProviderIcons=new Map();let stopped=false,scheduled=0,showHidden=false,known=[],dialog=null,saving=false,error='';
  function node(tag,attrs={},...children){const e=document.createElement(tag);e.dataset.agpaModelUi='';for(const[k,v]of Object.entries(attrs))if(k==='text')i.set(e,v);else e.setAttribute(k,v);for(const child of children)e.append(child);return e;}
  function setAttr(e,k,v){if(e.getAttribute(k)!==v)e.setAttribute(k,v);}
+ function hasNativeLeadingIcon(root) {
+  const walk = (parent) => {
+   for (const child of parent.childNodes) {
+    if (child.nodeType === Node.TEXT_NODE) {
+     if ((child.nodeValue || '').trim()) return false;
+     continue;
+    }
+    if (child.nodeType !== Node.ELEMENT_NODE) continue;
+    if (
+     child.hasAttribute('data-agpa-model-ui') ||
+     child.hasAttribute('data-agpa-effort-ui') ||
+     child.hasAttribute('data-tooltip-id') ||
+     child.hidden
+    ) {
+     continue;
+    }
+    const tag = child.tagName.toLowerCase();
+    if (tag === 'svg' || tag === 'img') {
+     return getComputedStyle(child).display !== 'none';
+    }
+    if (child.childElementCount === 0 && !(child.textContent || '').trim()) {
+     const cs = getComputedStyle(child);
+     if (
+      cs.display !== 'none' &&
+      ((cs.backgroundImage && cs.backgroundImage !== 'none') ||
+       (cs.maskImage && cs.maskImage !== 'none') ||
+       (cs.webkitMaskImage && cs.webkitMaskImage !== 'none'))
+     ) {
+      return true;
+     }
+     continue;
+    }
+    const nested = walk(child);
+    if (nested !== null) return nested;
+   }
+   return null;
+  };
+  return walk(root) === true;
+ }
  function mark(element, name) {
   const provider = providerFor(name);
+  const nativeIcon = element.querySelector('[data-testid=model-selector-icon]:not([data-agpa-model-ui])');
+  if (nativeIcon && provider) nativeProviderIcons.set(provider, nativeIcon.cloneNode(true));
   const key = /^\s*Orchestrator\b/i.test(name) && assets.orchestrator ? 'orchestrator' : provider;
-  const icons = assets[key] ? [key] : [];
+  const icons = nativeIcon || hasNativeLeadingIcon(element) ? [] : (assets[key] ? [key] : []);
   const current = [...element.querySelectorAll(':scope > [data-agpa-lab]')];
-  if (current.length === icons.length && current.every((img, n) => img.dataset.agpaIcon === icons[n])) return;
+  const source = nativeProviderIcons.get(key)?.getAttribute('src') || assets[key];
+  if (current.length === icons.length && current.every((img, n) => img.dataset.agpaIcon === icons[n] && img.getAttribute('src') === source)) return;
   for (const img of current) img.remove();
   element.prepend(...icons.map(icon => {
-   const image = node('img', {src:assets[icon], alt:'', width:'16', height:'16',
+   const image = node('img', {src:source, alt:'', width:'16', height:'16',
     'aria-hidden':'true', class:'agpa-lab-icon'});
    image.dataset.agpaLab = provider;
    image.dataset.agpaIcon = icon;
    return image;
   }));
+ }
+ function hideOrchestratorPlaceholder(element) {
+  for (const placeholder of element.querySelectorAll(':scope > [data-icon]:empty,:scope > span > [data-icon]:empty')) {
+   setAttr(placeholder, 'data-agpa-orchestrator-placeholder', '');
+  }
  }
  // The element identifies a Gemini 4 variant. Its use case comes from the DeepMind model cards.
  const geminiVariants = new Map([
@@ -52,7 +99,7 @@
    const signature=labs.join(' ');let icons=heading.querySelector(':scope > [data-agpa-quota-logos]');
    if(icons?.dataset.agpaQuotaLogos===signature)continue;
    icons?.remove();icons=node('span',{'data-agpa-quota-logos':signature,'aria-hidden':'true',class:'agpa-quota-logos'});
-   for(const lab of labs)if(assets[lab])icons.append(node('img',{src:assets[lab],alt:'',width:'16',height:'16',class:'agpa-lab-icon'}));
+   for(const lab of labs)if(assets[lab])icons.append(node('img',{src:nativeProviderIcons.get(lab)?.getAttribute('src')||assets[lab],alt:'',width:'16',height:'16',class:'agpa-lab-icon'}));
    heading.prepend(icons);setAttr(heading,'data-agpa-quota-heading','');
   }
  }
@@ -80,7 +127,7 @@
   finally{saving=false;schedule();paintDialog();}
   return !error;
  }
- function entries(panel){return [...panel.querySelectorAll('[data-testid=model-selector-item],[data-testid=model-selector-effort-group]')].map(e=>({row:e.closest('[role=menuitem]'),name:e.dataset.modelLabel||e.dataset.modelBase})).filter(e=>e.row&&e.name);}
+ function entries(panel){return [...panel.querySelectorAll('[data-testid=model-selector-item],[data-testid=model-selector-effort-group],[data-testid=model-selector-orchestrator]')].map(e=>({row:e.closest('[role=menuitem]'),name:e.dataset.modelLabel||e.dataset.modelBase||(e.dataset.testid==='model-selector-orchestrator'?'Orchestrator':null)})).filter(e=>e.row&&e.name);}
  function applyGroupDividers(panel) {
   const allRows = [...panel.querySelectorAll('[role=menuitem]')];
   for (const row of allRows) row.removeAttribute('data-agpa-group-divider');
@@ -433,7 +480,8 @@
  function decorateAutomationModels() {
   for (const control of document.querySelectorAll(automationPickers)) {
    // Read the native label only. The other child is the chevron or checkmark.
-   const label = control.querySelector(':scope > :not([data-agpa-model-ui]):not(svg)');
+   const label = [...control.querySelectorAll(':scope > :not([data-agpa-model-ui]):not(svg):not(img)')].find(el => el.textContent.trim()) ||
+    control.querySelector(':scope > :not([data-agpa-model-ui]):not(svg):not(img)');
    mark(control, label?.textContent || control.textContent);
   }
  }
@@ -442,6 +490,7 @@
   for (const row of document.querySelectorAll(orchestratorRows)) {
    if (row.dataset.testid === 'model-selector-orchestrator') {
     mark(row, row.dataset.modelLabel || 'Orchestrator');
+    hideOrchestratorPlaceholder(row);
     continue;
    }
    const name = row.querySelector(':scope > span > span:not([data-agpa-model-ui])')?.textContent.trim();
@@ -454,25 +503,37 @@
   scheduled=0;if(stopped)return;
   permissionColors();decorateUsage();decorateAutomationModels();decorateOrchestrator();
   for (const trigger of document.querySelectorAll('[data-testid=model-selector-trigger]')) {
-   const label = trigger.querySelector(':scope > span:not([data-agpa-model-ui])');
+   const label = trigger.querySelector(':scope > span:not([data-agpa-model-ui]):not([data-icon])') ||
+    [...trigger.querySelectorAll(':scope > span:not([data-agpa-model-ui])')].find(s => s.textContent.trim()) ||
+    trigger.querySelector(':scope > span:not([data-agpa-model-ui])');
    // The native label contains the model as text and the current effort in a child span.
    if (!label) continue;
    const name = [...label.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join('').trim() || label.textContent.trim();
    mark(trigger,name);
    decorateVariant(trigger,name);
+   if (name === 'Orchestrator') hideOrchestratorPlaceholder(trigger);
+   else for (const placeholder of trigger.querySelectorAll('[data-agpa-orchestrator-placeholder]')) placeholder.removeAttribute('data-agpa-orchestrator-placeholder');
   }
   for(const panel of document.querySelectorAll('[data-testid=model-selector-panel]')){
    const models=entries(panel);if(!models.length)continue;known=models.map(({name})=>name);
+   if(known.includes('Orchestrator')&&migrateOrchestrator&&!saving){
+    const migrated=migrateOrchestrator(preferences);
+    if(migrated!==preferences){
+     preferences=migrated;
+     saving=true;
+     requestPreference(null,'migrateOrchestrator',true).then(next=>{preferences=next;}).catch(()=>{error='Could not save model preferences. Try again.';}).finally(()=>{saving=false;schedule();paintDialog();});
+    }
+   }
    const displayOrder = orderedNames(known);
    if(!seenPanels.has(panel)){seenPanels.add(panel);showHidden=false;}
-   updateAnnouncements(panel,models);
+   if(!saving)updateAnnouncements(panel,models);
    const header=panel.querySelector('[data-testid=model-selector-header]');
    if(header&&!header.querySelector('[data-agpa-model-manage]')){
     const manage=node('button',{type:'button','data-agpa-model-manage':'',class:'agpa-model-manage',text:'Manage models'});
     manage.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();document.querySelector('[data-testid=model-selector-trigger][aria-expanded=true]')?.click();openDialog();});header.append(manage);
    }
    for(const {row,name}of models){
-    mark(row,name);decorateVariant(row,name);const c=choice(name);setAttr(row,'data-agpa-model-key',name);setAttr(row,'data-agpa-model-other',String(c.hidden));setAttr(row,'data-agpa-model-hidden',String(c.hidden&&!showHidden));
+    mark(row,name);decorateVariant(row,name);if(name==='Orchestrator')hideOrchestratorPlaceholder(row);const c=choice(name);setAttr(row,'data-agpa-model-key',name);setAttr(row,'data-agpa-model-other',String(c.hidden));setAttr(row,'data-agpa-model-hidden',String(c.hidden&&!showHidden));
     if(!originalOrders.has(row))originalOrders.set(row,row.style.order);
     const position = displayOrder.indexOf(name);
     const order = preferences.order?.length ? String(c.hidden ? position + 2 : position - displayOrder.length) : c.hidden?'2':c.favorite?'-1':originalOrders.get(row);if(row.style.order!==order)row.style.order=order;
@@ -623,7 +684,7 @@
   }
  }
  const style=node('style',{text:`
- [data-agpa-picker-quota],[data-agpa-picker-quota-divider],[data-agpa-seen-new]{display:none!important}
+ [data-agpa-picker-quota],[data-agpa-picker-quota-divider],[data-agpa-seen-new],[data-agpa-orchestrator-placeholder]{display:none!important}
  [data-agpa-picker-quota-shell]{padding-top:0!important;padding-bottom:0!important;margin-top:0!important;margin-bottom:0!important;min-height:0!important}
  [data-agpa-picker-quota-shell=none]{border-top-width:0!important;border-bottom-width:0!important}
  [data-agpa-picker-quota-shell=keep-bottom]{border-top-width:0!important}
@@ -673,7 +734,7 @@
  [data-testid=permissions-selector-trigger][data-agpa-permission]:is(:disabled,[aria-disabled=true],[data-disabled]),[data-testid=permissions-selector-trigger][data-agpa-permission]:is(:disabled,[aria-disabled=true],[data-disabled]) *{opacity:1!important}
  [data-testid=permissions-selector-trigger][data-agpa-permission]:hover:not(:disabled):not([aria-disabled=true]){background:var(--secondary,rgba(10,10,12,.06))!important}
  [data-testid=permissions-selector-trigger][aria-disabled=true]::after{content:"";display:inline-block;width:14px;height:14px;flex-shrink:0;background-color:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center/14px 14px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center/14px 14px no-repeat}
- @container input-footer (max-width:400px){[data-testid=permissions-selector-trigger][aria-disabled=true]::after{display:none}}
+ @container input-footer (max-width:400px){[data-testid=permissions-selector-trigger][aria-disabled=true]:not([data-agpa-perm-expanded])::after{display:none}}
  [data-testid^=permissions-preset-option-][data-agpa-permission]>[data-icon],[data-testid^=permissions-preset-option-][data-agpa-permission]>span.flex.min-w-0>span:first-child{color:color-mix(in srgb,var(--foreground,#eee) 18%,var(--agpa-permission))!important}
 
  .agpa-standalone-usage{box-sizing:border-box;position:fixed;z-index:10000;width:296px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:12px 14px;border:1px solid var(--border,rgba(10,10,12,.1));border-radius:12px;background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font:12px/1.45 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;box-shadow:0 10px 28px rgba(0,0,0,.11)}.agpa-standalone-usage header{display:flex;align-items:center;justify-content:space-between;color:var(--muted-foreground,#71717a);padding:0 0 8px;border-bottom:1px solid var(--border,rgba(10,10,12,.08));margin-bottom:8px;font-weight:500}.agpa-quota-refresh{border:0;background:transparent;color:inherit;cursor:pointer;font:16px/1 system-ui;padding:2px 5px;border-radius:6px}.agpa-quota-refresh:hover{background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c)}.agpa-quota-refresh:disabled{opacity:.4}.agpa-standalone-usage section+section{margin-top:10px;padding-top:10px;border-top:1px solid var(--border,rgba(10,10,12,.08))}.agpa-standalone-usage strong{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:0 0 6px;color:var(--foreground,#0a0a0c)}.agpa-quota-row{display:flex;flex-direction:column;gap:4px;padding:3px 0}.agpa-quota-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.agpa-quota-label{color:var(--secondary-foreground,#3f3f46);font-size:11.5px}.agpa-quota-meta{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap}.agpa-quota-value{font-weight:600;font-size:11.5px}.agpa-quota-meta small{font-size:10.5px;color:var(--muted-foreground,#71717a)}.agpa-quota-bar{height:4px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.08));overflow:hidden}.agpa-quota-bar-fill{display:block;height:100%;border-radius:999px;transition:width .25s ease}.agpa-quota-row[aria-disabled=true]{opacity:.5}.agpa-quota-dash-btn{margin-top:10px;padding:7px 2px 1px;width:100%;border:0;border-top:1px solid var(--border,rgba(10,10,12,.08));background:transparent;color:var(--muted-foreground,#71717a);display:flex;align-items:center;justify-content:space-between;font:500 11.5px/1.3 system-ui,-apple-system,sans-serif;cursor:pointer}.agpa-quota-dash-btn:hover{color:var(--foreground,#0a0a0c)}
@@ -686,6 +747,6 @@
  document.addEventListener('pointerdown',usageOutside,true);
  window.addEventListener('resize',positionUsage);
  window.addEventListener('keydown',keyboard,true);const unsubscribe=i.subscribe(()=>{schedule();paintDialog();});
- globalThis.__AGModelUI={version:VERSION,openUsage,leaveUsage,getQuota,quotaReset,formatQuotaWindow,entries,nameForShortcut,showUnavailable,setEffort:(name,value)=>save(name,'effort',value),setPreferences(next){preferences=next;schedule();paintDialog();},status:()=>({known:[...known],preferences,saving,error}),onResult(id,ok,next){const p=pending.get(id);if(!p)return;clearTimeout(p.timer);pending.delete(id);ok?p.resolve(next):p.reject(Error('save'));},destroy(){stopped=true;clearTimeout(noticeTimer);document.removeEventListener('pointerdown',usageOutside,true);window.removeEventListener('resize',positionUsage);closeUsage();observer.disconnect();unsubscribe();window.removeEventListener('keydown',keyboard,true);for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('closed'));}pending.clear();dialog?.close();dialog?.remove();style.remove();for(const attr of ['data-agpa-picker-quota','data-agpa-picker-quota-shell','data-agpa-picker-quota-divider','data-agpa-seen-new','data-agpa-group-divider'])for(const e of document.querySelectorAll('['+attr+']'))e.removeAttribute(attr);for(const e of document.querySelectorAll('[data-agpa-model-key]')){e.style.order=originalOrders.get(e)||'';e.removeAttribute('data-agpa-model-key');e.removeAttribute('data-agpa-model-hidden');e.removeAttribute('data-agpa-model-other');}for(const e of document.querySelectorAll('[data-agpa-quota-heading]'))e.removeAttribute('data-agpa-quota-heading');for(const e of document.querySelectorAll('[data-agpa-model-groups]'))e.removeAttribute('data-agpa-model-groups');for(const e of document.querySelectorAll('[data-agpa-permission]'))e.removeAttribute('data-agpa-permission');for(const e of document.querySelectorAll('[data-agpa-model-ui]'))e.remove();delete globalThis.__AGModelUI;}};
+ globalThis.__AGModelUI={version:VERSION,openUsage,leaveUsage,getQuota,quotaReset,formatQuotaWindow,entries,nameForShortcut,showUnavailable,setEffort:(name,value)=>save(name,'effort',value),setPreferences(next){preferences=next;schedule();paintDialog();},status:()=>({known:[...known],preferences,saving,error}),onResult(id,ok,next){const p=pending.get(id);if(!p)return;clearTimeout(p.timer);pending.delete(id);ok?p.resolve(next):p.reject(Error('save'));},destroy(){stopped=true;clearTimeout(noticeTimer);document.removeEventListener('pointerdown',usageOutside,true);window.removeEventListener('resize',positionUsage);closeUsage();observer.disconnect();unsubscribe();window.removeEventListener('keydown',keyboard,true);for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('closed'));}pending.clear();dialog?.close();dialog?.remove();style.remove();for(const attr of ['data-agpa-picker-quota','data-agpa-picker-quota-shell','data-agpa-picker-quota-divider','data-agpa-seen-new','data-agpa-group-divider','data-agpa-orchestrator-placeholder'])for(const e of document.querySelectorAll('['+attr+']'))e.removeAttribute(attr);for(const e of document.querySelectorAll('[data-agpa-model-key]')){e.style.order=originalOrders.get(e)||'';e.removeAttribute('data-agpa-model-key');e.removeAttribute('data-agpa-model-hidden');e.removeAttribute('data-agpa-model-other');}for(const e of document.querySelectorAll('[data-agpa-quota-heading]'))e.removeAttribute('data-agpa-quota-heading');for(const e of document.querySelectorAll('[data-agpa-model-groups]'))e.removeAttribute('data-agpa-model-groups');for(const e of document.querySelectorAll('[data-agpa-permission]'))e.removeAttribute('data-agpa-permission');for(const e of document.querySelectorAll('[data-agpa-model-ui]'))e.remove();delete globalThis.__AGModelUI;}};
  schedule();
 })();

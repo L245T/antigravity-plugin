@@ -1,0 +1,109 @@
+<p align="center">
+  <a href="../CONFIGURATION.md">简体中文</a> · <strong>English</strong> · <a href="../zh-TW/CONFIGURATION.md">繁體中文</a>
+</p>
+
+# Configuration and development reference
+
+See the [README](../../README.en.md), [macOS guide](../../macos/README.en.md), [Linux guide](../../linux/README.en.md) and [Windows guide](../../windows/README.en.md) for installation.
+
+## Settings
+
+![Appearance preferences](../images/preferences.png)
+
+![Application startup preferences](../images/startup.png)
+
+![Patch status and recovery](../images/integration.png)
+
+Open **Settings → Appearance** for visual and language options:
+
+- **Application icon:** fixed Antigravity, fixed Gemini, or Dynamic.
+- **Language:** native dropdown to choose **System**, **English**, **简体中文**, or **繁體中文** (prioritizing system display language), plus **Sync agent planning & title language** (maintains a marked rule in `~/.gemini/GEMINI.md` and removes it cleanly when disabled).
+
+Open **Settings → Application → Startup** for launch behavior:
+
+- **Start in:** Antigravity, Gemini, or **Remember last view**. The last view is shared across app windows and survives helper/app restarts. With no saved view, Antigravity is used.
+- **Launch at desktop sign-in:** whether the desktop should launch the app after you sign in.
+- **Preload Gemini in background:** enabled by default; silently prewarms the embedded Gemini webview after startup so the first switch is instant.
+- **Fix known native UI issues:** enabled by default; fixes macOS media-lightbox top-bar dragging, blank-viewport scroll shifts after confirmation cards, and sidebar conversation/project-folder right-click menus.
+- **Home usage overview card:** enabled by default; displays a minimalist local usage KPI card and square-cell activity heatmap centered above the new-chat composer (automatically hides in short windows `< 550px` so the composer always stays visible). Clicking sidebar **View Usage** opens the full 53-week Usage Dashboard; hovering opens the Quota popover.
+
+These choices are independent. For example, you can start in Gemini, use a fixed Antigravity icon, and keep autostart disabled.
+
+On Linux, the helper service starting with your session does **not** itself launch Antigravity. The separate autostart checkbox creates/removes its own launcher in `~/.config/autostart/`. Desktop policy or separate startup entries created outside this project can affect autostart behavior. See the [XDG autostart specification](https://specifications.freedesktop.org/autostart/latest/).
+
+In Dynamic mode, the taskbar and supported tray follow the last view reported by an app window. The icon is global to the app; multiple windows do not have separate taskbar identities.
+
+Open **Settings → Shortcuts** for the configurable window-local switch between Antigravity and Gemini (default **Ctrl+Alt+G**). Choose Change shortcut, press Ctrl+Alt or Ctrl+Shift with a letter/number, then Save shortcut. Escape cancels recording; Reset shortcut restores the default, and Disable shortcut turns the binding off. Preferences update existing native and Gemini views without reloading them. System shortcuts may take priority. It does not register an operating-system-wide shortcut, and repeated keys, input-method composition, and AltGr typing are ignored. The in-page shortcut is added only on the official Gemini origin; account sign-in pages retain the visible return button.
+
+## Models, reasoning effort and approvals
+
+Open the native model menu and use the star beside a model to pin it. **Manage models** provides Favorite/Hidden checkboxes, up/down arrows within each group, and **Reset order**. Favorites appear first; **Show hidden models** restores hidden entries in the menu. Each model row also offers a window-local Ctrl+Alt+letter shortcut. Choose the empty shortcut option to remove it. If that exact model is unavailable, the plugin displays a notice and keeps the current selection. The picker treats existing New badges as seen. Later additions keep their native New label for the first opening in which they appear. Model information and availability notices remain accessible. Use the sidebar to view usage. Gemini effort groups are organized as one family; the duplicate simple effort submenu is hidden while the custom slider is available. Complex context-window menus keep their native controls. Preferences live in the plugin's private `models.json`, separate from Antigravity model configuration.
+
+The composer groups status indicators on the left (`+`, multi-agent 🐝 **Swarm** / 🚀 **Boost** / **Teamwork**, ring-only Context Window indicator, and neutral 0–110 `tok/s` live speedometer) and action controls on the right (model/effort picker, frameless semantic-color permissions trigger that keeps full opacity while running, voice, and send). Open the model menu for the spring-physics effort dock — including dual **Orchestrator + Executor** model/effort sections with silent `Settings → Models` sync. Dragging previews a value; releasing commits it through Antigravity’s native selection. Arrow keys, Home/End and Escape work too. The plugin remembers the last chosen native effort per model in `models.json` and restores it when you select that model again. Unavailable saved levels fall back to native selection. Models without adjustable effort do not show this control; complex context-window submenus retain the full native menu. No model calls or approval changes are made when opening or adjusting these controls.
+
+The multi-agent button next to the effort control starts with 🐝 **Swarm** in every new conversation. Its arrow opens a menu with 🐝 **Swarm**, 🚀 **Boost**, and **Teamwork**. The main icon follows the native command in the draft. Clicking the active icon removes that command, while choosing another mode replaces it. The prompt and reasoning effort are preserved.
+
+The Context Window control shows an estimated token count and percentage. It uses a capacity shown in the model label when available and otherwise estimates capacity from the model family. Antigravity can compact older turns before reaching that capacity.
+
+Anthropic, Google and OpenAI icons identify recognized providers in the menu and selected-model button. Unknown providers keep their native presentation. Approval colors indicate Request Review (blue), Default (green), Auto (amber) and Turbo (red); they do not change native approval rules.
+
+## Enable or pause the plugin
+
+Use **Settings → Application → Plugin updates → Enable plugin**. Turning it off asks for confirmation, disconnects Computer use and Browser use, removes added controls and restores native icons. Preferences, conversation data, desktop startup choices and existing Gemini web contents are kept. A hidden Gemini view is parked without reloading or deleting its session/draft. A small management layer remains so the same switch can turn customizations back on, including after restarting the app. Desktop/browser access must be enabled separately; it is never silently regranted. The choice is stored in the private `plugin.json` file.
+
+**Antigravity → Check Antigravity Updates** retains the official app's action. **Check Plugin Updates** opens the plugin's settings and checks GitHub releases immediately, even when customizations are paused. Manual plugin installation is available after re-enabling; automatic update timers stop while paused.
+
+The platform disable scripts stop the helper entirely and have their existing platform-specific behavior. Use the GUI switch for reversible suspension with preferences retained.
+
+## Compatibility and recovery
+
+The helper checks native interface hooks internally and periodically restores missing controls. The Application page shows update controls and the plugin enable/disable switch; technical readiness checklists are not shown. If an upstream Antigravity update changes its interface, install a compatible plugin release or rerun the platform installer. Updating the plugin preserves preferences and open Gemini sessions.
+
+## Languages
+
+Under **Settings → Appearance → Language**, choose **System** (default, prioritizing the operating system display language), **English**, **简体中文**, or **繁體中文**. Unsupported languages fall back cleanly to English.
+
+Translations cover both plugin controls (settings, project editor, compact sidebar, tooltips, status/error messages, icon search) and **446+ native Antigravity UI strings plus dynamic chat chrome** (settings, permissions, shortcuts, sidebar, step summaries, diff bar, and placeholders). Switching back to English restores original native text without modifying any official app files. Project names, user text, and Google's website content are never translated.
+
+Optionally enable **Sync agent planning & title language** to maintain a marked block inside `~/.gemini/GEMINI.md` (with CRLF compatibility on Windows) so agent planning checklists, live status summaries, and initial conversation titles follow your chosen UI language. Disabling the toggle removes only the plugin-owned block.
+
+## Gemini sessions and switching
+
+Gemini runs in an isolated persistent webview session. User-initiated external links open in the default system browser; sign-in redirects remain in the embedded session. This does not enable popups or copy browser credentials. Returning to Antigravity keeps that guest mounted, preserving the page and unsent draft. The native app stays mounted as well.
+
+Sign in to Google inside the embedded website on first use. Browser cookies and passwords are not imported, and native Antigravity credentials are not reused. Google controls website availability, account checks, and whether embedded sign-in is accepted. A Google prompt may need the normal **Resend** action; this project does not bypass authentication.
+
+Only the return button is added to the Gemini page, in an isolated JavaScript world. The website does not receive Node.js, Antigravity's preload APIs, or the local settings bridge. Web security, context isolation, and sandboxing remain enabled. On Linux, no new debugging port is opened. On Windows, the customized launcher temporarily uses the existing main-process inspector capability on loopback for native icons, then closes it; see the [Windows integration details](../../windows/README.en.md#native-window-and-tray-icons). The project relies on [Electron's existing webview support](https://www.electronjs.org/docs/latest/api/webview-tag).
+
+## Validation
+
+```bash
+node --test tests/*.test.cjs
+node --check common/daemon.cjs
+bash -n linux/install.sh linux/disable.sh linux/start.sh macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
+python3 -m py_compile linux/refresh-icon-theme.py linux/sync-tray-icon.py
+```
+
+Automated tests cover preference migration, independent startup/icon choices, one-time/remember-last startup, session-state persistence and recovery, shortcut handling and AltGr, compatibility/recovery gates, translation coverage/placeholders, regional languages, English fallback, and updating open controls without losing input. Live checks cover switching with the shortcut from both the native page and Gemini, recovery after removing a helper stylesheet, refusing recovery when a native hook is missing, helper restarts with the last view preserved, and localized controls in all seven languages. Earlier live checks cover project appearance, compact sidebar, fixed/dynamic icons, tray, menu hiding, and XDG autostart. A full logout/login is deliberately not part of the automated checks.
+
+Windows-specific tests additionally cover path handling, native icon requests, stale-process detection, inspector-closure reporting, existing-tray preservation, and owned-autostart rollback. See [Windows validation](../../windows/README.en.md#validation-status) for actual VM coverage and remaining boundaries.
+
+This repository contains the integration source and generic tests, not personal diagnostics, account information, cookies, conversations, or feedback submission receipts.
+
+## Branding and attribution
+
+See [NOTICE.md](../../NOTICE.md) and [asset sources](../../assets/SOURCES.md). Google owns the Antigravity and Gemini branding. No rights in Google logos or the proprietary application are granted by this repository.
+
+## Source layout
+
+- `common/`: shared renderer, settings, localization, bootstrap core, preferences and runtime.
+- `macos/`: LaunchAgent helper, Dock/menu bar icon attachment, self-installing `.app` builder and shell scripts.
+- `linux/`: GNOME/tray integration, bootstrapper and Linux install/start/disable scripts.
+- `windows/`: native icon attachment, launcher, bootstrapper, autostart and PowerShell scripts.
+- `tests/`: shared and platform-adapter fixtures; `common/distribution.json` defines deployment payloads.
+
+Installation commands live in their platform folders. Owned Windows shortcuts from older installations are migrated, while deployed icon paths remain stable. Configuration directories, the service name and icon/backup paths retain their existing names so upgrades keep user preferences.
+
+## 🖱️ Computer use
+
+Open **Settings → Computer use** for optional Cua Driver installation, entire-desktop or selected-application access, MCP checks and disconnection. See the [computer-use guide](COMPUTER_USE.md) for setup, OS permissions and validation limits.

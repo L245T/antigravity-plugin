@@ -1,51 +1,35 @@
 <p align="center">
-  <strong>English</strong> · <a href="zh/PRIVACY.md">简体中文</a> · <a href="zh-TW/PRIVACY.md">繁體中文</a>
+  <strong>简体中文</strong> · <a href="en/PRIVACY.md">English</a> · <a href="zh-TW/PRIVACY.md">繁體中文</a>
 </p>
 
-# Published data
+# 🔒 隐私与数据边界
 
-The repository contains integration code, generic test fixtures and settings and user-supplied demonstration screenshots. It does not include Google or Microsoft credentials, cookies, conversations, local project configurations, feedback receipts or Windows VM images.
+本仓库仅包含插件集成代码、通用测试样例与用于文档演示的界面截图，不包含任何Google/Microsoft账号凭据、Cookie、对话记录、本地项目路径或个人隐私配置。
 
-A review of the five commits through `7951b18` checked 107 unique file blobs and 16 PNGs for personal paths, private email addresses, credential values, private keys and PNG text/EXIF metadata. Those checks found no matching sensitive data. The four documentation screenshots were also inspected visually: they show settings controls, with no account or project details. One historical screenshot includes a validation timestamp and an older helper version; screenshots illustrate the UI and do not certify the current release.
+本地诊断日志、临时构建产物和个人配置均被`.gitignore`排除。平台安装脚本仅复制`common/distribution.json`中明确列出的受管文件，不会复制整个代码仓库。
 
-Git history retains the author's name and GitHub no-reply address. Repository links identify the GitHub owner. These are public authorship/account identifiers; no private mailbox was found in commit authorship.
+## 可选电脑操作(Computer use)
 
-Local diagnostics and laboratory files stay under ignored directories. Additional ignore rules cover environment files, credential containers, traffic captures, crash dumps, VM media and runtime status files. Installers copy only the explicit platform file list in `common/distribution.json`, rather than copying a whole checkout.
+可选的Cua Driver集成仅在本地保存访问范围、选定的可执行文件路径、能力清单及其专属MCP配置条目；停用时会移除MCP条目并保留本地选项，这些文件不会被上传或发布。
 
-This is a bounded review of tracked content and prior repository history, not a guarantee about files stored elsewhere on a user's machine.
+- **整个桌面**模式运行在驱动常规`standard`权限下，任务期间捕获的屏幕内容、窗口信息与截图会返回给当前Antigravity模型处理，请留意屏幕上可能显示的隐私内容。
+- **选定的应用**模式运行在`bounded`模式下并强制应用白名单。
+- 插件强制为驱动进程禁用遥测（`CUA_DRIVER_RS_TELEMETRY_ENABLED=0`、`CUA_TELEMETRY_ENABLED=0`），不添加全局免审批规则，且工具过滤器排除了直接Shell/文件系统工具与浏览器配置附加。
+- **屏幕截图自检**仅在本地驱动进程中截取一次，并在内存中立即丢弃图像、只汇报通过或待完成状态，绝不发送给模型或保存到磁盘。
+- **检查Cua Driver更新**仅访问`trycua/cua`的公开GitHub Releases API，不发送任何账号凭据、截图或本地路径。
 
-The two README demonstration screenshots were supplied by the repository owner for publication. They show a generic project label and a visible profile avatar, but no visible credentials, email address or conversation content.
+## 外部浏览器连接(External browser)
 
-## Optional computer use
+外部浏览器通过官方`chrome-devtools-mcp`连接设置中选定的浏览器。当内置版本较旧时，插件会从npm拉取经SHA-512校验的固定版本并私密解压至插件配置目录，无需浏览器扩展。插件仅读取目标浏览器的`DevToolsActivePort`发现文件并连接本地回环地址，绝不复制Cookie、密码、浏览历史或浏览器配置，且默认禁用官方组件的用量统计、更新检查与CrUX请求。浏览器授权由浏览器自身的远程调试开关控制；停用或切换浏览器会立即关闭旧工具进程并移除自有MCP条目。内嵌Gemini网页无法使用这些工具。
 
-The optional Cua Driver integration stores access scope, selected local executable paths, a capability manifest and its own MCP entry locally. Disconnecting removes only that entry and retains the choices. These files are not published. **Entire desktop** enables observation and GUI control across the desktop using the driver's normal `standard` permission mode. Screen content, windows and screenshots can contain private information and are returned to the model used by Antigravity during a task. **Selected apps** uses `bounded` mode and an executable allowlist. The plugin disables Cua telemetry in its driver environment and adds no blanket Antigravity approvals. Its tool filter excludes direct shell/file tools and browser-profile attachment; operating an application through its GUI can still affect files, signed-in websites and other state. Driver files and the owned local skill are retained when disconnected. The Settings Projects collapse preference is saved locally in the app's local storage. See [computer-use scope and setup](COMPUTER_USE.md).
+## 插件更新检查与界面语言
 
-The Computer use documentation screenshot shows only the Settings UI, cropped above the account footer with the Projects group collapsed. It contains no account identifier, chat content or local executable path.
+- **插件更新**：自动/手动更新检查仅访问本仓库(`L245T/antigravity-plugin`)的公开GitHub Releases API与发行资产CDN，使用通用User-Agent，不携带对话、账号、项目或电脑操作数据。
+- **界面语言与规划语言联动**：语言偏好仅保存在本地配置文件中。原生界面汉化完全在本地渲染层完成，可随时一键切回英文。仅当你手动开启**规划语言联动**（且当前为简体中文或繁体中文）时，插件才会向本地`~/.gemini/GEMINI.md`写入一段带明确起止注释标记的语言指令，并在关闭开关或切回英文时自动清理，不触碰你的其他全局规则。
 
-The screen-capture diagnostic runs automatically once desktop access is ready in Entire desktop mode, with manual retry available. It captures once in the local driver process, discards the returned image in memory and reports only success/pending status. It does not send that diagnostic image to a model or save it through the plugin. **Remove computer use** revokes the connection and removes the verified plugin-managed driver, own MCP entry, setup files and unchanged generated skill. Shared GNOME helper files, other Cua installations and locally edited skills are preserved.
+## 资料库、模型偏好与日志
 
-The explicit Cua Driver update check contacts the public GitHub Releases API for `trycua/cua` without account credentials, screenshots or local paths. It reports release metadata and never replaces the reviewed driver.
-
-## Browser connections
-
-Browser use connects to the browser selected in Settings through the official Chrome DevTools MCP component. If the bundled version is older than the reviewed stable pin, Connect downloads that pinned package from the npm registry and verifies its SHA-512 integrity before installing it privately under the plugin configuration root. There is no browser extension. The plugin reads only the selected browser’s `DevToolsActivePort` discovery file and checks its loopback endpoint; it never copies cookies, passwords, history or profile Preferences. Browser authorization is handled by the browser’s own remote-debugging permission. Once authorized, browser tools can inspect and interact with its pages, including signed-in websites; content requested by the agent is sent to the model used by Antigravity. This has broader capabilities than the retired selected-tab extension, including page JavaScript and developer diagnostics, subject to native Antigravity tool permissions. The plugin disables the official component’s usage statistics, update checks and CrUX requests. Disabling Browser use closes its tool process and removes only its owned MCP entry. Switching browsers closes the previous tool session. The embedded Gemini website receives none of these tools.
-
-The plugin does not record tool events, action history, timings or usage metrics. The former unpublished Activity preview and its toolbar indicator have been removed. On migration, its owned `companion/activity.json` file and recording/retention preferences are deleted; browser connection preferences are retained. Tool responses are transient and delivered only for the requested operation.
-
-## Plugin update checks
-
-The optional automatic updater contacts the public GitHub releases API and release-asset CDN for this repository. It sends a generic updater user agent and no conversation, account, project or computer-use content. Normal network request metadata remains visible to GitHub. The manual check uses the same endpoint. Update receipts and preferences remain local; changes made after installation and prerelease builds pause automatic replacement.
-
-The folder migration verifies file hashes, preserves existing scopes and choices, and rewrites only recognized plugin-owned MCP and historical Native Messaging paths. Browser detection reads known executable locations and the default-browser association. The remote-debugging page is opened through a fixed internal browser URL on an explicit Connect action; no browser preferences or policies are modified. The migration receipt stays under the plugin’s configuration root.
-
-Library reads saved local artifact metadata, supported local conversation attachments in `.user_uploaded`, and output paths from bounded conversation transcripts on demand. It does not copy original files, upload document content, scan arbitrary home folders, or write the official profile. Its catalog is in memory; only favorite identifiers and explicitly added paths persist in private `library.json`. Small raster thumbnails and selected previews load through the trusted native frame; sandboxed viewers cannot invoke plugin bindings. **Discuss selection** transfers only the user-selected passage and its file path into an unsent native draft. HTML resource requests start blocked; its existing per-preview **Allow online resources** action enables HTTPS code and requests, which can transmit the preview's content. No additional confirmation dialog is shown. This is a resource policy, not general network containment for arbitrary executable HTML. Sidebar and Library enable/disable choices persist in private `workspace.json`. Disabling Library clears its in-memory catalog, closes previews and stops discovery; saved favorites and manually added paths are preserved. See [Library](LIBRARY.md) for discovery and format limits.
-
-Daemon operational diagnostics use bounded event codes and known OS error codes. They omit raw exception messages, stacks, paths, URLs and document/request content. Diagnostic level is controlled by `AGPA_LOG_LEVEL`; debug mode uses the same privacy rules.
-
-## Model preferences
-
-Favorites, hidden-model flags and the last chosen native reasoning effort per model are kept in the plugin’s private `models.json`. The Swarm button adds or removes the native Swarm chip in the current unsent draft. Swarm state lives in the draft. It never submits a prompt. The slider invokes existing native model-menu items; it does not call a model, record prompts, or change approval permissions.
-
-## Gemini external links
-
-External links use the default browser's normal session; no embedded cookies or browser profiles are transferred. Popup observation is restricted to the owned Gemini webview using a temporary isolated-world ownership proof and forwards only user-initiated HTTP(S) destinations. Link URLs and proof values are not logged.
+- **资料库**：按需只读扫描本地制品目录、`.user_uploaded`附件与有界转录引用，不复制原文件、不上传在线转换；仅收藏与手动添加路径保存在本地`library.json`中。
+- **模型偏好**：收藏、隐藏与按模型记忆的推理深度保存在本地`models.json`中。
+- **后台日志**：守护进程日志仅记录有界事件码与标准操作系统错误码，不记录原始异常文本、堆栈、本地路径、URL或文档/请求内容。
+- **Gemini外部链接**：外部链接通过系统默认浏览器打开，不会跨会话传递内嵌WebView的Cookie或登录态，也不记录链接地址。

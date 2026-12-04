@@ -1,84 +1,84 @@
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a>
+  <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="README.zh-TW.md">繁體中文</a>
 </p>
 
-# <img src="../assets/logos/windows.svg" width="24" alt="Windows"> Windows installation (experimental)
+# <img src="../assets/logos/windows.svg" width="24" alt="Windows"> Windows安装指南（实验性）
 
-This is the Windows companion for Antigravity Plugin. The interface code is shared with Linux. Google's application, ASAR resources, security fuses, account data, and conversation databases are not patched.
+这是Antigravity Plugin的Windows伴侣程序，前端界面代码与macOS、Linux完全共享。官方Google应用程序、`app.asar`资源包、安全Fuses、账号数据与对话数据库**绝不会被修改**。
 
-**Status:** installation, Start Menu shortcut, application launch and removal were verified by a Windows 11 user with Antigravity 2.27.0 and Windows PowerShell 5.1 (PR #1). Broader desktop and browser automation verification remains pending; Windows support is experimental.
+**当前状态**：安装、开始菜单快捷方式、应用启动与卸载流程已由Windows 11用户在Antigravity 2.27.0 + Windows PowerShell 5.1环境实测通过（PR #1）；更广泛的桌面操作与浏览器自动化仍待更多实机验证，目前Windows支持标记为实验性。
 
-## Requirements
+## 环境要求
 
-- Windows 11 x64.
-- The **latest official Antigravity app**, Windows x64 build, installed from [Google](https://antigravity.google/download).
-- Windows PowerShell 5.1 or later, available with Windows.
-- A normal interactive Windows user session. Administrator privileges are not required for the companion.
+- Windows 11 x64。
+- 从[Google官网](https://antigravity.google/download)安装的**最新版官方Antigravity Windows x64应用**。
+- Windows自带的Windows PowerShell 5.1或更高版本。
+- 普通交互式Windows用户会话，无需管理员权限。
 
-The installer accepts unsigned builds because the official Windows 2.27.0 executable was reported as `NotSigned`. When a signature is present, it must be valid and identify Google LLC. An unsigned executable cannot be authenticated by that check: download the base app only from Google. The installer also checks the runtime capabilities used by the companion. A future Google build can disable those capabilities; the installer will report the incompatibility instead of modifying the executable or its security settings.
+由于官方Windows 2.27.0可执行文件曾出现`NotSigned`未签名情况，安装脚本允许未签名构建；若存在数字签名，则会校验签名有效且归属Google LLC。未签名的可执行文件无法通过签名验真，请务必仅从Google官方渠道下载。安装脚本还会检查伴侣程序依赖的运行时能力；若未来官方版本禁用这些能力，安装脚本会直接提示不兼容，而不会修改原程序或其安全设置。
 
-The community-tested installation baseline is Antigravity 2.27.0. Newer app builds must pass the runtime checks.
+社区已验证基线为Antigravity 2.27.0，更高版本需通过安装器运行时校验。
 
-## Install and launch
+## 安装与启动
 
-Clone or download this repository. From its directory, run:
+克隆或下载本仓库后，在仓库根目录运行：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -Launch
 ```
 
-To enable launch-time incremental sync from your local repository (so updating the repo automatically syncs when you open **Antigravity (customized)** from the Start menu, without re-running `install.ps1`):
+如需开启启动时从本地仓库自动增量同步（更新代码后直接从开始菜单打开**Antigravity (customized)**即可自动同步，无需重跑`install.ps1`）：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -SourceSync -Launch
 ```
 
-You can also run `.\windows\start.ps1 -Launch` directly from an unpacked folder for portable first-run self-install; unchanged launches skip copying and never downgrade a newer runtime installed via in-app Plugin Updates.
+也可直接从解压目录运行`.\windows\start.ps1 -Launch`进行便携式首次自安装；文件无变动时自动跳过拷贝，且绝不降级通过应用内插件更新安装的更高版本。
 
-For a nonstandard application location:
+若官方应用位于非默认路径：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -AppExe 'D:\Apps\Antigravity\Antigravity.exe' -Launch
 ```
 
-The invocation's execution policy applies to that process only. The installer does not change the system execution policy.
+命令中的执行策略仅对当前进程生效，不会修改系统全局PowerShell执行策略。
 
-Use **Antigravity (customized)** in the Start menu. From Antigravity 2.33.0, the customized launcher explicitly enables renderer debugging on a random loopback port. If the app is running from its standard shortcut, close it and reopen it through the customized shortcut once. It launches the official application and attaches the companion. If Antigravity is already running, the launcher focuses it without restarting it. In that case, native icon changes become available after the next launch through the customized shortcut; open pages and drafts are not discarded automatically.
+安装后请通过开始菜单中的**Antigravity (customized)**启动。从Antigravity 2.33.0起，定制启动器会显式在随机本机回环端口启用渲染进程调试。若应用此前通过默认快捷方式打开，请先完全关闭再经由定制快捷方式重新打开一次。若Antigravity已在运行，启动器仅聚焦已有窗口而不会强行重启（原生图标变更将在下次经由定制快捷方式启动后生效，不会丢弃已打开的页面与草稿）。
 
-The shared controls remain in the same locations:
+跨平台共享功能入口如下：
 
-- **Settings → Appearance:** Antigravity, Gemini, or Dynamic icons; interface language selector (**System / English / 简体中文 / 繁體中文**) with zero-flicker reversible native UI localization (720+ strings, live timers, tooltips, and built-in slash/mention menus) and optional **Sync agent planning & title language**.
-- **Settings → Application → Startup:** startup view, Remember last view, **Preload Gemini in background** (with bidirectional input auto-focus when switching views), launch at sign-in, and optional **Fix known native UI issues** toggle (default on).
-- **Settings → Application → Plugin updates:** automatic/manual updates and reversible plugin enable/pause toggle.
-- **Settings → Shortcuts:** configurable view switching (`Ctrl+Alt+G` by default), including reset and disable.
-- **Composer & Model Picker:** streamlined model rows with automatic group dividers, spring-physics draggable snap reasoning-effort dock, and quick multi-agent mode selector.
-- **Project ⋯ → Edit:** project icons, emoji, colors, and search.
+- **设置 → 外观**：固定Antigravity/Gemini或动态图标；界面语言选择器（**跟随系统/English/简体中文/繁體中文**），支持零闪烁可逆原生界面汉化（720+条文案、实时计时器、浮层提示及内置`/`与`@`菜单）及可选**同步Agent规划、状态与对话标题语言**（兼容Windows CRLF）。
+- **设置 → 应用 → 启动**：启动视图、记住上次视图、**后台预热Gemini**（切屏双向自动聚焦输入框）、登录桌面自启以及可选**修复已知原生界面问题**开关（默认开启）。
+- **设置 → 应用 → 插件更新**：自动/手动更新检查与可逆启停开关。
+- **设置 → 快捷键**：可自定义视图切换快捷键（默认`Ctrl+Alt+G`），支持重设与禁用。
+- **输入框与模型选择器**：精简模型行与自动分组细线、苹果物理弹簧拖动吸附思考档位选择器（点选/拖动后保持展开）以及多Agent模式快捷切换。
+- **项目 ⋯ → 编辑**：自定义项目图标、Emoji、颜色与搜索。
 
-Translations and English fallback behave as described in the main README.
+多语言翻译与英文回退机制说明请参阅[主README](../README.md)。
 
-## Native window and tray icons
+## 原生窗口与托盘图标
 
-The customized launcher briefly enables the application's existing main-process inspector on a random **127.0.0.1** port. It attaches a small controller to the existing Electron window/tray objects and closes that inspector after setup. A safety timer also closes it if attachment is interrupted. Native icon availability is reported only after the controller confirms inspector closure.
+定制启动器会在启动瞬间于随机`127.0.0.1`端口短暂启用应用内置主进程Inspector，向现有Electron窗口与托盘对象附着轻量控制器后立即关闭Inspector（同时配有安全定时器兜底）。仅在控制器确认Inspector关闭后，界面才会标记原生图标功能可用。
 
-The controller reads an enum-only local icon request and uses Electron's native icon APIs. The original tray and its menu are retained. Google's website receives no new native bridge, credentials, or filesystem access. The existing renderer debugging endpoint used for UI additions remains separate.
+控制器仅读取枚举白名单式的本地图标请求并调用Electron原生图标API，完整保留原始托盘与托盘菜单。内嵌Gemini网页不会获得任何原生桥接、凭据或文件系统权限，与用于UI增强的渲染进程调试通道保持隔离。
 
-The native controller handles subsequent icon changes without reopening the inspector. It retains the official icon for restoration and updates new app windows. A local heartbeat prevents an old status file from being treated as a live controller.
+后续图标切换由该主进程控制器直接处理，无需再次打开Inspector；控制器同时保留官方原始图标用于还原，并自动同步至新建窗口，同时通过本地心跳避免旧状态文件被误判为存活实例。
 
-Windows can cache pinned shortcut icons. The customized shortcut is the intended launch path; pinned-item behavior must be checked on the target Windows desktop.
+Windows可能缓存已固定到任务栏的快捷方式图标，建议使用定制快捷方式启动并在目标Windows桌面核对固定项表现。
 
-## Startup behavior
+## 开机自启行为
 
-The current-user Run entry `AntigravityLocalCustomizations` starts the idle helper at sign-in. It does not itself launch Antigravity.
+当前用户注册表Run项`AntigravityLocalCustomizations`用于在登录时启动空闲后台助手，本身不会自动打开Antigravity窗口。
 
-The app's **Launch at desktop sign-in** checkbox independently creates/removes its owned `Antigravity Customizations.lnk` in the current user's Startup folder. It launches the customized entry point, so the selected startup view and icon mode can be applied. Other startup entries created outside this project are not removed or overridden.
+设置页中的**登录桌面时启动**复选框独立管理当前用户启动文件夹中的`Antigravity Customizations.lnk`快捷方式，用于通过定制入口自启应用以生效启动视图与图标模式。本插件以外创建的启动项不会被删除或覆盖。
 
-## Local files
+## 本地文件路径
 
 ```text
-%LOCALAPPDATA%\antigravity-plugin\          companion code and icons
-%APPDATA%\antigravity-plugin\app.json       preferences
-%APPDATA%\antigravity-plugin\projects.json  project styles
-%APPDATA%\antigravity-plugin\session.json   last view only
+%LOCALAPPDATA%\antigravity-plugin\          伴侣程序代码与图标
+%APPDATA%\antigravity-plugin\app.json       应用偏好设置
+%APPDATA%\antigravity-plugin\projects.json  项目外观样式
+%APPDATA%\antigravity-plugin\session.json   仅记录上次视图
 %APPDATA%\antigravity-plugin\installation.json
 %APPDATA%\antigravity-plugin\bootstrap-state.json
 %APPDATA%\antigravity-plugin\windows-icon-request.json
@@ -87,38 +87,38 @@ The app's **Launch at desktop sign-in** checkbox independently creates/removes i
 %APPDATA%\antigravity-plugin\launcher.log
 ```
 
-The official app profile remains `%APPDATA%\Antigravity`. The embedded Gemini web session is separate from the native app's login and from browser profiles. Sign in inside the website when needed; credentials and browser cookies are not imported.
+官方应用配置仍位于`%APPDATA%\Antigravity`。内嵌Gemini网页会话与原生应用登录态及外部浏览器配置完全隔离，按需在页面内登录即可，不会导入任何凭据或浏览器Cookie。
 
-## Update and disable
+## 更新与停用
 
-To update, run `windows\install.ps1` again from the updated repository. Finish any settings operation before doing so. The helper is restarted; the native application is not automatically closed.
+更新代码后在仓库目录重新运行`windows\install.ps1`即可（执行前请先完成正在进行的设置保存）。脚本会重启后台助手，不会自动关闭原生应用。
 
-To disable:
+停用插件：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\antigravity-plugin\windows\disable.ps1"
 ```
 
-This restores the native icon choice, removes the companion's owned Start-menu shortcut, app-autostart shortcut, and idle-helper Run entry, and stops the helper. Reopen Antigravity normally to remove the injected UI. Preferences and Google's session stay on disk; the current guest is left mounted until the app closes so an unsent draft is not discarded by disabling the helper.
+该操作会还原原生图标、移除插件自管的开始菜单快捷方式、应用开机自启快捷方式与后台助手Run项并停止助手；正常重开Antigravity即可清除注入UI。个人偏好与Google会话保留在磁盘，且当前已打开的Gemini视图会保留至应用关闭，避免丢失未发送草稿。
 
-## Validation status
+## 验证状态
 
-| Check | Result |
+| 检查项 | 结果 |
 | --- | --- |
-| Shared code and adapter tests | Tests run on Linux in CI, including Windows path/state behavior, native-controller validation/restoration, and real loopback inspector attachment/closure in a Node fixture |
-| PowerShell syntax | PowerShell scripts are syntax-checked by Linux CI; this does not execute Windows APIs |
-| Linux regression | Linux helper upgrades preserve project styles, preferences and the official AppImage. Earlier live checks preserved the Gemini guest and passed compatibility |
-| Windows laboratory | A separate clean Windows 11 VM reached the desktop; this establishes the test environment only |
-| Actual Windows application integration | **Not yet verified**: installer execution under Windows PowerShell 5.1, native window/tray icons, pinned shortcuts, sign-in autostart, and authenticated application workflows |
+| 共享代码与适配器测试 | 在Linux CI中完整运行，覆盖Windows路径/状态逻辑、原生控制器校验/还原及Node夹具下真实回环Inspector附着与关闭 |
+| PowerShell语法检查 | 由Linux CI自动做语法校验（不实际调用Windows API） |
+| Linux回归验证 | 升级助手保留项目样式、偏好与官方AppImage，早期实机验证保留Gemini会话并通过兼容性检查 |
+| Windows实验室环境 | 已在独立干净的Windows 11虚拟机完成桌面启动验证（仅建立测试环境） |
+| 完整Windows实机集成 | **待实机验证**：PowerShell 5.1安装执行、原生窗口/托盘图标、任务栏固定快捷方式、登录自启及完整登录态工作流 |
 
-Windows desktop testing was deliberately limited for this revision. The automated tests use fixtures for Windows APIs; they are not a claim that the taskbar, tray, or autostart already passed a live Windows check. No Microsoft or Google account data is included in the repository.
+本轮修订未进行Windows桌面实机回归，自动化测试基于Windows API夹具，不代表任务栏、托盘或自启已在当前版本通过Windows实机验证。仓库不包含任何Microsoft或Google账号数据。
 
-## 🖱️ Computer use
+## 🖱️ 电脑操作(Computer use)
 
-Open **Settings → Computer use** for optional Cua Driver installation, entire-desktop or selected-application access, MCP checks and disconnection. See the [computer-use guide](../docs/COMPUTER_USE.md) for setup, OS permissions and validation limits.
+打开**设置 → 电脑操作**即可按需安装Cua Driver、选择整个桌面或选定应用访问范围、执行MCP自检或断开连接。完整配置、系统权限与限制请参阅[电脑操作指南](../docs/COMPUTER_USE.md)。
 
-### Confidence and remaining validation
+### 信心度与待验证项
 
-Computer use already has a Windows x64 adapter, official driver/UI Automation helper extraction, and the shared MCP bridge, scope controls, wizard and settings. The enable switch, red removal button and activity indicators use that shared interface; they do not require a separate Windows UI implementation.
+电脑操作已具备Windows x64适配器、官方驱动/UI Automation助手解压逻辑，以及共享MCP桥接、访问范围控制、安装向导与设置界面，开关、卸载与状态指示均复用共享前端实现。
 
-A source review alone cannot establish live reliability for Windows applications, elevated windows, display scaling, multiple monitors or interactive/locked/remote sessions. These remain target-system validation questions. No Windows runtime tests or VM runs were performed for this revision; Windows computer use remains **experimental**, not production-verified.
+仅凭代码审查无法证明在Windows普通应用、提权窗口、高DPI缩放、多显示器及交互/锁屏/远程会话下的实机可靠性。本版本尚未在Windows实机或VM中运行端到端验证，因此Windows电脑操作目前仍标记为**实验性**。

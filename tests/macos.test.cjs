@@ -305,7 +305,8 @@ test("computer-use guide link targets L245T/antigravity-plugin and localized doc
       "https://github.com/L245T/antigravity-plugin/blob/main/",
     ),
   );
-  assert.ok(cuSettings.includes("docs/zh/COMPUTER_USE.md"));
+  assert.ok(cuSettings.includes("docs/COMPUTER_USE.md"));
+  assert.ok(cuSettings.includes("docs/en/COMPUTER_USE.md"));
   assert.ok(cuSettings.includes("docs/zh-TW/COMPUTER_USE.md"));
   assert.ok(!cuSettings.includes("Riccardo-Vecchi/antigravity-plugin"));
 
@@ -320,12 +321,14 @@ test("computer-use guide link targets L245T/antigravity-plugin and localized doc
   ];
   for (const name of localizedDocs) {
     await fs.access(path.join(repoRoot, "docs", name));
-    await fs.access(path.join(repoRoot, "docs", "zh", name));
+    await fs.access(path.join(repoRoot, "docs", "en", name));
     await fs.access(path.join(repoRoot, "docs", "zh-TW", name));
   }
-  await fs.access(path.join(repoRoot, "README.zh-CN.md"));
+  await fs.access(path.join(repoRoot, "README.md"));
+  await fs.access(path.join(repoRoot, "README.en.md"));
   await fs.access(path.join(repoRoot, "README.zh-TW.md"));
-  await fs.access(path.join(repoRoot, "macos", "README.zh-CN.md"));
+  await fs.access(path.join(repoRoot, "macos", "README.md"));
+  await fs.access(path.join(repoRoot, "macos", "README.en.md"));
   await fs.access(path.join(repoRoot, "macos", "README.zh-TW.md"));
 });
 

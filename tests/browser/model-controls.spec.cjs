@@ -53,7 +53,9 @@ test("model rows hide the effort suffix at insertion, before any hover or submen
     info.textContent = "Notice";
     group.after(summary, info);
     const arrow = document.createElement("span");
-    arrow.innerHTML = '<svg><path d="M517.85-480l-184-184"/></svg>';
+    arrow.className = "opacity-50";
+    arrow.innerHTML =
+      '<svg><path d="M517.85-480L354.92-642.92q-8.31-8.31"/></svg>';
     group.closest("[role=menuitem]").append(arrow);
     return {
       arrow: arrow.checkVisibility(),
@@ -83,6 +85,9 @@ test("Orchestrator master rows select directly and the embedded effort dock owns
   await trigger.evaluate((trigger) => {
     const label = trigger.querySelector(":scope > span");
     label.firstChild.textContent = "Orchestrator";
+    const placeholder = document.createElement("span");
+    placeholder.dataset.icon = "";
+    trigger.prepend(placeholder);
     const summary = label.lastElementChild;
     summary.textContent = " Claude Opus 5.5 High";
     const makeMenu = (owner) => {
@@ -163,7 +168,7 @@ test("Orchestrator master rows select directly and the embedded effort dock owns
             );
             master.dataset.modelBase = name;
             master.innerHTML =
-              '<span><span></span><span class="shrink-0">Medium</span></span><span><svg width="12" height="12"><path d="M517.85-480l-184-184"/></svg></span>';
+              '<span><span></span><span class="shrink-0">Medium</span></span><span class="opacity-50"><svg width="12" height="12"><path d="M517.85-480L354.92-642.92q-8.31-8.31"/></svg></span>';
             master.firstElementChild.firstElementChild.textContent = name;
             master.onmouseenter = () => {
               const submenu = makeMenu(master);
@@ -191,7 +196,7 @@ test("Orchestrator master rows select directly and the embedded effort dock owns
   await expect(range).toHaveAttribute("max", "1");
   await expect(range).toHaveAttribute("aria-valuetext", "High");
   const rootArrow = page.getByTestId("orchestrator-chevron");
-  await expect(rootArrow).toBeVisible();
+  await expect(rootArrow).toBeHidden();
   await rootArrow.locator("..").press("ArrowRight");
   const claude = page
     .getByTestId("orchestrator-picker-row")
@@ -1473,4 +1478,227 @@ test("reposition on scroll or resize keeps thumb aligned with High instead of sn
       return Math.abs(tBox.x - hBox.x);
     })
     .toBeLessThan(4);
+});
+
+test("narrow composer footer uses a natural two-row flow without jumping model above tools or stranding tail controls", async ({
+  page,
+}) => {
+  await setup(page, true);
+  await page.evaluate(() => {
+    const footer = document.querySelector("[data-agpa-composer-footer]");
+    footer.style.justifyContent = "space-between";
+    const ctx = document.createElement("button");
+    ctx.className = "agpa-context-pill";
+    ctx.style.order = "12";
+    ctx.style.width = "28px";
+    ctx.textContent = "○";
+    const speed = document.createElement("button");
+    speed.className = "agpa-speed-pill";
+    speed.style.order = "14";
+    speed.innerHTML =
+      '<svg width="14" height="14"></svg><span class="agpa-speed-pill-val">92.7 tok/s</span>';
+    footer.append(ctx, speed);
+    footer.style.width = "560px";
+  });
+
+  // When a single row still has room (560px), keep speed text visible on ONE row
+  await expect(page.locator(".agpa-speed-pill-val")).toBeVisible();
+  const singleRow = await page.evaluate(() => {
+    const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+    return {
+      addTop: box("#add").top,
+      modelTop: box("[data-agpa-footer-model]").top,
+      tailTop: box("[data-agpa-footer-tail]").top,
+    };
+  });
+  expect(Math.abs(singleRow.addTop - singleRow.modelTop)).toBeLessThan(6);
+  expect(Math.abs(singleRow.addTop - singleRow.tailTop)).toBeLessThan(6);
+
+  // When single row runs out of space (360px): switch directly to 2 rows (speed stays visible on Row 1 right)
+  await page.evaluate(() => {
+    document.querySelector("[data-agpa-composer-footer]").style.width = "360px";
+  });
+  await page.waitForTimeout(300);
+  const narrow = await page.evaluate(() => {
+    const f = document
+      .querySelector("[data-agpa-composer-footer]")
+      .getBoundingClientRect();
+    const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+    return {
+      footer: f,
+      add: box("#add"),
+      swarm: box(".agpa-multi-agent"),
+      ctx: box(".agpa-context-pill"),
+      speed: box(".agpa-speed-pill"),
+      speedValVisible: document
+        .querySelector(".agpa-speed-pill-val")
+        .checkVisibility(),
+      model: box("[data-agpa-footer-model]"),
+      perm: box("[data-agpa-footer-permission]"),
+      tail: box("[data-agpa-footer-tail]"),
+    };
+  });
+
+  // Row 1: + & Swarm on the left; Context ring & Speed pill flush right
+  expect(narrow.add.left - narrow.footer.left).toBeLessThan(4);
+  expect(Math.abs(narrow.add.top - narrow.swarm.top)).toBeLessThan(6);
+  expect(Math.abs(narrow.add.top - narrow.ctx.top)).toBeLessThan(6);
+  expect(Math.abs(narrow.add.top - narrow.speed.top)).toBeLessThan(6);
+  expect(narrow.swarm.left - narrow.add.right).toBeLessThan(12);
+  expect(narrow.ctx.left).toBeGreaterThan(narrow.swarm.right + 10);
+  expect(narrow.footer.right - narrow.speed.right).toBeLessThan(4);
+  expect(narrow.speedValVisible).toBe(true);
+
+  // Row 2: Model sits BELOW tools on the left; Permission sits right beside Tail anchored bottom-right
+  expect(narrow.model.top).toBeGreaterThan(narrow.add.bottom - 2);
+  expect(narrow.model.left - narrow.footer.left).toBeLessThan(4);
+  expect(Math.abs(narrow.model.top - narrow.perm.top)).toBeLessThan(6);
+  expect(Math.abs(narrow.model.top - narrow.tail.top)).toBeLessThan(6);
+  expect(narrow.tail.left - narrow.perm.right).toBeLessThan(12);
+  expect(narrow.footer.right - narrow.tail.right).toBeLessThan(4);
+
+  // Progressive 4-tier compaction below 400px:
+  // Tier 0: full model + "自动" visible
+  // Tier 1: collapse "自动" first, keep full model name
+  // Tier 2: shorten model prefix (Gemini 4 -> Neon/Carbon/Hydrogen, Orchestrator -> Orc ..., Claude -> Opus/Sonnet), keep effort
+  // Tier 3: ellipsize only the model name while keeping effort 100% unclipped
+  await page.evaluate(() => {
+    const s = document.createElement("style");
+    s.textContent =
+      "@container input-footer (max-width: 400px) { [data-testid=permissions-selector-trigger] { width: 28px; padding-inline: 0; } [data-testid=permissions-selector-trigger] .perm-label { display: none; } }";
+    document.head.append(s);
+    const perm = document.querySelector(
+      "[data-testid=permissions-selector-trigger]",
+    );
+    perm.innerHTML =
+      '<svg width="14" height="14"></svg><span class="perm-label">自动</span>';
+    const trigger = document.querySelector(
+      "[data-testid=model-selector-trigger]",
+    );
+    const setModel = (base, effort) => {
+      const span = document.createElement("span");
+      span.textContent = base;
+      if (effort) {
+        const eff = document.createElement("span");
+        eff.textContent = " " + effort;
+        span.append(eff);
+      }
+      trigger.replaceChildren(span);
+    };
+    window.__setNarrowModel = setModel;
+    setModel("Gemini 4 Neon", "High");
+    document.querySelector("[data-agpa-composer-footer]").style.width = "390px";
+  });
+
+  // Tier 0: plenty of room -> "自动" expanded and full "Gemini 4 Neon" kept
+  await expect(
+    page.locator("[data-testid=permissions-selector-trigger]"),
+  ).toHaveAttribute("data-agpa-perm-expanded", "");
+  await expect(
+    page.locator("[data-testid=permissions-selector-trigger] .perm-label"),
+  ).toBeVisible();
+  await expect(
+    page.locator("[data-testid=model-selector-trigger]"),
+  ).not.toHaveAttribute("data-agpa-model-compact-mode", "compact");
+
+  // Verify expanded permission box expands past native 28px width and never overlaps tail
+  const permBoxCheck = await page.evaluate(() => {
+    const p = document
+      .querySelector("[data-agpa-footer-permission]")
+      .getBoundingClientRect();
+    const label = document
+      .querySelector("[data-testid=permissions-selector-trigger] .perm-label")
+      .getBoundingClientRect();
+    const tail = document
+      .querySelector("[data-agpa-footer-tail]")
+      .getBoundingClientRect();
+    return {
+      permWidth: p.width,
+      labelFitsInsideButton: label.right <= p.right + 1,
+      gapToTail: tail.left - p.right,
+    };
+  });
+  expect(permBoxCheck.permWidth).toBeGreaterThan(44);
+  expect(permBoxCheck.labelFitsInsideButton).toBe(true);
+  expect(permBoxCheck.gapToTail).toBeGreaterThanOrEqual(3);
+
+  // Tier 1: compute exact midpoint between Tier 0 (full perm) and Tier 1 (icon-only perm)
+  // so this test is immune to macOS vs Linux CI font-metric differences
+  const widths = await page.evaluate(() => {
+    const m = document
+      .querySelector("[data-agpa-footer-model]")
+      .getBoundingClientRect().width;
+    const p = document
+      .querySelector("[data-agpa-footer-permission]")
+      .getBoundingClientRect().width;
+    const t = document
+      .querySelector("[data-agpa-footer-tail]")
+      .getBoundingClientRect().width;
+    return {
+      tier1: Math.round(m + t + 32 + 14 + Math.max(8, (p - 32) * 0.45)),
+      tier2: Math.round(m + t + 10),
+      tier3: Math.round(t + 32 + 14 + 76),
+    };
+  });
+  await page.evaluate((w) => {
+    document.querySelector("[data-agpa-composer-footer]").style.width =
+      w + "px";
+  }, widths.tier1);
+  await expect(
+    page.locator("[data-testid=permissions-selector-trigger] .perm-label"),
+  ).toBeHidden();
+  await expect(
+    page.locator("[data-testid=model-selector-trigger]"),
+  ).not.toHaveAttribute("data-agpa-model-compact-mode", "compact");
+
+  // Tier 2: shrink further -> shorten model prefix while preserving variant & effort
+  await page.evaluate((w) => {
+    document.querySelector("[data-agpa-composer-footer]").style.width =
+      w + "px";
+  }, widths.tier2);
+  await expect(
+    page.locator("[data-testid=model-selector-trigger]"),
+  ).toHaveAttribute("data-agpa-model-compact-mode", "compact");
+  await expect(page.locator(".agpa-compact-name")).toHaveText("Neon");
+  await expect(page.locator(".agpa-compact-effort")).toHaveText("High");
+
+  // Verify Orchestrator, Carbon, Hydrogen, Opus, Sonnet shortening rules
+  for (const [base, effort, expectedName, expectedEffort] of [
+    ["Gemini 4 Carbon", "Medium", "Carbon", "Medium"],
+    ["Gemini 4 Hydrogen", "Extra High", "Hydrogen", "ExHigh"],
+    ["Orchestrator", "Gemini 4 Neon High", "Orc Neon", "High"],
+    ["Orchestrator", "Gemini 4 Hydrogen High", "Orc Hydrogen", "High"],
+    ["Claude Opus 5.5", "High", "Opus", "High"],
+    ["Claude Sonnet 5.5", "Medium", "Sonnet", "Medium"],
+  ]) {
+    await page.evaluate(
+      ([b, e]) => window.__setNarrowModel(b, e),
+      [base, effort],
+    );
+    await expect(page.locator(".agpa-compact-name")).toHaveText(expectedName);
+    await expect(page.locator(".agpa-compact-effort")).toHaveText(
+      expectedEffort,
+    );
+  }
+
+  // Tier 3: ultra-narrow -> only model name ellipsizes, effort stays 100% unclipped
+  await page.evaluate((w) => {
+    window.__setNarrowModel("Orchestrator", "Gemini 4 Hydrogen High");
+    document.querySelector("[data-agpa-composer-footer]").style.width =
+      w + "px";
+  }, widths.tier3);
+  const tier3 = await page.evaluate(() => {
+    const name = document.querySelector(".agpa-compact-name");
+    const eff = document.querySelector(".agpa-compact-effort");
+    return {
+      nameClipped: name.scrollWidth > name.clientWidth,
+      nameEllipsis: getComputedStyle(name).textOverflow === "ellipsis",
+      effortClipped: eff.scrollWidth > eff.clientWidth + 1,
+      effortText: eff.textContent,
+    };
+  });
+  expect(tier3.nameEllipsis).toBe(true);
+  expect(tier3.nameClipped).toBe(true);
+  expect(tier3.effortClipped).toBe(false);
+  expect(tier3.effortText).toBe("High");
 });

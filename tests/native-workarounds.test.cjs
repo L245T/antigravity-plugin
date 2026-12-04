@@ -469,3 +469,234 @@ test("gemini-switch auto-focuses Gemini webview on open and Antigravity composer
 
   context.__AGGeminiSwitch.destroy();
 });
+
+test("native-workarounds hides Hide snow on hover and reveals it only on right-click in the top snow zone", () => {
+  const attrsOf = (node) => {
+    const map = new Map();
+    node.setAttribute = (k, v) => map.set(k, String(v));
+    node.getAttribute = (k) => (map.has(k) ? map.get(k) : null);
+    node.hasAttribute = (k) => map.has(k);
+    node.removeAttribute = (k) => map.delete(k);
+    return node;
+  };
+  const snowBtn = attrsOf({
+    nodeType: 1,
+    isConnected: true,
+    textContent: "隐藏飘雪 ×",
+    matches: (sel) => /button/.test(sel),
+    closest: () => null,
+    contains: (el) => el === snowBtn,
+    getBoundingClientRect: () => ({
+      left: 520,
+      top: 415,
+      right: 605,
+      bottom: 443,
+      width: 85,
+      height: 28,
+    }),
+  });
+  const snowWrap = attrsOf({
+    nodeType: 1,
+    childElementCount: 1,
+    querySelector: () => null,
+  });
+  snowBtn.parentElement = snowWrap;
+  const headerBar = {
+    nodeType: 1,
+    closest: () => null,
+    querySelector: (sel) =>
+      sel.includes("project-selector-trigger") ? {} : null,
+    getBoundingClientRect: () => ({
+      left: 100,
+      top: 462,
+      right: 620,
+      bottom: 498,
+      width: 520,
+      height: 36,
+    }),
+  };
+  const projectBtn = attrsOf({
+    nodeType: 1,
+    isConnected: true,
+    textContent: "antigravity-plugin",
+    parentElement: headerBar,
+    matches: (sel) => /button/.test(sel),
+    closest: () => null,
+    getBoundingClientRect: () => ({
+      left: 170,
+      top: 468,
+      right: 300,
+      bottom: 492,
+      width: 130,
+      height: 24,
+    }),
+  });
+  const composerOuterShell = {
+    nodeType: 1,
+    querySelector: (sel) =>
+      sel.includes("canvas") || sel.includes("data-agpa-snow-toggle")
+        ? {}
+        : null,
+    getBoundingClientRect: () => ({
+      left: 96,
+      top: 460,
+      right: 624,
+      bottom: 622,
+      width: 528,
+      height: 162,
+    }),
+  };
+  const composerCard = {
+    nodeType: 1,
+    querySelector: (sel) =>
+      sel.includes("contenteditable") || sel.includes("model-selector-trigger")
+        ? {}
+        : null,
+    getBoundingClientRect: () => ({
+      left: 100,
+      top: 500,
+      right: 620,
+      bottom: 620,
+      width: 520,
+      height: 120,
+    }),
+  };
+  const modelTrigger = {
+    nodeType: 1,
+    parentElement: composerCard,
+  };
+  const canvas = {
+    nodeType: 1,
+    getBoundingClientRect: () => ({
+      left: 100,
+      top: 370,
+      right: 620,
+      bottom: 466,
+      width: 520,
+      height: 96,
+    }),
+  };
+
+  const headChildren = [];
+  const docListeners = new Map();
+  const body = {
+    nodeType: 1,
+    querySelectorAll: (sel) => {
+      if (sel.includes("project-selector-trigger")) return [projectBtn];
+      if (sel.includes("button")) return [snowBtn, projectBtn];
+      if (sel === "canvas") return [canvas];
+      if (sel.includes("data-agpa-snow")) return [snowBtn, snowWrap];
+      return [];
+    },
+  };
+  snowWrap.parentElement = body;
+  headerBar.parentElement = composerOuterShell;
+  composerOuterShell.parentElement = body;
+  composerCard.parentElement = composerOuterShell;
+
+  const context = {
+    __AGPA_NATIVE_WORKAROUNDS__: true,
+    NodeFilter: { SHOW_TEXT: 4 },
+    document: {
+      head: {
+        append(node) {
+          node.isConnected = true;
+          headChildren.push(node);
+        },
+      },
+      body,
+      documentElement: { nodeType: 1 },
+      createElement: () => ({
+        nodeType: 1,
+        textContent: "",
+        isConnected: false,
+        remove() {
+          this.isConnected = false;
+        },
+      }),
+      querySelector: (sel) =>
+        sel.includes("model-selector-trigger") ? modelTrigger : null,
+      createTreeWalker: () => ({ nextNode: () => null }),
+      addEventListener: (type, fn) => docListeners.set(type, fn),
+      removeEventListener: (type, fn) => {
+        if (docListeners.get(type) === fn) docListeners.delete(type);
+      },
+    },
+    window: { addEventListener() {}, removeEventListener() {} },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    requestAnimationFrame: (fn) => setTimeout(fn, 0),
+    cancelAnimationFrame: clearTimeout,
+    setTimeout,
+    clearTimeout,
+    queueMicrotask,
+  };
+  vm.createContext(context);
+  vm.runInContext(script, context);
+
+  // Initially tagged hidden on hover (no revealed attribute)
+  assert.equal(snowBtn.hasAttribute("data-agpa-snow-toggle"), true);
+  assert.equal(snowBtn.hasAttribute("data-agpa-snow-revealed"), false);
+  assert.match(headChildren[0].textContent, /data-agpa-snow-toggle/);
+
+  // Right-click inside the workspace/project header bar (y=480) or composer body (y=560) must NOT reveal
+  const outsideTarget = { nodeType: 1, closest: () => null };
+  let prevented = false;
+  for (const y of [480, 560]) {
+    docListeners.get("contextmenu")({
+      target: outsideTarget,
+      clientX: 300,
+      clientY: y,
+      preventDefault() {
+        prevented = true;
+      },
+      stopImmediatePropagation() {},
+    });
+    assert.equal(prevented, false);
+    assert.equal(snowBtn.hasAttribute("data-agpa-snow-revealed"), false);
+  }
+
+  // Right-click inside the top snow animation strip (y=420, above outer shell top 460) reveals the button & wrapper
+  docListeners.get("contextmenu")({
+    target: outsideTarget,
+    clientX: 300,
+    clientY: 420,
+    preventDefault() {
+      prevented = true;
+    },
+    stopImmediatePropagation() {},
+  });
+  assert.equal(prevented, true);
+  assert.equal(snowBtn.hasAttribute("data-agpa-snow-revealed"), true);
+  assert.equal(snowWrap.hasAttribute("data-agpa-snow-revealed-wrap"), true);
+
+  // Clicking outside dismisses it again
+  docListeners.get("pointerdown")({ button: 0, target: outsideTarget });
+  assert.equal(snowBtn.hasAttribute("data-agpa-snow-revealed"), false);
+  assert.equal(snowWrap.hasAttribute("data-agpa-snow-revealed-wrap"), false);
+
+  // Re-reveal and dismiss via Escape
+  docListeners.get("contextmenu")({
+    target: outsideTarget,
+    clientX: 300,
+    clientY: 420,
+    preventDefault() {},
+    stopImmediatePropagation() {},
+  });
+  assert.equal(snowBtn.hasAttribute("data-agpa-snow-revealed"), true);
+  docListeners.get("keydown")({ key: "Escape" });
+  assert.equal(snowBtn.hasAttribute("data-agpa-snow-revealed"), false);
+
+  // Disabling removes all attributes cleanly
+  context.__AGNativeWorkarounds.setEnabled(false);
+  assert.equal(snowBtn.hasAttribute("data-agpa-snow-toggle"), false);
+
+  // Verify native-locales.json includes zh / zh-TW mappings for Hide snow
+  const nativeLocales = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../common/native-locales.json"), "utf8"),
+  );
+  assert.equal(nativeLocales.zh["Hide snow"], "隐藏飘雪");
+  assert.equal(nativeLocales["zh-TW"]["Hide snow"], "隱藏飄雪");
+});

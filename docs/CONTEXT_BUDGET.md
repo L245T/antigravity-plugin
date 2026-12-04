@@ -1,32 +1,35 @@
 <p align="center">
-  <strong>English</strong> · <a href="zh/CONTEXT_BUDGET.md">简体中文</a> · <a href="zh-TW/CONTEXT_BUDGET.md">繁體中文</a>
+  <strong>简体中文</strong> · <a href="en/CONTEXT_BUDGET.md">English</a> · <a href="zh-TW/CONTEXT_BUDGET.md">繁體中文</a>
 </p>
 
-# 🧭 Context window
+# 🧭 上下文窗口(Context window)
 
-The ring-only Context Window indicator and adjacent neutral `0–110 tok/s` dynamic speedometer sit in the composer's left status group. Both stay hidden in new chats until conversation data is available. Hover the ring for a quick utilization preview, or click it for the flat breakdown of instructions, tools, conversation, cache hit bar, input/output counters, inline compaction markers (`#turn` jump chips), and one-click `/compact` insertion. Click the speed pill (which updates every 3 seconds during generation and auto-refreshes local transcripts mid-turn) to open the **Session stats** throughput sparkline popover. No per-turn token badges or deltas are injected.
+纯圆环上下文窗口指示器与相邻的`0–110 tok/s`中性动态速率码表位于输入框底部左侧状态区。新建空对话时默认隐藏，待对话产生数据后自动显示。鼠标悬停圆环可快速预览使用率与已用token；点击圆环可展开扁平明细浮卡，查看指令与工具、对话、剩余空间、缓存命中率进度条、压缩轮次`#turn`跳转芯片（保留对话内压缩标记）及一键插入`/compact`。点击速率胶囊（生成期间每3秒计算瞬时速率并自动轮询本地转录）可查看**会话统计**与近期吞吐折线图。该组件不在单条消息上附加冗余token徽章。
 
-## 🔎 Native controls first
+## 🔎 优先采用原生控件
 
-When Antigravity provides its own `context-usage-indicator`, the plugin uses the native values and popup, hides the fallback and skips local estimation and transcript reads. No rollout flags or account preferences are changed.
+当Antigravity原生界面提供了`context-usage-indicator`时，插件会直接优先使用原生数值与弹窗，自动隐藏回退指示器并停止本地估算和对话转录读取。插件不会改动任何灰度开关或账号配置。
 
-The fallback uses the latest available transcript API counters and local estimates. Model capacities inferred from labels and locally estimated system/tool/rule components are approximate; they are not a guarantee of the host's active context. Cache counters are not counted twice. Unknown breakdown categories remain unavailable instead of being invented.
+在回退模式下，组件结合最新可用的本地转录API统计与本地估算计算使用量：
+- 从模型名称推断的上下文上限，以及本地估算的系统提示词/工具/规则开销均为近似值，仅供参考，不代表服务端实时精确值；
+- 缓存计数不会重复叠加计算；
+- 缺失的指令统计会显示为不可用，而不会伪造为0。
 
-For models with a documented or observed compaction limit, the fallback ring shows progress toward that limit. The click panel shows the tokens remaining before compaction and the estimated model capacity. For other models, the ring uses the estimated model capacity. The threshold is an estimate and can vary with the host version or configuration.
+对于存在明确或已观测压缩阈值(compaction threshold)的模型，圆环进度条按压缩阈值计算进度，并在点击面板中展示距离压缩前剩余token及模型总容量估算；对于其他模型则直接按模型上下文容量计算。
 
-The estimated compaction threshold is **512,000 tokens** for Gemini 4 Argon, Carbon and Hydrogen, following the [November 16 Antigravity announcement](https://x.com/_mohansolo/status/2122119826575646918). The fallback estimates **256,000 tokens** for Gemini 3.8 Flash, [Claude Opus and Sonnet 5.5](https://github.com/AGI-is-going-to-arrive/Antigravity-Context-Window-Monitor/releases/tag/v1.16.18) and the [named Orchestrator variants](https://github.com/AGI-is-going-to-arrive/Antigravity-Context-Window-Monitor/releases/tag/v1.17.1), based on earlier IDE catalog observations.
+- **Gemini 4 Argon / Carbon / Hydrogen**：估算压缩阈值为**512,000 tokens**（参考[11月16日Antigravity官方说明](https://x.com/_mohansolo/status/2122119826575646918)）。
+- **Gemini 3.8 Flash、Claude Opus / Sonnet 5.5及部分Orchestrator模型**：基于历史IDE目录观测估算为**256,000 tokens**。
+- **Gemini 4 Neon**：Google官方文档公布的模型上下文容量为**[100万(1M)tokens](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/)**。在Neon的专属压缩阈值确认之前，回退视图默认以1M容量展示。
 
-Google documents a [1 million-token model capacity for Gemini 4 Neon](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/). The fallback uses that capacity until an Antigravity compaction threshold for Neon is verified.
+## ⚙️ 实现机制
 
-## ⚙️ Implementation
+- `common/transcript-reader.cjs`：以只读、有界的方式读取本地常规对话转录文件，提取最新输入/缓存/输出计数与文本/图片汇总，并对未变更文件启用缓存，从不主动滚动对话界面。
+- `common/context-budget.cjs`：维护全局对话统计与双锚点校准逻辑，自动忽略旧版逐轮遥测数据。
+- `common/context-budget.js`：渲染紧凑的全局指示环与符合原生Antigravity视觉风格的详情弹窗，支持`Esc`关闭、无障碍标签、视口边界自适应，并在占用偏高时提供一键插入`/compact`按钮。
+- 当插件停用或繁忙时，守护进程会拒绝转录读取请求；卸载控制器时会完整清理注入元素和事件监听，不干扰原生控件。
 
-- `common/transcript-reader.cjs` reads bounded, regular local transcript files. It keeps the latest input/cache/output counters and aggregate text/image totals, caches unchanged files, and never scrolls the conversation.
-- `common/context-budget.cjs` maintains global conversation statistics and calibration. It ignores legacy per-turn telemetry when hydrating or restoring state.
-- `common/context-budget.js` renders the compact global ring and its popup, including keyboard dismissal, accessible labeling and viewport clamping. It does not decorate individual responses.
-- The daemon rejects transcript requests while the plugin is disabled or busy. Controller teardown removes injected elements and listeners without changing native controls.
+弹窗中的**插入`/compact`**按钮仅将`/compact`写入原生输入框草稿，绝不会替你自动发送。所有估算和缓存统计均保留在本地，原始对话转录文件始终以只读方式访问。
 
-An optional **Compact context** action prepares `/compact` in the native editor; it does not send the command automatically. Local estimates and cached statistics remain local. Original transcripts are read-only.
+## ✅ 测试覆盖
 
-## ✅ Verification
-
-Regression checks cover global counter preservation, legacy per-turn data removal, empty-chat visibility, native context handoff, the position before the model selector, popup breakdowns and responsive placement. Linux is verified interactively; browser fixtures do not constitute a Windows OS test.
+回归测试覆盖全局计数保留、旧版逐轮数据丢弃、空对话自动隐藏、原生控件自动让位、位于模型选择器左侧的布局位置、弹窗明细渲染（已缓存/活动提示词/输出）、压缩轮次标记及视口自适应定位。
