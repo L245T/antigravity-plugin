@@ -1,6 +1,9 @@
 'use strict';
 
 const conversationCache = new Map();
+const learnedLimitsMemory = new Map();
+const LEARNED_LIMITS_STORAGE_KEY = 'agpa_context_model_limits_v1';
+const MAX_LEARNED_LIMIT_ENTRIES = 64;
 
 function getStorage(doc) {
   try {
@@ -440,52 +443,1103 @@ function estimateSystemBaseline(doc = document) {
   };
 }
 
+function normalizeEffortLevel(raw) {
+  const clean = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[()[\]]/g, '')
+    .replace(/\s+/g, ' ');
+  if (!clean) return '';
+  if (clean === 'extra high' || clean === 'exhigh' || clean === 'xhigh') return 'xhigh';
+  if (clean === 'extra') return 'extra';
+  if (clean === 'minimal' || clean === 'min') return 'minimal';
+  if (clean === 'low' || clean === 'medium' || clean === 'high' || clean === 'max' || clean === 'thinking' || clean === 'off' || clean === 'none') {
+    return clean;
+  }
+  return '';
+}
+
+function parseContextWindowOptionTokens(text) {
+  const clean = String(text || '').trim();
+  if (!clean) return null;
+  const match = clean.match(/\b(\d+(?:\.\d+)?)\s*([kKmM])\b/);
+  if (!match) return null;
+  const parsed = parseCompactTokenNumber(match[1], match[2]);
+  return parsed !== null && parsed >= 10000 ? parsed : null;
+}
+
+function normalizeContextWindowOption(raw) {
+  const clean = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  return clean;
+}
+
+function parseModelEffortIdentity(rawName, contextWindowAttr = '') {
+  const cleanName = String(rawName || '').trim().replace(/\s+/g, ' ');
+  if (!cleanName) {
+    return { name: '', baseModel: '', effort: '', modelEffortKey: '' };
+  }
+  let working = cleanName;
+  let optionText = normalizeContextWindowOption(contextWindowAttr);
+
+  // Strip Antigravity's " · <contextWindowOption>" suffix (e.g. "Gemini 4 Neon High · 512K")
+  const dotMatch = working.match(/\s*[·•]\s*([^·•]+)$/);
+  if (dotMatch) {
+    const trailing = dotMatch[1].trim();
+    const normTrailing = normalizeContextWindowOption(trailing);
+    if (
+      (optionText && normTrailing === optionText) ||
+      parseContextWindowOptionTokens(trailing) !== null ||
+      /^(?:standard|default|extended|long|short|max)$/i.test(trailing)
+    ) {
+      if (!optionText) optionText = normTrailing;
+      working = working.slice(0, dotMatch.index).trim();
+    }
+  }
+
+  const withoutCap = working
+    .replace(/\s*[([]?\d+(?:\.\d+)?\s*[km][)\]]?\s*$/i, '')
+    .trim();
+  const effortSuffixRe = /\s+(?:\((extra\s+high|exhigh|xhigh|extra|thinking|minimal|low|medium|high|max|off|none)\)|(extra\s+high|exhigh|xhigh|extra|thinking|minimal|low|medium|high|max|off|none))$/i;
+  const match = withoutCap.match(effortSuffixRe);
+  const effort = match ? normalizeEffortLevel(match[1] || match[2]) : '';
+  const baseModel = match ? withoutCap.slice(0, match.index).trim() : withoutCap;
+  const baseKey = baseModel.toLowerCase();
+  const coreKey = baseKey ? (effort ? `${baseKey}|${effort}` : baseKey) : '';
+  const modelEffortKey = coreKey
+    ? (optionText ? `${coreKey}|cw:${optionText}` : coreKey)
+    : '';
+  return {
+    name: cleanName,
+    baseModel,
+    effort,
+    modelEffortKey,
+    ...(optionText ? { contextWindowOption: optionText } : {}),
+  };
+}
+
+function loadLearnedModelLimits(storage) {
+  const merged = new Map(learnedLimitsMemory);
+  try {
+    const store = storage !== undefined ? storage : getStorage();
+    const raw = store?.getItem?.(LEARNED_LIMITS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (v && typeof v === 'object') merged.set(k, v);
+        }
+      }
+    }
+  } catch {}
+  return merged;
+}
+
+function recordModelLimits(modelEffortKey, limits = {}, storage) {
+  if (!modelEffortKey || !limits || typeof limits !== 'object') return false;
+  const ceiling = Number.isFinite(limits.ceiling) && limits.ceiling >= 10000 ? Math.round(limits.ceiling) : null;
+  const compactionThreshold =
+    Number.isFinite(limits.compactionThreshold) && limits.compactionThreshold >= 10000
+      ? Math.round(limits.compactionThreshold)
+      : null;
+  if (!ceiling && !compactionThreshold) return false;
+  const map = loadLearnedModelLimits(storage);
+  const prev = map.get(modelEffortKey) || {};
+  const next = {
+    ceiling: ceiling ?? prev.ceiling ?? null,
+    compactionThreshold: compactionThreshold ?? prev.compactionThreshold ?? null,
+    updatedAt: Date.now(),
+  };
+  if (
+    prev.ceiling === next.ceiling &&
+    prev.compactionThreshold === next.compactionThreshold
+  ) {
+    learnedLimitsMemory.set(modelEffortKey, next);
+    return false;
+  }
+  map.set(modelEffortKey, next);
+  learnedLimitsMemory.set(modelEffortKey, next);
+  if (map.size > MAX_LEARNED_LIMIT_ENTRIES) {
+    const sorted = [...map.entries()].sort((a, b) => (a[1]?.updatedAt || 0) - (b[1]?.updatedAt || 0));
+    while (sorted.length > MAX_LEARNED_LIMIT_ENTRIES) {
+      const [oldestKey] = sorted.shift();
+      map.delete(oldestKey);
+      learnedLimitsMemory.delete(oldestKey);
+    }
+  }
+  try {
+    const store = storage !== undefined ? storage : getStorage();
+    store?.setItem?.(LEARNED_LIMITS_STORAGE_KEY, JSON.stringify(Object.fromEntries(map.entries())));
+  } catch {}
+  return true;
+}
+
+function lookupLearnedModelLimits(modelEffortKey, storage) {
+  if (!modelEffortKey) return null;
+  const map = loadLearnedModelLimits(storage);
+  return map.get(modelEffortKey) || null;
+}
+
+function parseCompactTokenNumber(numStr, unitStr = '') {
+  const cleanNum = String(numStr || '').replace(/,/g, '');
+  const val = parseFloat(cleanNum);
+  if (!Number.isFinite(val) || val < 0) return null;
+  const unit = String(unitStr || '').trim().toLowerCase();
+  if (unit === 'm') return Math.round(val * 1000000);
+  if (unit === 'k') return Math.round(val * 1000);
+  return Math.round(val);
+}
+
+function parseNativeIndicatorText(text) {
+  const clean = String(text || '').trim().replace(/\s+/g, ' ');
+  if (!clean) return null;
+  const out = {};
+  const pairMatch = clean.match(
+    /(\d[\d,]*(?:\.\d+)?)\s*([kKmM])?\s*(?:\/|\bof\b)\s*(\d[\d,]*(?:\.\d+)?)\s*([kKmM])?/,
+  );
+  if (pairMatch) {
+    const used = parseCompactTokenNumber(pairMatch[1], pairMatch[2]);
+    const limit = parseCompactTokenNumber(pairMatch[3], pairMatch[4]);
+    if (used !== null && limit !== null && limit >= 10000) {
+      out.usedTokens = used;
+      if (/compact|压缩|壓縮/i.test(clean)) {
+        out.compactionThreshold = limit;
+      } else {
+        out.ceiling = limit;
+      }
+    }
+  }
+  const pctMatch = clean.match(/(\d+(?:\.\d+)?)\s*%/);
+  if (pctMatch) {
+    const pct = parseFloat(pctMatch[1]);
+    if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+      out.percentage = pct;
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function sumToolTokensValue(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.round(raw);
+  if (Array.isArray(raw)) {
+    let total = 0;
+    for (const item of raw) {
+      if (typeof item === 'number' && Number.isFinite(item) && item > 0) total += item;
+      else if (item && typeof item === 'object') {
+        const n = Number(item.tokens ?? item.tokenCount ?? item.token_count ?? item.count ?? 0);
+        if (Number.isFinite(n) && n > 0) total += n;
+      }
+    }
+    return total > 0 ? Math.round(total) : 0;
+  }
+  return 0;
+}
+
+function computeInstructionTokensFromGroups(tokenGroups, usedTokens) {
+  if (!Array.isArray(tokenGroups) || !tokenGroups.length || !(usedTokens > 0)) return null;
+  let chatTokens = 0;
+  let hasGroup = false;
+  for (const g of tokenGroups) {
+    if (!g || typeof g !== 'object') continue;
+    const n = Number(g.numTokens ?? g.num_tokens ?? g.tokens ?? 0);
+    if (!Number.isFinite(n) || n <= 0) continue;
+    hasGroup = true;
+    const type = g.type;
+    if (
+      type === 7 ||
+      type === 'CHAT_MESSAGES' ||
+      type === 'TOKEN_TYPE_CHAT_MESSAGES' ||
+      (typeof g.name === 'string' && /^(?:chat|conversation|messages)$/i.test(g.name.trim()))
+    ) {
+      chatTokens += n;
+    }
+  }
+  if (!hasGroup) return null;
+  const clampedChat = Math.min(chatTokens, usedTokens);
+  const instructions = Math.max(0, Math.round(usedTokens - clampedChat));
+  return instructions > 0 ? instructions : null;
+}
+
+function extractUsageFromObject(obj, depth = 0, seen = new Set()) {
+  if (!obj || typeof obj !== 'object' || depth > 6 || seen.has(obj)) return null;
+  seen.add(obj);
+
+  // Unwrap Antigravity AgentStateProvider (has getState + event/provider markers)
+  if (
+    depth <= 3 &&
+    typeof obj.getState === 'function' &&
+    ('onDidChange' in obj || 'requestPageUpdate' in obj || 'setState' in obj)
+  ) {
+    try {
+      const state = obj.getState();
+      if (state && typeof state === 'object') {
+        const extracted = extractUsageFromObject(state, depth + 1, seen);
+        if (extracted) return extracted;
+      }
+    } catch {}
+  }
+
+  // Unwrap nested contextWindowUsage / context_window_usage / Lyd summary wrapper first
+  const nestedUsage =
+    obj.contextWindowUsage ||
+    obj.context_window_usage ||
+    obj.contextUsage ||
+    obj.context_usage ||
+    obj.summary;
+  if (nestedUsage && typeof nestedUsage === 'object') {
+    const extracted = extractUsageFromObject(nestedUsage, depth + 1, seen);
+    if (extracted) return extracted;
+  }
+
+  // Unwrap React element props (e.g. Popover -> Nyd({ summary })) even while popover is closed
+  if (obj.$$typeof && obj.props && typeof obj.props === 'object' && depth <= 4) {
+    if (obj.props.summary && typeof obj.props.summary === 'object') {
+      const extracted = extractUsageFromObject(obj.props.summary, depth + 1, seen);
+      if (extracted) return extracted;
+    }
+    const children = obj.props.children;
+    if (Array.isArray(children)) {
+      const limit = Math.min(children.length, 6);
+      for (let i = 0; i < limit; i++) {
+        const child = children[i];
+        if (child && typeof child === 'object') {
+          const extracted = extractUsageFromObject(child, depth + 1, seen);
+          if (extracted) return extracted;
+        }
+      }
+    } else if (children && typeof children === 'object') {
+      const extracted = extractUsageFromObject(children, depth + 1, seen);
+      if (extracted) return extracted;
+    }
+  }
+
+  const pickPos = (...keys) => {
+    for (const k of keys) {
+      const v = Number(obj[k]);
+      if (Number.isFinite(v) && v > 0) return Math.round(v);
+    }
+    return null;
+  };
+
+  const usedTokens = pickPos(
+    'estimatedTokensUsed',
+    'estimated_tokens_used',
+    'usedTokens',
+    'used_tokens',
+    'totalTokens',
+    'total_tokens',
+    'tokensUsed',
+    'tokens_used',
+    'currentTokens',
+    'current_tokens',
+    'tokenCount',
+    'token_count',
+    'contextTokens',
+    'context_tokens',
+    'used',
+  );
+  const maxContextTokens = pickPos(
+    'maxContextTokens',
+    'max_context_tokens',
+    'maxTotalTokens',
+    'max_total_tokens',
+    'contextWindowSize',
+    'context_window_size',
+    'contextWindowTokens',
+    'context_window_tokens',
+    'contextLimit',
+    'context_limit',
+    'tokenLimit',
+    'token_limit',
+    'contextWindow',
+    'context_window',
+    'effectiveLimit',
+    'effective_limit',
+    'maxTokens',
+    'max_tokens',
+    'windowSize',
+    'window_size',
+    'capacity',
+    'limit',
+    'budget',
+  );
+  const compactionThreshold = pickPos(
+    'compactionThreshold',
+    'compaction_threshold',
+    'autoCompactThreshold',
+    'auto_compact_threshold',
+  );
+  const rawSystemTokens = pickPos(
+    'instructionTokens',
+    'instruction_tokens',
+    'systemTokens',
+    'system_tokens',
+    'instructionsTokens',
+    'instructions_tokens',
+    'systemPromptTokens',
+    'system_prompt_tokens',
+    'overheadTokens',
+    'overhead_tokens',
+    'instructions',
+  );
+  const freeTokens = pickPos('freeTokens', 'free_tokens', 'remainingTokens', 'remaining_tokens', 'free');
+  const toolTokensSum = sumToolTokensValue(obj.toolTokens ?? obj.tool_tokens);
+  const groupInstructionTokens =
+    rawSystemTokens === null && toolTokensSum === 0
+      ? computeInstructionTokensFromGroups(obj.tokenGroups ?? obj.token_groups, usedTokens)
+      : null;
+  const systemTokens =
+    rawSystemTokens !== null || toolTokensSum > 0
+      ? (rawSystemTokens || 0) + toolTokensSum
+      : groupInstructionTokens;
+  const derivedLimit =
+    maxContextTokens === null && usedTokens !== null && freeTokens !== null && usedTokens + freeTokens >= 10000
+      ? usedTokens + freeTokens
+      : null;
+  const resolvedLimit = maxContextTokens ?? derivedLimit;
+  const rawStepIdx = obj.lastStepIndex ?? obj.last_step_index;
+  const lastStepIndex =
+    rawStepIdx !== undefined && rawStepIdx !== null && Number.isFinite(Number(rawStepIdx))
+      ? Number(rawStepIdx)
+      : null;
+
+  const hasSignal =
+    usedTokens !== null ||
+    (resolvedLimit !== null && resolvedLimit >= 10000) ||
+    (compactionThreshold !== null && compactionThreshold >= 10000);
+
+  if (hasSignal) {
+    return {
+      ...(usedTokens !== null ? { usedTokens } : {}),
+      ...(resolvedLimit !== null && resolvedLimit >= 10000 ? { ceiling: resolvedLimit } : {}),
+      ...(compactionThreshold !== null && compactionThreshold >= 10000 ? { compactionThreshold } : {}),
+      ...(systemTokens !== null && systemTokens > 0 ? { systemTokens } : {}),
+      ...(lastStepIndex !== null ? { lastStepIndex } : {}),
+    };
+  }
+  return null;
+}
+
+function getModelItemLabel(candidate) {
+  if (!candidate || typeof candidate !== 'object') return '';
+  return String(
+    candidate.displayName ||
+      candidate.display_name ||
+      candidate.label ||
+      candidate.name ||
+      candidate.modelId ||
+      candidate.model_id ||
+      candidate.id ||
+      '',
+  ).trim();
+}
+
+function modelMatchesIdentity(candidate, identity) {
+  if (!candidate || typeof candidate !== 'object' || !identity?.baseModel) return false;
+  const rawLabel = getModelItemLabel(candidate).toLowerCase();
+  if (!rawLabel) return false;
+  const slugLabel = rawLabel.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const base = identity.baseModel.toLowerCase();
+  if (!slugLabel.includes(base) && !base.includes(slugLabel)) {
+    return false;
+  }
+  if (!identity.effort) return true;
+  const candEffort = normalizeEffortLevel(
+    candidate.effort ||
+      candidate.thinkingEffort ||
+      candidate.thinking_effort ||
+      candidate.reasoningEffort ||
+      candidate.reasoning_effort ||
+      parseModelEffortIdentity(slugLabel).effort,
+  );
+  if (candEffort) return candEffort === identity.effort;
+  return slugLabel.includes(identity.effort);
+}
+
+function extractOptionLimitsFromModelItem(item, identity = null) {
+  const options = item?.contextWindowOptions || item?.context_window_options;
+  if (!Array.isArray(options) || !options.length) return null;
+  if (identity?.contextWindowOption) {
+    const matched = options.find(
+      (opt) => normalizeContextWindowOption(opt?.name) === identity.contextWindowOption,
+    );
+    if (matched) {
+      const tokens =
+        parseContextWindowOptionTokens(matched.name) ||
+        parseContextWindowOptionTokens(matched.description);
+      if (tokens) return { ceiling: tokens };
+    }
+  }
+  if (options.length === 1) {
+    const tokens =
+      parseContextWindowOptionTokens(options[0]?.name) ||
+      parseContextWindowOptionTokens(options[0]?.description);
+    if (tokens) return { ceiling: tokens };
+  }
+  return null;
+}
+
+function harvestCatalogModelLimits(container, storage, depth = 0, seen = new Set()) {
+  if (!container || typeof container !== 'object' || depth > 8 || seen.has(container)) {
+    return 0;
+  }
+  seen.add(container);
+  let count = 0;
+  if (Array.isArray(container)) {
+    for (const item of container) {
+      if (!item || typeof item !== 'object') continue;
+      const rawLabel = getModelItemLabel(item);
+      if (!rawLabel) continue;
+      const cleanLabel = rawLabel.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+      const baseIdentity = parseModelEffortIdentity(cleanLabel);
+      const explicitEffort = normalizeEffortLevel(
+        item.effort ||
+          item.thinkingEffort ||
+          item.thinking_effort ||
+          item.reasoningEffort ||
+          item.reasoning_effort,
+      );
+      const effectiveEffort = explicitEffort || baseIdentity.effort;
+      const keyBase = baseIdentity.baseModel.toLowerCase();
+      const modelKey = keyBase ? (effectiveEffort ? `${keyBase}|${effectiveEffort}` : keyBase) : '';
+      if (modelKey) {
+        const usage = extractUsageFromObject(item, 0);
+        if (usage && (usage.ceiling || usage.compactionThreshold)) {
+          recordModelLimits(
+            modelKey,
+            {
+              ceiling: usage.ceiling,
+              compactionThreshold: usage.compactionThreshold,
+            },
+            storage,
+          );
+          count++;
+        }
+        const options = item.contextWindowOptions || item.context_window_options;
+        if (Array.isArray(options) && options.length) {
+          for (const opt of options) {
+            if (!opt || typeof opt !== 'object') continue;
+            const optKey = normalizeContextWindowOption(opt.name);
+            const tokens =
+              parseContextWindowOptionTokens(opt.name) ||
+              parseContextWindowOptionTokens(opt.description);
+            if (tokens && optKey) {
+              recordModelLimits(`${modelKey}|cw:${optKey}`, { ceiling: tokens }, storage);
+              count++;
+              if (options.length === 1) {
+                recordModelLimits(modelKey, { ceiling: tokens }, storage);
+              }
+            }
+          }
+        }
+      }
+    }
+    return count;
+  }
+
+  for (const key of [
+    'userStatus',
+    'cascadeModelConfigData',
+    'clientModelConfigs',
+    'visibleModelConfigs',
+    'availableModels',
+    'available_models',
+    'models',
+    'modelConfigs',
+    'model_configs',
+    'queries',
+    'data',
+  ]) {
+    const child = container[key];
+    if (!child || typeof child !== 'object') continue;
+    if (key === 'queries') {
+      for (const q of Object.values(child)) {
+        count += harvestCatalogModelLimits(q, storage, depth + 1, seen);
+      }
+    } else {
+      count += harvestCatalogModelLimits(child, storage, depth + 1, seen);
+    }
+  }
+  return count;
+}
+
+function extractModelCatalogLimits(container, identity, depth = 0, seen = new Set()) {
+  if (!container || typeof container !== 'object' || depth > 8 || seen.has(container)) {
+    return null;
+  }
+  seen.add(container);
+  if (Array.isArray(container)) {
+    let baseFallback = null;
+    for (const item of container) {
+      if (!item || typeof item !== 'object') continue;
+      if (modelMatchesIdentity(item, identity)) {
+        const optHit = extractOptionLimitsFromModelItem(item, identity);
+        if (optHit) return optHit;
+        const usage = extractUsageFromObject(item, 0);
+        if (usage && (usage.ceiling || usage.compactionThreshold)) {
+          return {
+            ...(usage.ceiling ? { ceiling: usage.ceiling } : {}),
+            ...(usage.compactionThreshold ? { compactionThreshold: usage.compactionThreshold } : {}),
+          };
+        }
+      } else if (
+        !baseFallback &&
+        identity?.effort &&
+        modelMatchesIdentity(item, { ...identity, effort: '' })
+      ) {
+        const optHit = extractOptionLimitsFromModelItem(item, identity);
+        if (optHit) {
+          baseFallback = optHit;
+        } else {
+          const usage = extractUsageFromObject(item, 0);
+          if (usage && (usage.ceiling || usage.compactionThreshold)) {
+            baseFallback = {
+              ...(usage.ceiling ? { ceiling: usage.ceiling } : {}),
+              ...(usage.compactionThreshold ? { compactionThreshold: usage.compactionThreshold } : {}),
+            };
+          }
+        }
+      }
+    }
+    return baseFallback;
+  }
+  for (const key of [
+    'userStatus',
+    'cascadeModelConfigData',
+    'clientModelConfigs',
+    'visibleModelConfigs',
+    'availableModels',
+    'available_models',
+    'models',
+    'modelConfigs',
+    'model_configs',
+    'queries',
+    'data',
+  ]) {
+    const child = container[key];
+    if (!child || typeof child !== 'object') continue;
+    if (key === 'queries') {
+      for (const q of Object.values(child)) {
+        const hit = extractModelCatalogLimits(q, identity, depth + 1, seen);
+        if (hit) return hit;
+      }
+    } else {
+      const hit = extractModelCatalogLimits(child, identity, depth + 1, seen);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+function extractReduxUsage(state, convId = '', depth = 0, seen = new Set()) {
+  if (!state || typeof state !== 'object' || depth > 8 || seen.has(state)) return null;
+  seen.add(state);
+
+  const direct = extractUsageFromObject(state, 0);
+  if (direct) return direct;
+
+  if (state.queries && typeof state.queries === 'object') {
+    const entries = Object.entries(state.queries);
+    // Prefer queries matching the active conversation ID first
+    if (convId) {
+      for (const [qKey, qVal] of entries) {
+        if (!qVal || typeof qVal !== 'object') continue;
+        if (!qKey.includes(convId)) continue;
+        const hit = extractReduxUsage(qVal.data || qVal, convId, depth + 1, seen);
+        if (hit) return hit;
+      }
+    }
+    for (const [, qVal] of entries) {
+      if (!qVal || typeof qVal !== 'object') continue;
+      const hit = extractReduxUsage(qVal.data || qVal, convId, depth + 1, seen);
+      if (hit) return hit;
+    }
+  }
+
+  for (const [k, v] of Object.entries(state)) {
+    if (!v || typeof v !== 'object') continue;
+    if (
+      depth === 0 &&
+      !/context|conversation|cascade|trajectory|session|agent|api|query|rtk/i.test(k) &&
+      !v.queries
+    ) {
+      continue;
+    }
+    if (
+      depth > 0 &&
+      !/context|conversation|cascade|trajectory|session|agent|data|state|result/i.test(k) &&
+      !(convId && k === convId)
+    ) {
+      continue;
+    }
+    const hit = extractReduxUsage(v, convId, depth + 1, seen);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function readTrajectoriesProviderUsage(providerCtx, convId = '', storage = undefined, harvestAll = false) {
+  if (!providerCtx || typeof providerCtx !== 'object') return null;
+  let activeUsage = null;
+  if (convId && typeof providerCtx.peek === 'function') {
+    try {
+      const stateProvider = providerCtx.peek(convId);
+      const state = stateProvider?.getState?.();
+      if (state && typeof state === 'object') {
+        activeUsage = extractUsageFromObject(state, 0);
+      }
+    } catch {}
+  }
+
+  if (harvestAll) {
+    try {
+      for (const val of Object.values(providerCtx)) {
+        if (!(val instanceof Map)) continue;
+        for (const [id, entry] of val.entries()) {
+          const state = entry?.provider?.getState?.() || entry?.getState?.();
+          if (!state || typeof state !== 'object') continue;
+          const usage = extractUsageFromObject(state, 0);
+          if (!usage) continue;
+          if (!activeUsage && convId && id === convId) {
+            activeUsage = usage;
+          }
+          if (usage.ceiling || usage.compactionThreshold) {
+            const rawModel =
+              state.executorMetadata?.modelLabel ||
+              state.executorMetadata?.modelName ||
+              state.executorMetadata?.modelId ||
+              state.requestedModel?.label ||
+              state.modelLabel ||
+              state.modelName ||
+              '';
+            if (rawModel) {
+              const ident = parseModelEffortIdentity(
+                String(rawModel).replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim(),
+              );
+              if (ident.modelEffortKey) {
+                recordModelLimits(
+                  ident.modelEffortKey,
+                  {
+                    ceiling: usage.ceiling,
+                    compactionThreshold: usage.compactionThreshold,
+                  },
+                  storage,
+                );
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return activeUsage;
+}
+
+function parseNativeContextPanel(doc = document) {
+  if (!doc || typeof doc.querySelector !== 'function') return null;
+  const panel = doc.querySelector('[data-testid="context-usage-panel"]');
+  if (!panel) return null;
+  const text = String(panel.textContent || '').replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  const parsed = parseNativeIndicatorText(text) || {};
+  const instMatch = text.match(
+    /(?:Instructions\s+and\s+tools|指令[和与與]工具)\s*(\d[\d,]*(?:\.\d+)?)\s*([kKmM])?/i,
+  );
+  if (instMatch) {
+    const inst = parseCompactTokenNumber(instMatch[1], instMatch[2]);
+    if (inst !== null && inst > 0) parsed.systemTokens = inst;
+  }
+  return Object.keys(parsed).length ? parsed : null;
+}
+
+function findNativeContextElement(doc = document) {
+  if (!doc || typeof doc.querySelector !== 'function') return null;
+  const direct = doc.querySelector('[data-testid=context-usage-indicator]');
+  if (direct) return direct;
+  const footers = doc.querySelectorAll?.(
+    '[data-agpa-composer-footer], .agy-composer-footer, .surface-composer, [class*="input-footer"]',
+  );
+  if (!footers?.length) return null;
+  for (const footer of footers) {
+    const buttons = footer.querySelectorAll?.('button,[role=button]') || [];
+    for (const btn of buttons) {
+      if (
+        btn.hasAttribute?.('data-agpa-context-budget') ||
+        btn.hasAttribute?.('data-agpa-speed-pill') ||
+        btn.closest?.('[data-agpa-context-ui],[data-agpa-model-ui],[data-agpa-effort-ui]')
+      ) {
+        continue;
+      }
+      const sig = [
+        btn.getAttribute?.('data-testid') || '',
+        btn.getAttribute?.('aria-label') || '',
+        btn.getAttribute?.('title') || '',
+      ].join(' ');
+      if (/context.*(?:usage|window|quota|indicator)|上下文.*(?:配额|窗口|占用)/i.test(sig)) {
+        return btn;
+      }
+    }
+  }
+  return null;
+}
+
+function inspectFiberTreeForNativeData(startEl, inspectProps, visitedFibers, includeChildren = false) {
+  if (!startEl || typeof startEl !== 'object') return;
+  const fiberKey = Object.keys(startEl).find(
+    (k) => k.startsWith('__reactFiber$') || k.startsWith('__reactProps$'),
+  );
+  if (!fiberKey) return;
+  let node = startEl[fiberKey];
+  if (fiberKey.startsWith('__reactProps$')) {
+    inspectProps(node);
+    return;
+  }
+  for (let depth = 0; node && depth < 64; node = node.return, depth++) {
+    if (visitedFibers.has(node)) break;
+    visitedFibers.add(node);
+    inspectProps(node.memoizedProps);
+    inspectProps(node.memoizedProps?.value);
+    let hook = node.memoizedState;
+    for (let h = 0; hook && h < 20; hook = hook.next, h++) {
+      const ms = hook.memoizedState;
+      inspectProps(ms);
+      if (ms && typeof ms === 'object') {
+        inspectProps(ms.current);
+        if (ms.current && typeof ms.current === 'object') {
+          inspectProps(ms.current.value);
+        }
+        inspectProps(ms.data);
+        inspectProps(ms.value);
+      }
+    }
+    let dep = node.dependencies?.firstContext;
+    for (let d = 0; dep && d < 20; dep = dep.next, d++) {
+      inspectProps(dep.memoizedValue);
+    }
+  }
+  if (includeChildren && startEl[fiberKey]?.child) {
+    const stack = [startEl[fiberKey].child];
+    for (let v = 0; stack.length && v < 80; v++) {
+      const cf = stack.pop();
+      if (!cf || visitedFibers.has(cf)) continue;
+      visitedFibers.add(cf);
+      inspectProps(cf.memoizedProps);
+      let ch = cf.memoizedState;
+      for (let k = 0; ch && k < 10; ch = ch.next, k++) {
+        const cms = ch.memoizedState;
+        inspectProps(cms);
+        if (cms && typeof cms === 'object') {
+          inspectProps(cms.current);
+          if (cms.current && typeof cms.current === 'object') {
+            inspectProps(cms.current.value);
+          }
+          inspectProps(cms.value);
+        }
+      }
+      if (cf.child) stack.push(cf.child);
+      if (cf.sibling) stack.push(cf.sibling);
+    }
+  }
+}
+
+function readNativeContextData(doc = document, activeModel = null, convKey = '', options = {}) {
+  if (!doc) return null;
+  const el = findNativeContextElement(doc);
+  const modelTrigger = doc.querySelector?.('[data-testid=model-selector-trigger], [data-agpa-footer-model]');
+  const convRoot = doc.querySelector?.('[data-testid=conversation-view], [data-testid=autoscroll-viewport]');
+  const convId = String(convKey || '').replace(/^\/c\//, '').trim();
+  const harvestAll = Boolean(options?.harvestAll);
+  const storage = options?.storage;
+
+  let fiberUsage = null;
+  let catalogLimits = null;
+  let storeRef = null;
+  let trajectoriesCtx = null;
+  let harvestedCount = 0;
+  let usageFromTrajectory = false;
+
+  const inspectProps = (obj) => {
+    if (!obj || typeof obj !== 'object') return;
+    if (!fiberUsage) {
+      const found = extractUsageFromObject(obj, 0);
+      if (found) {
+        fiberUsage = found;
+        usageFromTrajectory = true;
+      }
+    }
+    if (!storeRef && typeof obj.store?.getState === 'function') {
+      storeRef = obj.store;
+    }
+    if (!trajectoriesCtx && typeof obj.peek === 'function') {
+      trajectoriesCtx = obj;
+    }
+    if (!fiberUsage && obj.cascadeContext?.state?.agentStateProvider) {
+      const found = extractUsageFromObject(obj.cascadeContext.state.agentStateProvider, 0);
+      if (found) {
+        fiberUsage = found;
+        usageFromTrajectory = true;
+      }
+    }
+    if (harvestAll) {
+      harvestedCount += harvestCatalogModelLimits(obj, storage, 0);
+    }
+    if (!catalogLimits && activeModel?.baseModel) {
+      const hit = extractModelCatalogLimits(obj, activeModel, 0);
+      if (hit) catalogLimits = hit;
+    }
+  };
+
+  const visitedFibers = new Set();
+  if (el) inspectFiberTreeForNativeData(el, inspectProps, visitedFibers, true);
+  if (modelTrigger) inspectFiberTreeForNativeData(modelTrigger, inspectProps, visitedFibers, false);
+  if (convRoot && (!fiberUsage || !trajectoriesCtx || harvestAll)) {
+    inspectFiberTreeForNativeData(convRoot, inspectProps, visitedFibers, false);
+  }
+
+  // Fallback: locate Redux store and TrajectoriesContextProvider on #root
+  const needRootScan =
+    harvestAll ||
+    (!storeRef && (!fiberUsage || (!catalogLimits && activeModel?.baseModel))) ||
+    (!trajectoriesCtx && !fiberUsage && Boolean(convId));
+  if (needRootScan) {
+    const root = doc.getElementById?.('root') || doc.body?.firstElementChild;
+    if (root) {
+      const key = Object.keys(root).find((k) => k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$'));
+      if (key) {
+        const start = root[key]?.current || root[key];
+        const stack = [start];
+        for (let visited = 0; stack.length && visited < 4000; visited++) {
+          const fiber = stack.pop();
+          if (!fiber) continue;
+          const val = fiber.memoizedProps?.value;
+          if (val && typeof val === 'object') {
+            if (!storeRef && typeof val.store?.getState === 'function') {
+              storeRef = val.store;
+            }
+            if (!trajectoriesCtx && typeof val.peek === 'function') {
+              trajectoriesCtx = val;
+            }
+          }
+          if (storeRef && trajectoriesCtx) break;
+          if (fiber.child) stack.push(fiber.child);
+          if (fiber.sibling) stack.push(fiber.sibling);
+        }
+      }
+    }
+  }
+
+  if (trajectoriesCtx) {
+    const trajUsage = readTrajectoriesProviderUsage(trajectoriesCtx, convId, storage, harvestAll);
+    if (!fiberUsage && trajUsage) {
+      fiberUsage = trajUsage;
+      usageFromTrajectory = true;
+    }
+  }
+
+  if (storeRef) {
+    try {
+      const state = storeRef.getState();
+      if (state && typeof state === 'object') {
+        if (harvestAll) {
+          harvestedCount += harvestCatalogModelLimits(state, storage, 0);
+        }
+        if (!catalogLimits && activeModel?.baseModel) {
+          catalogLimits = extractModelCatalogLimits(state, activeModel, 0);
+        }
+        if (!fiberUsage) {
+          const reduxUsage = extractReduxUsage(state, convId, 0);
+          if (reduxUsage) {
+            fiberUsage = reduxUsage;
+            usageFromTrajectory = true;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  const panelUsage = parseNativeContextPanel(doc);
+  let domUsage = null;
+  if (el) {
+    const combinedText = [
+      el.getAttribute?.('aria-label') || '',
+      el.getAttribute?.('title') || '',
+      el.textContent || '',
+    ].join(' ');
+    domUsage = parseNativeIndicatorText(combinedText);
+  }
+
+  if (!el && !fiberUsage && !catalogLimits && !panelUsage && !domUsage) return null;
+
+  const ceiling =
+    fiberUsage?.ceiling ??
+    panelUsage?.ceiling ??
+    catalogLimits?.ceiling ??
+    domUsage?.ceiling ??
+    null;
+  const compactionThreshold =
+    fiberUsage?.compactionThreshold ??
+    panelUsage?.compactionThreshold ??
+    catalogLimits?.compactionThreshold ??
+    domUsage?.compactionThreshold ??
+    null;
+  const usedTokens =
+    fiberUsage?.usedTokens ??
+    panelUsage?.usedTokens ??
+    domUsage?.usedTokens ??
+    null;
+  const systemTokens =
+    fiberUsage?.systemTokens ??
+    panelUsage?.systemTokens ??
+    null;
+  const percentage = domUsage?.percentage ?? panelUsage?.percentage ?? null;
+
+  return {
+    element: el,
+    ...(usedTokens !== null ? { usedTokens } : {}),
+    ...(ceiling !== null ? { ceiling } : {}),
+    ...(compactionThreshold !== null ? { compactionThreshold } : {}),
+    ...(systemTokens !== null ? { systemTokens } : {}),
+    ...(percentage !== null ? { percentage } : {}),
+    ...(fiberUsage?.lastStepIndex !== undefined ? { lastStepIndex: fiberUsage.lastStepIndex } : {}),
+    ...(catalogLimits ? { catalogLimits } : {}),
+    ...(usageFromTrajectory || panelUsage ? { usageFromTrajectory: true } : {}),
+    ...(harvestedCount > 0 ? { harvestedCount } : {}),
+  };
+}
+
+function calibrateContextLimits(doc = document, storage = undefined) {
+  if (!doc) return { calibratedCount: 0, activeModelKey: '', ceiling: null, compactionThreshold: null };
+  const store = storage !== undefined ? storage : getStorage(doc);
+  const convKey = getConversationKey(doc);
+  const activeModel = detectActiveModel(doc);
+  const nativeData = readNativeContextData(doc, activeModel, convKey, {
+    harvestAll: true,
+    storage: store,
+  });
+
+  let calibratedCount = nativeData?.harvestedCount || 0;
+  const entry = conversationCache.get(convKey);
+  const nativeSig =
+    nativeData && (nativeData.usedTokens || nativeData.ceiling)
+      ? `${nativeData.usedTokens ?? ''}:${nativeData.ceiling ?? ''}:${nativeData.lastStepIndex ?? ''}`
+      : '';
+  const staleAfterModelSwitch = Boolean(
+    entry?.lastNativeModelKey &&
+      activeModel.modelEffortKey &&
+      entry.lastNativeModelKey !== activeModel.modelEffortKey &&
+      nativeData?.usageFromTrajectory &&
+      !nativeData?.catalogLimits &&
+      nativeSig &&
+      nativeSig === entry.lastNativeUsageSig,
+  );
+
+  let recordedCeiling = null;
+  let recordedCompaction = null;
+  if (activeModel.modelEffortKey) {
+    if (activeModel.hasExplicitLabelCeiling) {
+      recordedCeiling = activeModel.ceiling;
+      if (recordModelLimits(activeModel.modelEffortKey, { ceiling: activeModel.ceiling }, store)) {
+        calibratedCount++;
+      }
+    } else if (nativeData?.catalogLimits?.ceiling || nativeData?.catalogLimits?.compactionThreshold) {
+      recordedCeiling = nativeData.catalogLimits.ceiling ?? null;
+      recordedCompaction = nativeData.catalogLimits.compactionThreshold ?? null;
+      if (recordModelLimits(activeModel.modelEffortKey, nativeData.catalogLimits, store)) {
+        calibratedCount++;
+      }
+    } else if (!staleAfterModelSwitch && (nativeData?.ceiling || nativeData?.compactionThreshold)) {
+      recordedCeiling = nativeData.ceiling ?? null;
+      recordedCompaction = nativeData.compactionThreshold ?? null;
+      if (
+        recordModelLimits(
+          activeModel.modelEffortKey,
+          {
+            ceiling: nativeData.ceiling,
+            compactionThreshold: nativeData.compactionThreshold,
+          },
+          store,
+        )
+      ) {
+        calibratedCount++;
+      }
+    }
+  }
+
+  return {
+    calibratedCount,
+    activeModelKey: activeModel.modelEffortKey || '',
+    ceiling: recordedCeiling ?? nativeData?.ceiling ?? (activeModel.hasExplicitLabelCeiling ? activeModel.ceiling : null),
+    compactionThreshold: recordedCompaction ?? nativeData?.compactionThreshold ?? null,
+  };
+}
+
 function detectActiveModel(doc = document) {
-  if (!doc) return { name: '', ceiling: 1000000 };
+  if (!doc) return { name: '', baseModel: '', effort: '', modelEffortKey: '', ceiling: 1000000, hasExplicitLabelCeiling: false };
   const trigger = doc.querySelector?.('[data-testid=model-selector-trigger], [data-agpa-footer-model]');
-  const rawName = trigger?.querySelector?.(':scope > span:not([data-agpa-model-ui])')?.textContent ||
-    trigger?.textContent || '';
-  const cleanName = rawName.trim().replace(/\s+/g, ' ');
+  const attrLabel = trigger?.getAttribute?.('data-model-label') || '';
+  const contextWindowAttr = trigger?.getAttribute?.('data-context-window') || '';
+  const rawName =
+    attrLabel ||
+    trigger?.querySelector?.(':scope > span:not([data-agpa-model-ui])')?.textContent ||
+    trigger?.textContent ||
+    '';
+  const identity = parseModelEffortIdentity(rawName, contextWindowAttr);
+  const cleanName = identity.name;
   const lower = cleanName.toLowerCase();
 
-  // Dynamic context ceiling check from label (e.g. "Claude 3.5 (200k)", "Gemini 1.5 Pro (2M)", "GPT-4o (128k)")
-  const labelMatch = cleanName.match(/(?:^|\s|\(|\[)(\d+(?:\.\d+)?)\s*(k|m)\b/i);
+  // 0. Native model selector explicit context window attribute (data-context-window="512K" / "1M" / "200K")
+  const attrCeiling = parseContextWindowOptionTokens(contextWindowAttr);
+  if (attrCeiling !== null) {
+    return { ...identity, ceiling: attrCeiling, hasExplicitLabelCeiling: true };
+  }
+
+  // Dynamic context ceiling check from label (e.g. "Claude 3.5 (200k)", "Gemini 1.5 Pro (2M)", "Gemini 4 Neon High · 512K")
+  const labelMatch = cleanName.match(/(?:^|\s|\(|\[|[·•]\s*)(\d+(?:\.\d+)?)\s*(k|m)\b/i);
   if (labelMatch) {
     const num = parseFloat(labelMatch[1]);
     const unit = labelMatch[2].toLowerCase();
     const dynamicCeiling = unit === 'm' ? Math.round(num * 1000000) : Math.round(num * 1000);
     if (dynamicCeiling >= 10000) {
-      return { name: cleanName, ceiling: dynamicCeiling };
+      return { ...identity, ceiling: dynamicCeiling, hasExplicitLabelCeiling: true };
     }
   }
 
   // 1. OpenAI: GPT-OSS 120B (128k), GPT-4o (128k)
   if (lower.includes('gpt-oss') || lower.includes('120b') || (lower.includes('gpt') && lower.includes('oss')) || lower.includes('gpt-4')) {
-    return { name: cleanName || 'GPT-OSS 120B', ceiling: 128000 };
+    return { ...identity, name: cleanName || 'GPT-OSS 120B', ceiling: 128000, hasExplicitLabelCeiling: false };
   }
 
   // 2. Claude: Sonnet 5.5 & Opus 5.5 (1M context window)
   if (lower.includes('sonnet') || lower.includes('opus') || lower.includes('claude')) {
-    return { name: cleanName || 'Claude 5.5', ceiling: 1000000 };
+    return { ...identity, name: cleanName || 'Claude 5.5', ceiling: 1000000, hasExplicitLabelCeiling: false };
   }
 
-  // 3. Google Gemini: Gemini 4 Argon, Gemini 3.8 Flash, Gemini 3.1 Pro (all Gemini >= 3 have 1M)
-  if (lower.includes('gemini') || lower.includes('carbon') || lower.includes('argon')) {
-    return { name: cleanName || 'Gemini', ceiling: 1000000 };
+  // 3. Google Gemini: Gemini 4 Neon / Argon / Carbon / Hydrogen, Gemini 3.8 Flash, Gemini 3.1 Pro (1M)
+  if (lower.includes('gemini') || lower.includes('neon') || lower.includes('carbon') || lower.includes('argon') || lower.includes('hydrogen')) {
+    return { ...identity, name: cleanName || 'Gemini', ceiling: 1000000, hasExplicitLabelCeiling: false };
   }
 
   // Default to 1M (standard context window for current Antigravity models)
-  return { name: cleanName, ceiling: 1000000 };
+  return { ...identity, ceiling: 1000000, hasExplicitLabelCeiling: false };
 }
 
-// Antigravity's observed automatic compaction budget. Keep this scoped to
-// known model generations and separate from the model's context capacity.
+// Antigravity's observed automatic compaction budget fallback when live native
+// telemetry or learned per-(model, effort) limits are not yet available.
 // Evidence and version scope are recorded in docs/CONTEXT_BUDGET.md.
 function compactionThresholdFor(modelName, capacity) {
   if (typeof modelName !== 'string') return null;
-  const name = modelName.replace(/\s+(?:\((?:thinking|low|medium|high|extra|xhigh)\)|thinking|low|medium|high|extra|xhigh|[([]?\d+(?:\.\d+)?\s*[km][)\]]?)$/gi, '');
-  const gemini4 = /^gemini 4 (?:argon|carbon|hydrogen)$/i;
-  const earlierLimit = /^(?:gemini 3\.8(?:\s+flash)?|claude (?:opus|sonnet) 5\.5|orchestrator \((?:argon|carbon)\))$/i;
+  const name = modelName
+    .replace(/\s*[·•]\s*[^·•]+$/, '')
+    .replace(
+      /\s+(?:\((?:thinking|minimal|low|medium|high|extra\s+high|exhigh|extra|xhigh|max)\)|thinking|minimal|low|medium|high|extra\s+high|exhigh|extra|xhigh|max|[([]?\d+(?:\.\d+)?\s*[km][)\]]?)$/gi,
+      '',
+    )
+    .trim();
+  const gemini4 = /^gemini 4 (?:neon|argon|carbon|hydrogen)$/i;
+  const earlierLimit = /^(?:gemini 3\.8(?:\s+flash)?|claude (?:opus|sonnet) 5\.5|orchestrator \((?:neon|argon|carbon|hydrogen)\))$/i;
   const threshold = gemini4.test(name) ? 512000 : earlierLimit.test(name) ? 256000 : null;
   return threshold !== null && capacity > threshold ? threshold : null;
 }
@@ -925,9 +1979,60 @@ function extractConversationStats(doc = document, storage = undefined) {
   }
 
   const activeModel = detectActiveModel(doc);
-  const ceiling = activeModel.name ? activeModel.ceiling : (entry.ceiling || activeModel.ceiling);
   const modelName = activeModel.name || entry.modelName || '';
-  const compactionThreshold = compactionThresholdFor(modelName, ceiling);
+  const effectiveIdentity = activeModel.name ? activeModel : parseModelEffortIdentity(modelName);
+  const nativeData = readNativeContextData(doc, effectiveIdentity, convKey, { storage: store });
+  const nativeSig =
+    nativeData && (nativeData.usedTokens || nativeData.ceiling)
+      ? `${nativeData.usedTokens ?? ''}:${nativeData.ceiling ?? ''}:${nativeData.lastStepIndex ?? ''}`
+      : '';
+  const staleTrajectoryAfterSwitch = Boolean(
+    entry.lastNativeModelKey &&
+      effectiveIdentity.modelEffortKey &&
+      entry.lastNativeModelKey !== effectiveIdentity.modelEffortKey &&
+      nativeData?.usageFromTrajectory &&
+      !nativeData?.catalogLimits &&
+      nativeSig &&
+      nativeSig === entry.lastNativeUsageSig,
+  );
+  if (effectiveIdentity.modelEffortKey && nativeData) {
+    if (nativeData.catalogLimits && (nativeData.catalogLimits.ceiling || nativeData.catalogLimits.compactionThreshold)) {
+      recordModelLimits(effectiveIdentity.modelEffortKey, nativeData.catalogLimits, store);
+    } else if (!staleTrajectoryAfterSwitch && (nativeData.ceiling || nativeData.compactionThreshold)) {
+      recordModelLimits(
+        effectiveIdentity.modelEffortKey,
+        {
+          ceiling: nativeData.ceiling,
+          compactionThreshold: nativeData.compactionThreshold,
+        },
+        store,
+      );
+      entry.lastNativeModelKey = effectiveIdentity.modelEffortKey;
+      entry.lastNativeUsageSig = nativeSig;
+    }
+  }
+  const learnedLimits =
+    !activeModel.hasExplicitLabelCeiling && effectiveIdentity.modelEffortKey
+      ? lookupLearnedModelLimits(effectiveIdentity.modelEffortKey, store)
+      : null;
+  const usableNativeCeiling = staleTrajectoryAfterSwitch
+    ? (nativeData?.catalogLimits?.ceiling ?? null)
+    : (nativeData?.ceiling ?? null);
+  const usableNativeThreshold = staleTrajectoryAfterSwitch
+    ? (nativeData?.catalogLimits?.compactionThreshold ?? null)
+    : (nativeData?.compactionThreshold ?? null);
+  const ceiling =
+    (activeModel.hasExplicitLabelCeiling ? activeModel.ceiling : null) ||
+    usableNativeCeiling ||
+    learnedLimits?.ceiling ||
+    (activeModel.name ? activeModel.ceiling : (entry.ceiling || activeModel.ceiling));
+  const rawNativeThreshold =
+    usableNativeThreshold ??
+    (!activeModel.hasExplicitLabelCeiling ? learnedLimits?.compactionThreshold : null);
+  const compactionThreshold =
+    rawNativeThreshold && ceiling > rawNativeThreshold
+      ? rawNativeThreshold
+      : compactionThresholdFor(modelName, ceiling);
   entry.ceiling = ceiling;
   entry.modelName = modelName;
 
@@ -1040,7 +2145,9 @@ function extractConversationStats(doc = document, storage = undefined) {
 
   const systemBaselineRaw = estimateSystemBaseline(doc);
   const systemBaseline = (systemBaselineRaw && systemBaselineRaw.tokens > 0) ? systemBaselineRaw : (entry.systemBaseline || systemBaselineRaw);
-  const systemTokens = Math.max(systemBaselineRaw?.tokens || 0, entry.systemTokens || 0);
+  const systemTokens = nativeData?.systemTokens > 0
+    ? nativeData.systemTokens
+    : Math.max(systemBaselineRaw?.tokens || 0, entry.systemTokens || 0);
   entry.systemTokens = systemTokens;
   entry.systemBaseline = systemBaseline;
 
@@ -1079,7 +2186,12 @@ function extractConversationStats(doc = document, storage = undefined) {
   const formatFn = typeof formatTokens === 'function' ? formatTokens : (this?.formatTokens || formatTokens);
 
   let tokens;
-  if (entry.apiTokens && entry.apiTokens > 0) {
+  let telemetrySource = 'estimate';
+  if (nativeData?.usedTokens > 0) {
+    telemetrySource = 'native';
+    tokens = nativeData.usedTokens + (composerText ? estimateTokensPrecise(composerText, modelName) : 0);
+  } else if (entry.apiTokens && entry.apiTokens > 0) {
+    telemetrySource = 'transcript';
     const unrecordedTurns = Math.max(0, navTurns - (entry.transcriptTurns || 0));
     const unrecordedChars = unrecordedTurns > 0 ? Math.max(0, currentChars - (entry.transcriptChars || entry.maxChars || 0)) : 0;
     const pendingChars = Math.max(entry.pendingChars || 0, unrecordedChars);
@@ -1153,6 +2265,9 @@ function extractConversationStats(doc = document, storage = undefined) {
     ceiling,
     compactionThreshold,
     modelName,
+    effort: effectiveIdentity.effort,
+    telemetrySource,
+    nativeContextPresent: Boolean(nativeData?.element),
     budget,
     formatted: formatFn(tokens)
   };
@@ -1237,5 +2352,14 @@ module.exports = {
   loadConversationState,
   clearConversationState,
   clearCache,
+  parseModelEffortIdentity,
+  parseNativeIndicatorText,
+  parseContextWindowOptionTokens,
+  findNativeContextElement,
+  readNativeContextData,
+  harvestCatalogModelLimits,
+  calibrateContextLimits,
+  recordModelLimits,
+  lookupLearnedModelLimits,
   resolveTurnNumberForPrompt
 };

@@ -69,8 +69,12 @@ function createController({
     autostart: false,
     language: "system",
     syncPlanningLanguage: true,
+    syncTitleLanguage: false,
     geminiPrewarm: true,
     nativeWorkarounds: true,
+    nativeFunctionalWorkarounds: true,
+    batteryPowerSave: true,
+    contextIndicatorOverride: true,
     toggleShortcut: "Ctrl+Alt+G",
   };
   let currentView = "antigravity",
@@ -236,6 +240,11 @@ function createController({
       throw Error("Invalid planning language sync preference.");
     return save({ syncPlanningLanguage: value });
   }
+  async function setSyncTitleLanguage(value) {
+    if (typeof value !== "boolean")
+      throw Error("Invalid title language sync preference.");
+    return save({ syncTitleLanguage: value });
+  }
   async function setGeminiPrewarm(value) {
     if (typeof value !== "boolean")
       throw Error("Invalid Gemini prewarm preference.");
@@ -245,6 +254,21 @@ function createController({
     if (typeof value !== "boolean")
       throw Error("Invalid native workarounds preference.");
     return save({ nativeWorkarounds: value });
+  }
+  async function setNativeFunctionalWorkarounds(value) {
+    if (typeof value !== "boolean")
+      throw Error("Invalid native functional workarounds preference.");
+    return save({ nativeFunctionalWorkarounds: value });
+  }
+  async function setBatteryPowerSave(value) {
+    if (typeof value !== "boolean")
+      throw Error("Invalid battery power save preference.");
+    return save({ batteryPowerSave: value });
+  }
+  async function setContextIndicatorOverride(value) {
+    if (typeof value !== "boolean")
+      throw Error("Invalid context indicator override preference.");
+    return save({ contextIndicatorOverride: value });
   }
   async function setView(view) {
     if (!["antigravity", "gemini"].includes(view))
@@ -285,8 +309,12 @@ function createController({
     setAutostart,
     setLanguage,
     setSyncPlanningLanguage,
+    setSyncTitleLanguage,
     setGeminiPrewarm,
     setNativeWorkarounds,
+    setNativeFunctionalWorkarounds,
+    setBatteryPowerSave,
+    setContextIndicatorOverride,
     setToggleShortcut,
     setView,
     ensureTray,

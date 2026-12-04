@@ -140,6 +140,16 @@ const USAGE_DASHBOARD = fs.readFileSync(
 );
 const computerUse = require("./computer-use.cjs").createManager();
 const planningLanguageRule = require("./planning-language-rule.cjs");
+function broadcastPowerState(nextPower) {
+  const serialized = JSON.stringify(nextPower);
+  const expr = `globalThis.__AGPA_POWER_STATE__=${serialized};globalThis.__AGNativeWorkarounds?.setPowerState?.(${serialized});globalThis.__AGModelControls?.setPowerState?.(${serialized});`;
+  for (const c of clients.values()) {
+    c.evaluate(expr).catch(() => {});
+  }
+}
+const powerMonitor = require("./power-state.cjs").createMonitor({
+  onChange: broadcastPowerState,
+});
 function normalizeLocale(value) {
   const raw = String(value || "")
     .trim()
@@ -161,6 +171,7 @@ async function syncPlanningRule() {
   await planningLanguageRule
     .sync({
       enabled: pluginControl.enabled && s.syncPlanningLanguage !== false,
+      syncTitle: pluginControl.enabled && s.syncTitleLanguage === true,
       language: lang,
     })
     .catch(() => {});
@@ -621,8 +632,9 @@ class Client {
         (await this.evaluate("globalThis.__AGNativeWorkarounds?.version")) !==
         versions.nativeWorkarounds
       ) {
+        const appState = desktopIcon.getState();
         await this.evaluate(
-          `globalThis.__AGPA_NATIVE_WORKAROUNDS__=${JSON.stringify(desktopIcon.getState().nativeWorkarounds !== false)};\n${NATIVE_WORKAROUNDS}`,
+          `globalThis.__AGPA_NATIVE_WORKAROUNDS__=${JSON.stringify(appState.nativeWorkarounds !== false)};globalThis.__AGPA_NATIVE_FUNCTIONAL_WORKAROUNDS__=${JSON.stringify(appState.nativeFunctionalWorkarounds !== false)};globalThis.__AGPA_BATTERY_POWER_SAVE__=${JSON.stringify(appState.batteryPowerSave !== false)};globalThis.__AGPA_POWER_STATE__=${JSON.stringify(powerMonitor.getState())};\n${NATIVE_WORKAROUNDS}`,
         );
       }
       if (
@@ -651,14 +663,14 @@ class Client {
         versions.modelControls
       )
         await this.evaluate(
-          `globalThis.__AGPA_TEAMWORK_ICON__=${JSON.stringify(LAB_ICONS.teamwork)};globalThis.__AGPA_SWARM_FACTORY__=${createSwarmBridge.toString()};globalThis.__AGPA_MODEL_CONTROLS__={selectionFor:${modelControlRules.selectionFor.toString()},optionsFor:${modelControlRules.optionsFor.toString()},layoutFor:${modelControlRules.layoutFor.toString()}};\n${MODEL_CONTROLS}`,
+          `globalThis.__AGPA_BATTERY_POWER_SAVE__=${JSON.stringify(desktopIcon.getState().batteryPowerSave !== false)};globalThis.__AGPA_POWER_STATE__=${JSON.stringify(powerMonitor.getState())};globalThis.__AGPA_TEAMWORK_ICON__=${JSON.stringify(LAB_ICONS.teamwork)};globalThis.__AGPA_SWARM_FACTORY__=${createSwarmBridge.toString()};globalThis.__AGPA_MODEL_CONTROLS__={selectionFor:${modelControlRules.selectionFor.toString()},optionsFor:${modelControlRules.optionsFor.toString()},layoutFor:${modelControlRules.layoutFor.toString()}};\n${MODEL_CONTROLS}`,
         );
       if (
         (await this.evaluate("globalThis.__AGContextBudget?.version")) !==
         versions.contextBudget
       )
         await this.evaluate(
-          `(()=>{const module={exports:{}};${CONTEXT_BUDGET_CJS};globalThis.__AGPA_CONTEXT_BUDGET__=module.exports;})();\n${CONTEXT_BUDGET}`,
+          `(()=>{const module={exports:{}};${CONTEXT_BUDGET_CJS};globalThis.__AGPA_CONTEXT_BUDGET__=module.exports;})();globalThis.__AGPA_CONTEXT_OVERRIDE__=${JSON.stringify(desktopIcon.getState().contextIndicatorOverride !== false)};\n${CONTEXT_BUDGET}`,
         );
       const activeKey = await this.evaluate(
         "globalThis.__AGContextBudget?.getActiveKey?.()",
@@ -812,8 +824,13 @@ class Client {
         setAutostart: [true, false],
         setLanguage: ["system", "zh", "zh-TW", "en"],
         setSyncPlanningLanguage: [true, false],
+        setSyncTitleLanguage: [true, false],
         setGeminiPrewarm: [true, false],
         setNativeWorkarounds: [true, false],
+        setNativeFunctionalWorkarounds: [true, false],
+        setBatteryPowerSave: [true, false],
+        setContextIndicatorOverride: [true, false],
+        refreshPower: [true],
         languageResolved: ["zh", "zh-TW", "en", "de", "es", "fr", "it", "ja"],
         viewChanged: ["antigravity", "gemini"],
       };
@@ -857,6 +874,11 @@ class Client {
           await syncPlanningRule();
           return next;
         }
+        if (payload.action === "setSyncTitleLanguage") {
+          const next = await desktopIcon.setSyncTitleLanguage(payload.value);
+          await syncPlanningRule();
+          return next;
+        }
         if (payload.action === "setGeminiPrewarm") {
           const next = await desktopIcon.setGeminiPrewarm(payload.value);
           for (const c of clients.values())
@@ -876,6 +898,40 @@ class Client {
               )
               .catch(() => {});
           return next;
+        }
+        if (payload.action === "setNativeFunctionalWorkarounds") {
+          const next = await desktopIcon.setNativeFunctionalWorkarounds(
+            payload.value,
+          );
+          for (const c of clients.values())
+            await c
+              .evaluate(
+                `globalThis.__AGNativeWorkarounds?.setFunctionalEnabled?.(${JSON.stringify(payload.value)})`,
+              )
+              .catch(() => {});
+          return next;
+        }
+        if (payload.action === "setBatteryPowerSave") {
+          const next = await desktopIcon.setBatteryPowerSave(payload.value);
+          const serialized = JSON.stringify(payload.value);
+          const expr = `globalThis.__AGPA_BATTERY_POWER_SAVE__=${serialized};globalThis.__AGNativeWorkarounds?.setPowerSaveEnabled?.(${serialized});globalThis.__AGModelControls?.setPowerSaveEnabled?.(${serialized});`;
+          for (const c of clients.values())
+            await c.evaluate(expr).catch(() => {});
+          return next;
+        }
+        if (payload.action === "setContextIndicatorOverride") {
+          const next = await desktopIcon.setContextIndicatorOverride(
+            payload.value,
+          );
+          const serialized = JSON.stringify(payload.value);
+          const expr = `globalThis.__AGPA_CONTEXT_OVERRIDE__=${serialized};globalThis.__AGContextBudget?.setOverrideNative?.(${serialized});`;
+          for (const c of clients.values())
+            await c.evaluate(expr).catch(() => {});
+          return next;
+        }
+        if (payload.action === "refreshPower") {
+          await powerMonitor.refresh();
+          return desktopIcon.getState();
         }
         if (payload.action === "languageResolved") {
           lastResolvedLanguage = normalizeLocale(payload.value);
@@ -1381,6 +1437,7 @@ async function shutdown() {
   if (stopping) return;
   stopping = true;
   clearInterval(interval);
+  powerMonitor.stop();
   pluginUpdate?.close();
   clearTimeout(companionBroadcast);
   await companion?.close();
@@ -1453,6 +1510,8 @@ let interval;
   await pluginUpdate.initialize();
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);
+  await powerMonitor.refresh().catch(() => {});
+  powerMonitor.start();
   log("service.started");
   await poll();
   await pluginUpdate.ready();

@@ -1,10 +1,25 @@
 /* Optional, reversible workarounds for known upstream Antigravity UI bugs. */
 (() => {
   "use strict";
-  const VERSION = "1.0.6";
+  const VERSION = "1.1.3";
   const initialEnabled = globalThis.__AGPA_NATIVE_WORKAROUNDS__ !== false;
   delete globalThis.__AGPA_NATIVE_WORKAROUNDS__;
+  const initialFunctionalEnabled =
+    globalThis.__AGPA_NATIVE_FUNCTIONAL_WORKAROUNDS__ !== false;
+  delete globalThis.__AGPA_NATIVE_FUNCTIONAL_WORKAROUNDS__;
+  const initialPowerSaveEnabled =
+    globalThis.__AGPA_BATTERY_POWER_SAVE__ !== false;
+  const initialPowerState = globalThis.__AGPA_POWER_STATE__ || null;
   if (globalThis.__AGNativeWorkarounds?.version === VERSION) {
+    if (initialPowerState) {
+      globalThis.__AGNativeWorkarounds.setPowerState?.(initialPowerState);
+    }
+    globalThis.__AGNativeWorkarounds.setPowerSaveEnabled?.(
+      initialPowerSaveEnabled,
+    );
+    globalThis.__AGNativeWorkarounds.setFunctionalEnabled?.(
+      initialFunctionalEnabled,
+    );
     globalThis.__AGNativeWorkarounds.setEnabled(initialEnabled);
     return;
   }
@@ -63,10 +78,22 @@
     [data-agpa-snow-toggle] {
       transition: opacity 0.16s ease, visibility 0.16s ease !important;
     }
+    canvas[data-agpa-snow-power-save="battery"],
+    canvas[data-agpa-snow-power-save="paused"] {
+      will-change: auto !important;
+    }
   `;
 
+  const BATTERY_SNOW_FRAME_MS = 33;
+  const BACKGROUND_AC_FRAME_MS = 84;
+  const MAX_VIRTUAL_STEP_MS = 34;
+
   let enabled = false;
+  let functionalEnabled = false;
+  let powerSaveEnabled = false;
   let destroyed = false;
+  const patchedCancelTargets = new Map();
+  let lastSubmitGesture = { mode: "composer", altKey: false, at: 0 };
   let styleEl = null;
   let snowObserver = null;
   let snowScanScheduled = false;
@@ -77,6 +104,32 @@
   let recoveryRaf = null;
   let activeRecovery = null;
   const listeners = [];
+
+  let powerState = {
+    onBattery: initialPowerState?.onBattery === true,
+    hasBattery: initialPowerState?.hasBattery === true,
+    percent:
+      typeof initialPowerState?.percent === "number"
+        ? initialPowerState.percent
+        : null,
+    source: String(initialPowerState?.source || "unknown"),
+    platform: String(initialPowerState?.platform || ""),
+  };
+  let windowFocused =
+    typeof document?.hasFocus === "function" ? document.hasFocus() : true;
+  let rafHookInstalled = false;
+  let origRAF = null;
+  let origCAF = null;
+  let nextVirtualRafId = 900000000;
+  let activeRafFrame = null;
+  let lastSnowRunAt = 0;
+  let lastRealTs = 0;
+  let lastVirtualTs = 0;
+  let snowRafCallbacks = new WeakSet();
+  const pendingSnowTimers = new Map();
+  const pausedSnowHandles = new Map();
+  const hookedContexts = new Map();
+  let batteryCleanup = null;
 
   function listen(target, event, handler, options) {
     target.addEventListener(event, handler, options);
@@ -245,17 +298,213 @@
     return SUBMIT_LABELS.has(label);
   }
 
+  function readQueuedMessageStrategy(fiber) {
+    let rawPref;
+    let sendImmediatelyByDefault;
+    let node = fiber;
+    const inspectContextValue = (val) => {
+      if (!val || typeof val !== "object") return;
+      if (rawPref === undefined && typeof val.getState === "function") {
+        try {
+          const st = val.getState();
+          if (st && typeof st.getPrefValue === "function") {
+            const p = st.getPrefValue("queuedMessageDeliveryStrategy");
+            if (p !== undefined) rawPref = p;
+          }
+        } catch {}
+      }
+      if (
+        sendImmediatelyByDefault === undefined &&
+        typeof val.get === "function"
+      ) {
+        try {
+          const ic = val.get("inputComponent");
+          if (ic && typeof ic === "object") {
+            sendImmediatelyByDefault = ic.sendImmediatelyByDefault === true;
+          }
+        } catch {}
+      }
+    };
+    for (let depth = 0; node && depth < 64; node = node.return, depth++) {
+      inspectContextValue(node.memoizedProps?.value);
+      let dep = node.dependencies?.firstContext;
+      for (let d = 0; dep && d < 24; dep = dep.next, d++) {
+        inspectContextValue(dep.memoizedValue);
+      }
+      if (rawPref === 1 || rawPref === 2) return rawPref;
+    }
+    if (rawPref === 1 || rawPref === 2) return rawPref;
+    return sendImmediatelyByDefault === true ? 1 : 2;
+  }
+
+  function shouldPreserveActiveQuestion(fiber) {
+    if (!functionalEnabled || destroyed) return false;
+    const freshGesture = Date.now() - lastSubmitGesture.at < 1500;
+    if (freshGesture && lastSubmitGesture.mode === "send-now") return false;
+    const pref = readQueuedMessageStrategy(fiber);
+    const effective =
+      freshGesture && lastSubmitGesture.altKey
+        ? pref === 2
+          ? 1
+          : 2
+        : pref;
+    return effective === 2;
+  }
+
+  function installQuestionQueueGuardOnDeps(depsObj, fiber) {
+    if (
+      !depsObj ||
+      typeof depsObj !== "object" ||
+      typeof depsObj.sendMessage !== "function" ||
+      typeof depsObj.appendOptimisticUserMessage !== "function" ||
+      !("inputControls" in depsObj) ||
+      typeof depsObj.cancelActiveQuestionBeforeSend !== "function"
+    ) {
+      return false;
+    }
+    const existing = patchedCancelTargets.get(depsObj);
+    if (existing) {
+      existing.fiber = fiber;
+      return true;
+    }
+    const orig = depsObj.cancelActiveQuestionBeforeSend;
+    const desc = Object.getOwnPropertyDescriptor(
+      depsObj,
+      "cancelActiveQuestionBeforeSend",
+    );
+    if (desc && desc.configurable === false) return false;
+    if (patchedCancelTargets.size > 24) {
+      const oldestKey = patchedCancelTargets.keys().next().value;
+      const oldest = patchedCancelTargets.get(oldestKey);
+      patchedCancelTargets.delete(oldestKey);
+      if (oldest) {
+        try {
+          Object.defineProperty(oldestKey, "cancelActiveQuestionBeforeSend", {
+            configurable: true,
+            enumerable: true,
+            writable: true,
+            value: oldest.orig,
+          });
+        } catch {}
+      }
+    }
+    const record = { orig, fiber };
+    patchedCancelTargets.set(depsObj, record);
+    try {
+      Object.defineProperty(depsObj, "cancelActiveQuestionBeforeSend", {
+        configurable: true,
+        enumerable: true,
+        get() {
+          const entry = patchedCancelTargets.get(depsObj);
+          if (!entry) return orig;
+          return shouldPreserveActiveQuestion(entry.fiber)
+            ? undefined
+            : entry.orig;
+        },
+        set(next) {
+          const entry = patchedCancelTargets.get(depsObj);
+          if (entry) entry.orig = next;
+        },
+      });
+      return true;
+    } catch {
+      patchedCancelTargets.delete(depsObj);
+      return false;
+    }
+  }
+
+  function patchComposerDepsInFiber(startEl) {
+    if (!functionalEnabled || destroyed || !startEl || typeof startEl !== "object") {
+      return 0;
+    }
+    const fiberKey = Object.keys(startEl).find((k) =>
+      k.startsWith("__reactFiber$"),
+    );
+    if (!fiberKey) return 0;
+    let patched = 0;
+    let node = startEl[fiberKey];
+    for (let depth = 0; node && depth < 48; node = node.return, depth++) {
+      for (const rootHook of [
+        node.memoizedState,
+        node.alternate?.memoizedState,
+      ]) {
+        let hook = rootHook;
+        for (let h = 0; hook && h < 80; hook = hook.next, h++) {
+          const ms = hook.memoizedState;
+          const candidate = Array.isArray(ms) ? ms[0] : ms;
+          if (installQuestionQueueGuardOnDeps(candidate, node)) {
+            patched++;
+          }
+        }
+      }
+    }
+    return patched;
+  }
+
+  function scanComposerQueueGuards(originEl = null) {
+    if (!functionalEnabled || destroyed) return 0;
+    let patched = 0;
+    if (originEl) {
+      patched += patchComposerDepsInFiber(originEl);
+    }
+    if (document.body) {
+      const composers = queryAll(
+        document.body,
+        '[contenteditable="true"][role="combobox"], .surface-composer, [data-testid="aux-pane-floating-composer"]',
+      );
+      for (const el of composers) {
+        patched += patchComposerDepsInFiber(el);
+      }
+    }
+    return patched;
+  }
+
+  function restoreComposerQueueGuards() {
+    for (const [depsObj, entry] of patchedCancelTargets.entries()) {
+      try {
+        Object.defineProperty(depsObj, "cancelActiveQuestionBeforeSend", {
+          configurable: true,
+          enumerable: true,
+          writable: true,
+          value: entry.orig,
+        });
+      } catch {}
+    }
+    patchedCancelTargets.clear();
+  }
+
+  function isInComposerSubmitZone(target) {
+    return Boolean(
+      target?.closest?.(
+        '.surface-composer, [data-testid="aux-pane-floating-composer"], [contenteditable="true"][role="combobox"]',
+      ),
+    );
+  }
+
   function handleClick(event) {
-    if (!enabled || destroyed) return;
+    if (destroyed) return;
     const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
+    if (functionalEnabled && target) {
+      if (target.closest?.('[data-testid="queued-messages-card"]')) {
+        lastSubmitGesture = { mode: "send-now", altKey: false, at: Date.now() };
+      } else if (isInComposerSubmitZone(target)) {
+        lastSubmitGesture = {
+          mode: "composer",
+          altKey: Boolean(event.altKey),
+          at: Date.now(),
+        };
+        scanComposerQueueGuards(target);
+      }
+    }
+    if (!enabled) return;
     const button = target?.closest?.("button,[role=button]");
     if (!button || !isPromptActionButton(button)) return;
     beginRecovery(button);
   }
 
   function handleKeyDown(event) {
-    if (!enabled || destroyed) return;
-    if (event.key === "Escape" && revealedSnowBtn) {
+    if (destroyed) return;
+    if (enabled && event.key === "Escape" && revealedSnowBtn) {
       dismissSnowButton();
       return;
     }
@@ -264,6 +513,15 @@
     }
     const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
     if (!target || target.closest?.("[role=dialog],[data-agpa-gemini]")) return;
+    if (functionalEnabled && isInComposerSubmitZone(target)) {
+      lastSubmitGesture = {
+        mode: "composer",
+        altKey: Boolean(event.altKey),
+        at: Date.now(),
+      };
+      scanComposerQueueGuards(target);
+    }
+    if (!enabled) return;
     // Detect Enter pressed while focused inside an inline prompt/choice card (outside main composer)
     if (target.closest?.("[role=radiogroup],[role=listbox]")) {
       beginRecovery(target);
@@ -387,12 +645,17 @@
   }
 
   function scanSnowButtons() {
-    if (!enabled || destroyed || !document.body) return [];
+    if ((!enabled && !powerSaveEnabled) || destroyed || !document.body) {
+      return [];
+    }
     const found = [];
     for (const btn of queryAll(document.body, "button,[role=button]")) {
       if (isHideSnowButton(btn)) {
-        if (!btn.hasAttribute?.("data-agpa-snow-toggle")) {
+        if (enabled && !btn.hasAttribute?.("data-agpa-snow-toggle")) {
           btn.setAttribute?.("data-agpa-snow-toggle", "");
+        } else if (!enabled && btn.hasAttribute?.("data-agpa-snow-toggle")) {
+          btn.removeAttribute?.("data-agpa-snow-toggle");
+          btn.removeAttribute?.("data-agpa-snow-revealed");
         }
         found.push(btn);
       } else if (btn.hasAttribute?.("data-agpa-snow-toggle")) {
@@ -400,18 +663,450 @@
         btn.removeAttribute?.("data-agpa-snow-revealed");
       }
     }
-    if (revealedSnowBtn && !revealedSnowBtn.isConnected) {
+    if (revealedSnowBtn && (!enabled || !revealedSnowBtn.isConnected)) {
       dismissSnowButton();
+    }
+    if (powerSaveEnabled) {
+      syncSnowCanvases(found);
     }
     return found;
   }
 
+  function getSnowPowerMode() {
+    if (!powerSaveEnabled || destroyed) return "native";
+    if (document.hidden === true || document.visibilityState === "hidden") {
+      return "paused";
+    }
+    if (powerState.onBattery) {
+      return windowFocused ? "battery" : "paused";
+    }
+    return windowFocused ? "native" : "background";
+  }
+
+  function isLikelySnowCanvas(canvas, snowButtons) {
+    if (!canvas || canvas.nodeType !== 1) return false;
+    if (canvas.closest?.("[role=dialog],[data-agpa-gemini],.model")) {
+      return false;
+    }
+    if (!snowButtons || snowButtons.length === 0) return false;
+    const rect = canvas.getBoundingClientRect?.();
+    for (const btn of snowButtons) {
+      let cur = btn.parentElement;
+      for (let depth = 0; depth < 6 && cur && cur !== document.body; depth++) {
+        if (cur.contains?.(canvas)) return true;
+        cur = cur.parentElement;
+      }
+      if (!rect || rect.width < 120 || rect.height < 20) continue;
+      const composerRect = findComposerRectNear(btn);
+      if (composerRect) {
+        const overlapsX =
+          rect.right >= composerRect.left - 40 &&
+          rect.left <= composerRect.right + 40;
+        const nearTop =
+          rect.bottom >= composerRect.top - 24 &&
+          rect.top <= composerRect.top + 120;
+        if (overlapsX && nearTop) return true;
+      }
+      const btnRect = btn.getBoundingClientRect?.();
+      if (
+        btnRect &&
+        btnRect.width > 0 &&
+        rect.left <= btnRect.right + 24 &&
+        rect.right >= btnRect.left - 24 &&
+        rect.top <= btnRect.bottom + 80 &&
+        rect.bottom >= btnRect.top - 40
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function hookSnowContext(canvas) {
+    if (!canvas || typeof canvas.getContext !== "function") return;
+    let ctx;
+    let methodNames = null;
+    try {
+      ctx = canvas.getContext("2d");
+      if (ctx) {
+        methodNames = ["clearRect", "fillRect", "arc", "fill"];
+      } else {
+        ctx = canvas.getContext("webgl2") || canvas.getContext("webgl");
+        if (ctx) {
+          methodNames = ["clear", "drawArrays", "drawElements"];
+        }
+      }
+    } catch {
+      return;
+    }
+    if (!ctx || !methodNames || hookedContexts.has(ctx)) return;
+    const originals = new Map();
+    for (const name of methodNames) {
+      if (typeof ctx[name] !== "function") continue;
+      const orig = ctx[name];
+      originals.set(name, orig);
+      ctx[name] = function wrappedSnowDraw(...args) {
+        if (activeRafFrame) activeRafFrame.drewSnow = true;
+        return orig.apply(this, args);
+      };
+    }
+    if (originals.size > 0) {
+      hookedContexts.set(ctx, originals);
+    }
+  }
+
+  function syncSnowCanvasPowerAttrs() {
+    if (!document.body) return;
+    const mode = getSnowPowerMode();
+    for (const canvas of queryAll(document.body, "canvas[data-agpa-snow-canvas]")) {
+      if (mode === "native") {
+        canvas.removeAttribute?.("data-agpa-snow-power-save");
+      } else {
+        canvas.setAttribute?.("data-agpa-snow-power-save", mode);
+      }
+    }
+  }
+
+  function syncSnowCanvases(snowButtons) {
+    if (!powerSaveEnabled || destroyed || !document.body) return;
+    const matched = new Set();
+    for (const canvas of queryAll(document.body, "canvas")) {
+      if (isLikelySnowCanvas(canvas, snowButtons)) {
+        matched.add(canvas);
+        if (!canvas.hasAttribute?.("data-agpa-snow-canvas")) {
+          canvas.setAttribute?.("data-agpa-snow-canvas", "");
+        }
+        hookSnowContext(canvas);
+      } else if (canvas.hasAttribute?.("data-agpa-snow-canvas")) {
+        canvas.removeAttribute?.("data-agpa-snow-canvas");
+        canvas.removeAttribute?.("data-agpa-snow-power-save");
+      }
+    }
+    if (matched.size > 0) {
+      installSnowRafHook();
+      syncSnowCanvasPowerAttrs();
+    }
+  }
+
+  function nowMs() {
+    return typeof globalThis.performance?.now === "function"
+      ? globalThis.performance.now()
+      : Date.now();
+  }
+
+  function nextSnowTimestamp(realTs) {
+    const raw = Number.isFinite(realTs) ? realTs : nowMs();
+    if (!lastRealTs) {
+      lastRealTs = raw;
+      lastVirtualTs = raw;
+      return raw;
+    }
+    const realDelta = raw - lastRealTs;
+    lastRealTs = raw;
+    if (realDelta <= 0) {
+      lastVirtualTs += 1;
+      return lastVirtualTs;
+    }
+    lastVirtualTs += Math.min(realDelta, MAX_VIRTUAL_STEP_MS);
+    return lastVirtualTs;
+  }
+
+  function invokeTrackedFrame(cb, ts, isSnow) {
+    const prevFrame = activeRafFrame;
+    const frame = { cb, drewSnow: isSnow, scheduled: [] };
+    activeRafFrame = frame;
+    try {
+      if (isSnow) lastSnowRunAt = nowMs();
+      cb(isSnow ? nextSnowTimestamp(ts) : ts);
+    } finally {
+      activeRafFrame = prevFrame;
+      if (frame.drewSnow) {
+        if (!lastRealTs && Number.isFinite(ts)) {
+          lastRealTs = ts;
+          lastVirtualTs = ts;
+        }
+        snowRafCallbacks.add(cb);
+        for (const childCb of frame.scheduled) {
+          snowRafCallbacks.add(childCb);
+        }
+      }
+    }
+  }
+
+  function scheduleSnowCallback(cb) {
+    const id = ++nextVirtualRafId;
+    const mode = getSnowPowerMode();
+    if (mode === "paused") {
+      pausedSnowHandles.set(id, cb);
+      return id;
+    }
+    if (mode === "native" || !origRAF) {
+      const entry = { timer: null, raf: 0, cb };
+      pendingSnowTimers.set(id, entry);
+      entry.raf = (origRAF || globalThis.requestAnimationFrame).call(
+        globalThis,
+        (ts) => {
+          pendingSnowTimers.delete(id);
+          invokeTrackedFrame(cb, ts, true);
+        },
+      );
+      return id;
+    }
+    const targetInterval =
+      mode === "battery" ? BATTERY_SNOW_FRAME_MS : BACKGROUND_AC_FRAME_MS;
+    const elapsed = lastSnowRunAt ? nowMs() - lastSnowRunAt : targetInterval;
+    const delay = Math.max(16, Math.round(targetInterval - elapsed));
+    const entry = { timer: null, raf: 0, cb };
+    pendingSnowTimers.set(id, entry);
+    entry.timer = setTimeout(() => {
+      entry.timer = null;
+      if (!pendingSnowTimers.has(id)) return;
+      if (getSnowPowerMode() === "paused") {
+        pendingSnowTimers.delete(id);
+        pausedSnowHandles.set(id, cb);
+        return;
+      }
+      entry.raf = origRAF.call(globalThis, (ts) => {
+        pendingSnowTimers.delete(id);
+        invokeTrackedFrame(cb, ts, true);
+      });
+    }, delay);
+    return id;
+  }
+
+  function flushPendingTimersToNative() {
+    if (destroyed || getSnowPowerMode() !== "native" || !origRAF) return;
+    for (const [id, entry] of [...pendingSnowTimers.entries()]) {
+      if (!entry.timer) continue;
+      clearTimeout(entry.timer);
+      entry.timer = null;
+      entry.raf = origRAF.call(globalThis, (ts) => {
+        pendingSnowTimers.delete(id);
+        invokeTrackedFrame(entry.cb, ts, true);
+      });
+    }
+  }
+
+  function resumePausedSnow(toNative = false) {
+    if (destroyed) {
+      pausedSnowHandles.clear();
+      return;
+    }
+    if (pausedSnowHandles.size === 0) return;
+    if (!toNative && getSnowPowerMode() === "paused") return;
+    const entries = [...pausedSnowHandles.entries()];
+    pausedSnowHandles.clear();
+    for (const [id, cb] of entries) {
+      if (toNative || !powerSaveEnabled) {
+        if (origRAF) {
+          origRAF.call(globalThis, (ts) => cb(ts));
+        }
+      } else {
+        const entry = { timer: null, raf: 0, cb };
+        pendingSnowTimers.set(id, entry);
+        entry.raf = origRAF.call(globalThis, (ts) => {
+          pendingSnowTimers.delete(id);
+          invokeTrackedFrame(cb, ts, true);
+        });
+      }
+    }
+  }
+
+  function installSnowRafHook() {
+    if (rafHookInstalled || typeof globalThis.requestAnimationFrame !== "function") {
+      return;
+    }
+    origRAF = globalThis.requestAnimationFrame;
+    origCAF = globalThis.cancelAnimationFrame;
+    rafHookInstalled = true;
+
+    globalThis.requestAnimationFrame = function agpaRequestAnimationFrame(cb) {
+      if (typeof cb !== "function") {
+        return origRAF.call(globalThis, cb);
+      }
+      if (activeRafFrame) {
+        activeRafFrame.scheduled.push(cb);
+      }
+      const isSnow =
+        powerSaveEnabled &&
+        !destroyed &&
+        (snowRafCallbacks.has(cb) || activeRafFrame?.drewSnow === true);
+      if (isSnow) {
+        snowRafCallbacks.add(cb);
+        return scheduleSnowCallback(cb);
+      }
+      return origRAF.call(globalThis, (ts) => {
+        invokeTrackedFrame(cb, ts, false);
+      });
+    };
+
+    globalThis.cancelAnimationFrame = function agpaCancelAnimationFrame(id) {
+      if (pausedSnowHandles.delete(id)) return;
+      const pending = pendingSnowTimers.get(id);
+      if (pending) {
+        pendingSnowTimers.delete(id);
+        if (pending.timer) clearTimeout(pending.timer);
+        if (pending.raf && origCAF) origCAF.call(globalThis, pending.raf);
+        return;
+      }
+      if (origCAF) return origCAF.call(globalThis, id);
+    };
+  }
+
+  function uninstallSnowPowerSaver({ resumeNative = false } = {}) {
+    const pendingEntries = [...pendingSnowTimers.values()];
+    pendingSnowTimers.clear();
+    for (const entry of pendingEntries) {
+      if (entry.timer) clearTimeout(entry.timer);
+      if (entry.raf && origCAF) origCAF.call(globalThis, entry.raf);
+      if (resumeNative && origRAF && typeof entry.cb === "function") {
+        origRAF.call(globalThis, (ts) => entry.cb(ts));
+      }
+    }
+    if (resumeNative) {
+      resumePausedSnow(true);
+    } else {
+      pausedSnowHandles.clear();
+    }
+
+    for (const [ctx, originals] of hookedContexts.entries()) {
+      for (const [name, fn] of originals.entries()) {
+        try {
+          ctx[name] = fn;
+        } catch {}
+      }
+    }
+    hookedContexts.clear();
+    snowRafCallbacks = new WeakSet();
+    lastSnowRunAt = 0;
+    lastRealTs = 0;
+    lastVirtualTs = 0;
+
+    if (rafHookInstalled) {
+      if (origRAF) globalThis.requestAnimationFrame = origRAF;
+      if (origCAF) globalThis.cancelAnimationFrame = origCAF;
+      rafHookInstalled = false;
+      origRAF = null;
+      origCAF = null;
+    }
+
+    if (document.body) {
+      for (const canvas of queryAll(
+        document.body,
+        "canvas[data-agpa-snow-canvas],canvas[data-agpa-snow-power-save]",
+      )) {
+        canvas.removeAttribute?.("data-agpa-snow-canvas");
+        canvas.removeAttribute?.("data-agpa-snow-power-save");
+      }
+    }
+  }
+
+  function requestDaemonPowerRefresh() {
+    if (typeof globalThis.__agpaAppSettings !== "function") return;
+    try {
+      const requestId =
+        typeof globalThis.crypto?.randomUUID === "function"
+          ? globalThis.crypto.randomUUID()
+          : "00000000-0000-4000-8000-000000000000";
+      globalThis.__agpaAppSettings(
+        JSON.stringify({ requestId, action: "refreshPower", value: true }),
+      );
+    } catch {}
+  }
+
+  function mountBatteryHint() {
+    if (
+      batteryCleanup ||
+      typeof globalThis.navigator?.getBattery !== "function"
+    ) {
+      return;
+    }
+    let cancelled = false;
+    let attached = null;
+    const onChargingChange = () => {
+      if (destroyed) return;
+      requestDaemonPowerRefresh();
+      if (
+        powerState.source === "unknown" &&
+        attached &&
+        typeof attached.charging === "boolean"
+      ) {
+        setPowerState({
+          ...powerState,
+          onBattery: !attached.charging,
+          hasBattery: true,
+          source: "navigator-battery-hint",
+        });
+      }
+    };
+    globalThis.navigator
+      .getBattery()
+      .then((battery) => {
+        if (cancelled || destroyed || !battery) return;
+        attached = battery;
+        battery.addEventListener?.("chargingchange", onChargingChange);
+      })
+      .catch(() => {});
+    batteryCleanup = () => {
+      cancelled = true;
+      attached?.removeEventListener?.("chargingchange", onChargingChange);
+      attached = null;
+    };
+  }
+
+  function setPowerState(next) {
+    if (!next || typeof next !== "object") return;
+    powerState = {
+      onBattery: next.onBattery === true,
+      hasBattery: next.hasBattery === true,
+      percent: typeof next.percent === "number" ? next.percent : null,
+      source: String(next.source || powerState.source || "unknown"),
+      platform: String(next.platform || powerState.platform || ""),
+    };
+    syncSnowCanvasPowerAttrs();
+    if (getSnowPowerMode() === "native") {
+      flushPendingTimersToNative();
+    }
+    if (getSnowPowerMode() !== "paused") {
+      resumePausedSnow(false);
+    }
+  }
+
+  function handleWindowFocus() {
+    windowFocused = true;
+    syncSnowCanvasPowerAttrs();
+    if (getSnowPowerMode() === "native") {
+      flushPendingTimersToNative();
+    }
+    resumePausedSnow(false);
+    requestDaemonPowerRefresh();
+  }
+
+  function handleWindowBlur() {
+    windowFocused = false;
+    syncSnowCanvasPowerAttrs();
+  }
+
+  function handleVisibilityChange() {
+    syncSnowCanvasPowerAttrs();
+    if (!document.hidden) {
+      resumePausedSnow(false);
+      requestDaemonPowerRefresh();
+    }
+  }
+
   function scheduleSnowScan() {
-    if (!enabled || destroyed || snowScanScheduled) return;
+    if (
+      (!enabled && !powerSaveEnabled && !functionalEnabled) ||
+      destroyed ||
+      snowScanScheduled
+    )
+      return;
     snowScanScheduled = true;
     queueMicrotask(() => {
       snowScanScheduled = false;
-      scanSnowButtons();
+      if (enabled || powerSaveEnabled) scanSnowButtons();
+      if (functionalEnabled) scanComposerQueueGuards();
     });
   }
 
@@ -440,9 +1135,9 @@
     }
   }
 
-  function clearSnowWorkaround() {
+  function clearSnowWorkaround({ disconnectObserver = !powerSaveEnabled } = {}) {
     dismissSnowButton();
-    if (snowObserver) {
+    if (disconnectObserver && snowObserver) {
       snowObserver.disconnect();
       snowObserver = null;
     }
@@ -695,10 +1390,23 @@
   }
 
   function handlePointerDown(event) {
-    if (!enabled || destroyed || !revealedSnowBtn) return;
-    if (event.button === 2) return;
+    if (destroyed) return;
     const target =
       event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
+    if (functionalEnabled && target && event.button !== 2) {
+      if (target.closest?.('[data-testid="queued-messages-card"]')) {
+        lastSubmitGesture = { mode: "send-now", altKey: false, at: Date.now() };
+      } else if (isInComposerSubmitZone(target)) {
+        lastSubmitGesture = {
+          mode: "composer",
+          altKey: Boolean(event.altKey),
+          at: Date.now(),
+        };
+        scanComposerQueueGuards(target);
+      }
+    }
+    if (!enabled || !revealedSnowBtn) return;
+    if (event.button === 2) return;
     if (
       target &&
       (target === revealedSnowBtn || revealedSnowBtn.contains?.(target))
@@ -706,6 +1414,32 @@
       return;
     }
     dismissSnowButton();
+  }
+
+  function hasNativeSidebarContextMenu(el) {
+    const showContextMenu =
+      globalThis.window?.electronNative?.showContextMenu ??
+      globalThis.electronNative?.showContextMenu;
+    if (typeof showContextMenu !== "function") return false;
+    // Antigravity 2.38+ wraps sidebar conversation rows and project headers in
+    // its native context-menu provider (FI) with an onContextMenu React handler.
+    // When React props exist on the chain, require an actual handler so older
+    // builds without native sidebar context menus still keep the fallback.
+    let cur = el;
+    let sawReactProps = false;
+    for (let depth = 0; depth < 4 && cur && cur !== document.body; depth++) {
+      const propsKey = Object.keys(cur).find((k) =>
+        k.startsWith("__reactProps$"),
+      );
+      if (propsKey) {
+        sawReactProps = true;
+        if (typeof cur[propsKey]?.onContextMenu === "function") {
+          return true;
+        }
+      }
+      cur = cur.parentElement;
+    }
+    return !sawReactProps;
   }
 
   function handleContextMenu(event) {
@@ -718,15 +1452,19 @@
     let trigger = null;
     const convoRow = target.closest?.("[data-testid=conversation-row-sidebar]");
     if (convoRow) {
-      trigger = findRowMenuTrigger(convoRow, null);
+      if (!hasNativeSidebarContextMenu(convoRow)) {
+        trigger = findRowMenuTrigger(convoRow, null);
+      }
     } else {
       const projectHeader = target.closest?.("[data-testid=project-header]");
       if (projectHeader) {
-        trigger = findProjectMenuTrigger(projectHeader, target);
+        if (!hasNativeSidebarContextMenu(projectHeader)) {
+          trigger = findProjectMenuTrigger(projectHeader, target);
+        }
       } else {
         const section = target.closest?.("[data-sidebar-section-drop-id]");
         const header = section?.querySelector?.("[data-testid=project-header]");
-        if (header) {
+        if (header && !hasNativeSidebarContextMenu(header)) {
           trigger = findProjectMenuTrigger(header, target);
         }
       }
@@ -776,15 +1514,22 @@
   }
 
   function mountSnowObserver() {
-    if (snowObserver || !document.body || typeof MutationObserver !== "function")
-      return;
+    if (!document.body) return;
     scanSnowButtons();
+    if (snowObserver || typeof MutationObserver !== "function") return;
     snowObserver = new MutationObserver(() => scheduleSnowScan());
     snowObserver.observe(document.body, {
       subtree: true,
       childList: true,
       characterData: true,
     });
+  }
+
+  function disconnectSnowObserverIfIdle() {
+    if (!enabled && !powerSaveEnabled && !functionalEnabled && snowObserver) {
+      snowObserver.disconnect();
+      snowObserver = null;
+    }
   }
 
   function setEnabled(next) {
@@ -796,8 +1541,39 @@
       mountSnowObserver();
     } else {
       stopRecovery();
-      clearSnowWorkaround();
+      clearSnowWorkaround({
+        disconnectObserver: !powerSaveEnabled && !functionalEnabled,
+      });
       unmountStyle();
+    }
+  }
+
+  function setFunctionalEnabled(next) {
+    const flag = next !== false;
+    if (flag === functionalEnabled) return;
+    functionalEnabled = flag;
+    if (functionalEnabled) {
+      mountSnowObserver();
+      scanComposerQueueGuards();
+    } else {
+      restoreComposerQueueGuards();
+      disconnectSnowObserverIfIdle();
+    }
+  }
+
+  function setPowerSaveEnabled(next) {
+    const flag = next !== false;
+    if (flag === powerSaveEnabled) return;
+    powerSaveEnabled = flag;
+    if (powerSaveEnabled) {
+      mountSnowObserver();
+      mountBatteryHint();
+      syncSnowCanvasPowerAttrs();
+    } else {
+      uninstallSnowPowerSaver({ resumeNative: true });
+      batteryCleanup?.();
+      batteryCleanup = null;
+      disconnectSnowObserverIfIdle();
     }
   }
 
@@ -805,26 +1581,48 @@
   listen(document, "click", handleClick, true);
   listen(document, "keydown", handleKeyDown, true);
   listen(document, "contextmenu", handleContextMenu, true);
+  listen(document, "visibilitychange", handleVisibilityChange, false);
+  listen(window, "focus", handleWindowFocus, false);
+  listen(window, "blur", handleWindowBlur, false);
   listen(window, "wheel", handleUserScroll, { capture: true, passive: true });
   listen(window, "touchstart", handleUserScroll, { capture: true, passive: true });
 
+  setPowerSaveEnabled(initialPowerSaveEnabled);
+  setFunctionalEnabled(initialFunctionalEnabled);
   setEnabled(initialEnabled);
 
   globalThis.__AGNativeWorkarounds = {
     version: VERSION,
     setEnabled,
+    setFunctionalEnabled,
+    setPowerSaveEnabled,
+    setPowerState,
     recoverScroll,
+    scanComposerQueueGuards,
     status() {
       return {
         version: VERSION,
         enabled,
+        functionalEnabled,
+        powerSaveEnabled,
+        patchedComposerGuards: patchedCancelTargets.size,
         styleInstalled: !!styleEl?.isConnected,
+        powerState: { ...powerState },
+        snowPowerMode: getSnowPowerMode(),
+        rafHookInstalled,
       };
     },
     destroy() {
       destroyed = true;
+      enabled = false;
+      functionalEnabled = false;
+      powerSaveEnabled = false;
       stopRecovery();
-      clearSnowWorkaround();
+      restoreComposerQueueGuards();
+      clearSnowWorkaround({ disconnectObserver: true });
+      uninstallSnowPowerSaver({ resumeNative: false });
+      batteryCleanup?.();
+      batteryCleanup = null;
       unmountStyle();
       for (const remove of listeners) remove();
       listeners.length = 0;

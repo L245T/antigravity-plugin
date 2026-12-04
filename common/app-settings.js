@@ -1,7 +1,7 @@
 /* Local application appearance and startup preferences in native Settings. */
 (() => {
   "use strict";
-  const VERSION = "1.1.5";
+  const VERSION = "1.1.14";
   const i18n = globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_APP_SETTINGS__ || {
     version: 2,
@@ -25,6 +25,9 @@
   let state = initial,
     section = null,
     languageSection = null,
+    batteryPowerRow = null,
+    batteryPowerFallbackSection = null,
+    contextOverrideRow = null,
     startupSection = null,
     shortcutSection = null,
     scheduled = false,
@@ -32,6 +35,7 @@
     busy = false,
     lastView = null;
   const pending = new Map();
+  const expandedAppearanceAdvanced = new WeakSet();
   let shortcutDraft,
     recording = false;
   const shortcutRules = globalThis.__AGPAShortcutRules;
@@ -48,15 +52,18 @@
     id: "agpa-app-settings-styles",
     text: `
   .agpa-app-icon-section {display:flex;flex-direction:column;gap:8px;margin-top:20px;color:var(--foreground,#0a0a0c)}
-  .agpa-app-icon-section > h3 {display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;line-height:1.4;margin:0;color:var(--foreground,#0a0a0c)}
+  .agpa-app-icon-section > h3 {display:inline-flex;align-items:center;gap:6px;font-size:var(--agpa-section-title-size,14px);font-weight:var(--agpa-section-title-weight,500);line-height:1.4;margin:0;color:var(--foreground,#0a0a0c)}
   .agpa-app-icon-section > h3::after {content:var(--agpa-plugin-badge,"(plugin)") / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3)}
-  .agpa-native-card {display:flex;flex-direction:column;border:1px solid var(--border,rgba(10,10,12,.08));border-radius:12px;background:var(--card,var(--background,#fff));overflow:hidden}
-  .agpa-native-row {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 16px}
+  .agpa-native-card {display:flex;flex-direction:column;border:1px solid var(--border,rgba(10,10,12,.08));border-radius:var(--agpa-card-radius,var(--nux-radius-lg,12px));background:transparent;overflow:hidden}
+  .agpa-native-row {box-sizing:border-box;width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:var(--agpa-row-pad-top,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-right,calc(var(--spacing,.25rem) * 3)) var(--agpa-row-pad-bottom,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-left,calc(var(--spacing,.25rem) * 3))}
   .agpa-native-row + .agpa-native-row {border-top:1px solid var(--border,rgba(10,10,12,.08))}
+  .agpa-appearance-power-row:not(:first-child):not([data-agpa-in-divide-y]) {border-top:1px solid var(--border,rgba(10,10,12,.08))}
+  .agpa-appearance-power-row .agpa-native-row-title {display:inline-flex;align-items:center;gap:6px}
+  .agpa-appearance-power-row .agpa-native-row-title::after {content:var(--agpa-plugin-badge,"(plugin)") / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3)}
   .agpa-native-row-stack {flex-direction:column;align-items:stretch;gap:10px}
   .agpa-native-row-copy {display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
-  .agpa-native-row-title {font-size:13px;font-weight:500;line-height:1.4;color:var(--foreground,#0a0a0c);margin:0}
-  .agpa-app-icon-description,.agpa-app-icon-status {font-size:12px;line-height:1.45;color:var(--muted-foreground,#71717a);margin:0}
+  .agpa-native-row-title {font-size:var(--agpa-row-title-size,14px);font-weight:var(--agpa-row-title-weight,400);line-height:1.4;color:var(--foreground,#0a0a0c);margin:0}
+  .agpa-app-icon-description,.agpa-app-icon-status {font-size:var(--agpa-row-desc-size,12.25px);line-height:1.45;color:var(--muted-foreground,#71717a);margin:0}
   .agpa-app-icon-status:empty {display:none}
   .agpa-app-icon-options {display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.06));flex-shrink:0;max-width:100%;flex-wrap:wrap}
   .agpa-app-icon-option {display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:5px 12px;border:0;border-radius:999px;background:transparent;color:var(--secondary-foreground,#3f3f46);font:500 12.5px/1.35 system-ui,-apple-system,sans-serif;cursor:pointer;transition:background .15s,color .15s,box-shadow .15s;white-space:nowrap}
@@ -69,10 +76,10 @@
   .agpa-dynamic-icons img {width:13px;height:13px}
   .agpa-dynamic-icons img+img {margin-left:-5px;margin-top:4px}
   .agpa-autostart-row {display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;cursor:pointer}
-  .agpa-autostart-row input {appearance:none;-webkit-appearance:none;position:relative;width:38px;height:22px;border-radius:999px;background:color-mix(in srgb,var(--foreground,#0a0a0c) 18%,transparent);cursor:pointer;flex-shrink:0;transition:background .18s;border:0;margin:0}
-  .agpa-autostart-row input::after {content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.22);transition:transform .18s}
-  .agpa-autostart-row input:checked {background:var(--primary,#2f75c3)}
-  .agpa-autostart-row input:checked::after {transform:translateX(16px)}
+  .agpa-autostart-row input {appearance:none;-webkit-appearance:none;position:relative;width:var(--agpa-switch-w,calc(var(--spacing,.25rem) * 11));height:var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6));border-radius:9999px;background:var(--agpa-switch-off-bg,color-mix(in srgb,var(--foreground,#0a0a0c) 16%,var(--card,var(--background,#fff))));cursor:pointer;flex-shrink:0;transition:background-color .2s ease-in-out;border:0;margin:0}
+  .agpa-autostart-row input::after {content:"";position:absolute;top:50%;left:0;width:var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4));height:var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4));border-radius:9999px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.04);transform:translate(var(--agpa-switch-off-x,calc((var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4))) / 2)),-50%);transition:transform .2s ease-in-out}
+  .agpa-autostart-row input:checked {background:var(--agpa-switch-on-bg,var(--color-primary,var(--primary,#2f71e3)))}
+  .agpa-autostart-row input:checked::after {transform:translate(var(--agpa-switch-on-x,calc(var(--agpa-switch-w,calc(var(--spacing,.25rem) * 11)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4)) - (var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4))) / 2)),-50%)}
   .agpa-autostart-row input:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
   .agpa-autostart-row input:disabled {opacity:.5;cursor:wait}
   .agpa-patch-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -130,6 +137,28 @@
       workarounds.checked = state.nativeWorkarounds !== false;
       workarounds.disabled = busy;
     }
+    const functionalWorkarounds = startupSection?.querySelector(
+      "[data-agpa-native-functional-workarounds]",
+    );
+    if (functionalWorkarounds) {
+      functionalWorkarounds.checked =
+        state.nativeFunctionalWorkarounds !== false;
+      functionalWorkarounds.disabled = busy;
+    }
+    const batteryPowerSave = batteryPowerRow?.querySelector(
+      "[data-agpa-battery-power-save]",
+    );
+    if (batteryPowerSave) {
+      batteryPowerSave.checked = state.batteryPowerSave !== false;
+      batteryPowerSave.disabled = busy;
+    }
+    const contextOverride = contextOverrideRow?.querySelector(
+      "[data-agpa-context-override]",
+    );
+    if (contextOverride) {
+      contextOverride.checked = state.contextIndicatorOverride !== false;
+      contextOverride.disabled = busy;
+    }
     const homeUsage = startupSection?.querySelector("[data-agpa-home-usage]");
     if (homeUsage) {
       homeUsage.checked =
@@ -141,6 +170,13 @@
     if (syncPlanning) {
       syncPlanning.checked = state.syncPlanningLanguage !== false;
       syncPlanning.disabled = busy;
+    }
+    const syncTitle = languageSection?.querySelector(
+      "[data-agpa-sync-title-language]",
+    );
+    if (syncTitle) {
+      syncTitle.checked = state.syncTitleLanguage === true;
+      syncTitle.disabled = busy;
     }
     if (shortcutSection) {
       const input = shortcutSection.querySelector("[data-agpa-shortcut-input]");
@@ -177,13 +213,19 @@
     const status = (
       action === "setToggleShortcut"
         ? shortcutSection
-        : action === "setLanguage" || action === "setSyncPlanningLanguage"
+        : action === "setLanguage" ||
+            action === "setSyncPlanningLanguage" ||
+            action === "setSyncTitleLanguage"
           ? languageSection
-          : action === "setTaskbarIcon"
-            ? section
-            : startupSection
-    ).querySelector("[role=status]");
-    i18n.set(status, "Applying…");
+          : action === "setBatteryPowerSave"
+            ? batteryPowerRow
+            : action === "setContextIndicatorOverride"
+              ? contextOverrideRow
+              : action === "setTaskbarIcon"
+                ? section
+                : startupSection
+    )?.querySelector("[role=status]");
+    if (status) i18n.set(status, "Applying…");
     const requestId = crypto.randomUUID();
     try {
       await new Promise((resolve, reject) => {
@@ -210,23 +252,25 @@
         shortcutDraft = undefined;
         recording = false;
       }
-      i18n.set(
-        status,
-        action === "setTaskbarIcon" &&
-          (state.platform === "win32" || state.platform === "darwin") &&
-          !state.desktopIconAvailable
-          ? "Saved. Native icons will apply when started from the customized launcher."
-          : action === "setStartupView"
-            ? "Saved for the next window."
-            : action === "setAutostart"
-              ? "Saved for your next desktop sign-in."
-              : "Applied.",
-      );
+      if (status)
+        i18n.set(
+          status,
+          action === "setTaskbarIcon" &&
+            (state.platform === "win32" || state.platform === "darwin") &&
+            !state.desktopIconAvailable
+            ? "Saved. Native icons will apply when started from the customized launcher."
+            : action === "setStartupView"
+              ? "Saved for the next window."
+              : action === "setAutostart"
+                ? "Saved for your next desktop sign-in."
+                : "Applied.",
+        );
     } catch (e) {
-      i18n.set(
-        status,
-        "Could not apply the preference. Check the local integration service.",
-      );
+      if (status)
+        i18n.set(
+          status,
+          "Could not apply the preference. Check the local integration service.",
+        );
     } finally {
       busy = false;
       paint();
@@ -303,8 +347,302 @@
     );
     return heading?.closest("div.p-6");
   }
+  function findAppearanceCardRow(appearance, labelRe) {
+    if (!appearance || typeof document.createTreeWalker !== "function")
+      return null;
+    const walker = document.createTreeWalker(appearance, NodeFilter.SHOW_TEXT);
+    let textNode;
+    while ((textNode = walker.nextNode())) {
+      const txt = (textNode.nodeValue || "").trim();
+      if (!labelRe.test(txt)) continue;
+      let cur = textNode.parentElement;
+      for (let depth = 0; depth < 6 && cur && cur !== appearance; depth++) {
+        const parent = cur.parentElement;
+        if (
+          parent &&
+          parent !== appearance &&
+          parent.children.length >= 2 &&
+          !cur.hasAttribute("data-agpa-battery-power-setting") &&
+          !cur.hasAttribute("data-agpa-context-override-setting") &&
+          !cur.closest(
+            "[data-agpa-app-icon-setting],[data-agpa-language-setting],[data-agpa-battery-power-setting],[data-agpa-context-override-setting]",
+          ) &&
+          cur.querySelector(
+            "button,input,select,[role=switch],[role=combobox],[role=radiogroup]",
+          )
+        ) {
+          return cur;
+        }
+        cur = parent;
+      }
+    }
+    return null;
+  }
+  const PLUGIN_SETTING_SELECTOR =
+    "[data-agpa-app-icon-setting],[data-agpa-language-setting],[data-agpa-battery-power-setting],[data-agpa-context-override-setting],[data-agpa-startup-setting],[data-agpa-shortcut-setting],[data-agpa-sidebar-setting],[data-agpa-plugin-updates],[data-agpa-computer-use-setting],[data-agpa-computer-use],[data-agpa-browser-setting],[data-agpa-external-browser],[data-agpa-companion]";
+  function findPaddedNativeRow(el) {
+    if (!el || typeof globalThis.getComputedStyle !== "function") return null;
+    const isPadded = (cs) => {
+      const pl = parseFloat(cs?.paddingLeft || "0");
+      const pr = parseFloat(cs?.paddingRight || "0");
+      const pt = parseFloat(cs?.paddingTop || "0");
+      const pb = parseFloat(cs?.paddingBottom || "0");
+      return pl > 0 && pr > 0 && (pt > 0 || pb > 0);
+    };
+    const queue = [{ node: el, depth: 0 }];
+    while (queue.length) {
+      const { node: cur, depth } = queue.shift();
+      try {
+        const cs = globalThis.getComputedStyle(cur);
+        if (isPadded(cs)) return { element: cur, style: cs };
+      } catch {}
+      if (depth >= 3) continue;
+      for (const child of cur.children || []) {
+        const tag = String(child.tagName || "").toUpperCase();
+        if (
+          (tag === "DIV" || tag === "LABEL" || tag === "SECTION") &&
+          !child.matches?.(
+            "button,input,select,[role=switch],[role=radiogroup],[role=combobox]",
+          )
+        ) {
+          queue.push({ node: child, depth: depth + 1 });
+        }
+      }
+    }
+    return null;
+  }
+  function syncNativeRowPadding(row, nativeRow) {
+    if (!row || !nativeRow || typeof globalThis.getComputedStyle !== "function")
+      return;
+    try {
+      const padded = findPaddedNativeRow(nativeRow);
+      if (padded?.style) {
+        row.style.paddingTop = padded.style.paddingTop;
+        row.style.paddingRight = padded.style.paddingRight;
+        row.style.paddingBottom = padded.style.paddingBottom;
+        row.style.paddingLeft = padded.style.paddingLeft;
+      } else {
+        row.style.paddingTop = "";
+        row.style.paddingRight = "";
+        row.style.paddingBottom = "";
+        row.style.paddingLeft = "";
+      }
+      const parent = row.parentElement;
+      const nativeCs = globalThis.getComputedStyle(nativeRow);
+      const inDivideY =
+        Boolean(parent?.classList?.contains("divide-y")) ||
+        parseFloat(nativeCs?.borderBottomWidth || "0") > 0;
+      if (inDivideY) row.setAttribute("data-agpa-in-divide-y", "");
+      else row.removeAttribute("data-agpa-in-divide-y");
+    } catch {}
+  }
+  function ensureAppearanceAdvancedExpanded(appearance) {
+    if (!appearance) return;
+    const buttons = appearance.querySelectorAll?.("button,[role=button]") || [];
+    for (const btn of buttons) {
+      if (
+        expandedAppearanceAdvanced.has(btn) ||
+        btn.closest?.(
+          "[data-agpa-app-icon-setting],[data-agpa-language-setting],[data-agpa-battery-power-setting],[data-agpa-context-override-setting]",
+        )
+      ) {
+        continue;
+      }
+      const txt = (btn.textContent || "").trim();
+      if (
+        !/^(?:Advanced|Advanced settings|高级设置|高級設定|進階設定|高级)$/i.test(
+          txt,
+        )
+      ) {
+        continue;
+      }
+      const expandedAttr = btn.getAttribute?.("aria-expanded");
+      const hasLayoutRow = Boolean(
+        findAppearanceCardRow(
+          appearance,
+          /^(?:Context and quota indicator|Context & quota indicator|上下文与配额指示器|上下文與配額指示器|Conversation width|对话区宽度|對話區寬度)$/i,
+        ),
+      );
+      expandedAppearanceAdvanced.add(btn);
+      if (
+        expandedAttr === "false" ||
+        (expandedAttr === null && !hasLayoutRow)
+      ) {
+        btn.click?.();
+      }
+      break;
+    }
+  }
+  function syncNativeSettingsTheme() {
+    if (
+      typeof globalThis.getComputedStyle !== "function" ||
+      !document.documentElement?.style
+    )
+      return;
+    const dialog = document.querySelector?.("[role=dialog]");
+    if (!dialog) return;
+    const rootStyle = document.documentElement.style;
+    const round1 = (v) => Math.round(v * 10) / 10;
+    const switches = dialog.querySelectorAll?.(
+      "button[role=switch], [role=switch]",
+    );
+    let measuredGeometry = false;
+    let foundOn = false;
+    let foundOff = false;
+    for (const sw of switches || []) {
+      if (
+        sw.classList?.contains("agpa-cu-enable-switch") ||
+        sw.classList?.contains("agpa-comp-enable-switch") ||
+        sw.hasAttribute?.("data-agpa-browser-toggle") ||
+        sw.hasAttribute?.("data-cu-toggle") ||
+        sw.closest?.(PLUGIN_SETTING_SELECTOR)
+      ) {
+        continue;
+      }
+      try {
+        const cs = globalThis.getComputedStyle(sw);
+        const rect = sw.getBoundingClientRect?.();
+        const w = rect?.width || parseFloat(cs?.width) || 0;
+        const h = rect?.height || parseFloat(cs?.height) || 0;
+        if (w < 28 || w > 72 || h < 16 || h > 40) continue;
+        const checked = sw.getAttribute?.("aria-checked") === "true";
+        const bg = cs?.backgroundColor || "";
+        const isOpaqueBg =
+          bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)";
+        if (checked && !foundOn && isOpaqueBg) {
+          rootStyle.setProperty("--agpa-switch-on-bg", bg);
+          foundOn = true;
+        } else if (!checked && !foundOff && isOpaqueBg) {
+          rootStyle.setProperty("--agpa-switch-off-bg", bg);
+          foundOff = true;
+        }
+        if (!measuredGeometry) {
+          rootStyle.setProperty("--agpa-switch-w", `${round1(w)}px`);
+          rootStyle.setProperty("--agpa-switch-h", `${round1(h)}px`);
+          const thumb = sw.querySelector?.("span");
+          if (thumb) {
+            const tcs = globalThis.getComputedStyle(thumb);
+            const trect = thumb.getBoundingClientRect?.();
+            const tw = trect?.width || parseFloat(tcs?.width) || 0;
+            if (tw >= 10 && tw < h) {
+              rootStyle.setProperty("--agpa-switch-thumb", `${round1(tw)}px`);
+              const offX = Math.max(2, round1((h - tw) / 2));
+              const onX = Math.max(offX + 8, round1(w - tw - offX));
+              rootStyle.setProperty("--agpa-switch-off-x", `${offX}px`);
+              rootStyle.setProperty("--agpa-switch-on-x", `${onX}px`);
+            }
+          }
+          measuredGeometry = true;
+        }
+        if (measuredGeometry && foundOn && foundOff) break;
+      } catch {}
+    }
+    let measuredCard = false;
+    let measuredRow = false;
+    let measuredTitle = false;
+    let measuredDesc = false;
+    for (const card of dialog.querySelectorAll?.(".agy-card") || []) {
+      if (card.closest?.(PLUGIN_SETTING_SELECTOR)) continue;
+      try {
+        if (!measuredCard) {
+          const cardCs = globalThis.getComputedStyle(card);
+          const radius = parseFloat(cardCs?.borderTopLeftRadius || "0");
+          if (Number.isFinite(radius) && radius >= 6 && radius <= 28) {
+            rootStyle.setProperty("--agpa-card-radius", `${round1(radius)}px`);
+            measuredCard = true;
+          }
+        }
+        if (!measuredRow || !measuredTitle || !measuredDesc) {
+          for (const child of card.children || []) {
+            if (child.matches?.(PLUGIN_SETTING_SELECTOR)) continue;
+            const padded = findPaddedNativeRow(child);
+            if (!padded?.style) continue;
+            if (!measuredRow) {
+              rootStyle.setProperty(
+                "--agpa-row-pad-top",
+                padded.style.paddingTop,
+              );
+              rootStyle.setProperty(
+                "--agpa-row-pad-right",
+                padded.style.paddingRight,
+              );
+              rootStyle.setProperty(
+                "--agpa-row-pad-bottom",
+                padded.style.paddingBottom,
+              );
+              rootStyle.setProperty(
+                "--agpa-row-pad-left",
+                padded.style.paddingLeft,
+              );
+              measuredRow = true;
+            }
+            if (!measuredTitle || !measuredDesc) {
+              for (const span of padded.element.querySelectorAll?.("span,p") ||
+                []) {
+                if (
+                  span.closest?.(
+                    "button,select,[role=switch],[role=radiogroup],[role=combobox],[data-testid=settings-row-badge]",
+                  )
+                )
+                  continue;
+                if (!span.textContent?.trim()) continue;
+                const scs = globalThis.getComputedStyle(span);
+                const fs = parseFloat(scs?.fontSize || "0");
+                if (!Number.isFinite(fs) || fs < 10 || fs > 22) continue;
+                const isMuted =
+                  span.classList?.contains("text-muted-foreground") ||
+                  span.classList?.contains("text-sm");
+                if (isMuted && !measuredDesc) {
+                  rootStyle.setProperty(
+                    "--agpa-row-desc-size",
+                    `${round1(fs)}px`,
+                  );
+                  measuredDesc = true;
+                } else if (!isMuted && !measuredTitle) {
+                  rootStyle.setProperty(
+                    "--agpa-row-title-size",
+                    `${round1(fs)}px`,
+                  );
+                  if (scs?.fontWeight) {
+                    rootStyle.setProperty(
+                      "--agpa-row-title-weight",
+                      String(scs.fontWeight),
+                    );
+                  }
+                  measuredTitle = true;
+                }
+                if (measuredTitle && measuredDesc) break;
+              }
+            }
+            if (measuredRow && measuredTitle && measuredDesc) break;
+          }
+        }
+        if (measuredCard && measuredRow && measuredTitle && measuredDesc) break;
+      } catch {}
+    }
+    for (const h3 of dialog.querySelectorAll?.("h3") || []) {
+      if (h3.closest?.(PLUGIN_SETTING_SELECTOR) || h3.closest?.("dialog"))
+        continue;
+      if (!h3.textContent?.trim()) continue;
+      try {
+        const hcs = globalThis.getComputedStyle(h3);
+        const fs = parseFloat(hcs?.fontSize || "0");
+        if (Number.isFinite(fs) && fs >= 11 && fs <= 22) {
+          rootStyle.setProperty("--agpa-section-title-size", `${round1(fs)}px`);
+          if (hcs?.fontWeight) {
+            rootStyle.setProperty(
+              "--agpa-section-title-weight",
+              String(hcs.fontWeight),
+            );
+          }
+          break;
+        }
+      } catch {}
+    }
+  }
   function apply() {
     if (destroyed) return;
+    syncNativeSettingsTheme();
     const appearance = nativeSection("Appearance"),
       application = nativeSection("App"),
       shortcuts = nativeSection("Shortcuts");
@@ -418,17 +756,42 @@
                 { class: "agpa-native-row-copy" },
                 node("span", {
                   class: "agpa-native-row-title",
-                  text: "Sync agent planning & title language",
+                  text: "Sync agent planning language",
                 }),
                 node("p", {
                   class: "agpa-app-icon-description",
-                  text: "Maintain a global rule so step checklists, live status summaries, and new conversation titles follow this language.",
+                  text: "Maintain a global rule so step checklists, live status summaries, and task planning summaries follow this language with zero extra latency.",
                 }),
               ),
               node("input", {
                 type: "checkbox",
                 "data-agpa-sync-planning-language": "",
-                "aria-label": "Sync agent planning & title language",
+                "aria-label": "Sync agent planning language",
+              }),
+            ),
+          ),
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "label",
+              { class: "agpa-autostart-row" },
+              node(
+                "div",
+                { class: "agpa-native-row-copy" },
+                node("span", {
+                  class: "agpa-native-row-title",
+                  text: "Auto-sync new conversation titles",
+                }),
+                node("p", {
+                  class: "agpa-app-icon-description",
+                  text: "Optionally rename new multi-step conversation titles into this language via a direct local API call (off by default to avoid extra first-turn latency; skips short Q&A).",
+                }),
+              ),
+              node("input", {
+                type: "checkbox",
+                "data-agpa-sync-title-language": "",
+                "aria-label": "Auto-sync new conversation titles",
               }),
             ),
           ),
@@ -438,6 +801,91 @@
         .querySelector("[data-agpa-sync-planning-language]")
         .addEventListener("change", (e) =>
           choose("setSyncPlanningLanguage", e.target.checked),
+        );
+      languageSection
+        .querySelector("[data-agpa-sync-title-language]")
+        .addEventListener("change", (e) =>
+          choose("setSyncTitleLanguage", e.target.checked),
+        );
+    }
+    if (appearance && !batteryPowerRow) {
+      batteryPowerRow = node(
+        "div",
+        {
+          class: "agpa-native-row agpa-appearance-power-row",
+          "data-agpa-battery-power-setting": "",
+        },
+        node(
+          "label",
+          { class: "agpa-autostart-row" },
+          node(
+            "div",
+            { class: "agpa-native-row-copy" },
+            node("span", {
+              class: "agpa-native-row-title",
+              text: "Optimize animations on battery",
+            }),
+            node("p", {
+              class: "agpa-app-icon-description",
+              text: "Detect battery power via native OS APIs to cap snow animations at 30 FPS (paused when unfocused) and keep transitions lightweight.",
+            }),
+            node("p", {
+              class: "agpa-app-icon-status",
+              role: "status",
+              "aria-live": "polite",
+            }),
+          ),
+          node("input", {
+            type: "checkbox",
+            "data-agpa-battery-power-save": "",
+            "aria-label": "Optimize animations on battery",
+          }),
+        ),
+      );
+      batteryPowerRow
+        .querySelector("[data-agpa-battery-power-save]")
+        .addEventListener("change", (e) =>
+          choose("setBatteryPowerSave", e.target.checked),
+        );
+    }
+    if (appearance && !contextOverrideRow) {
+      contextOverrideRow = node(
+        "div",
+        {
+          class: "agpa-native-row agpa-appearance-power-row",
+          "data-agpa-context-override-setting": "",
+        },
+        node(
+          "label",
+          { class: "agpa-autostart-row" },
+          node(
+            "div",
+            { class: "agpa-native-row-copy" },
+            node("span", {
+              class: "agpa-native-row-title",
+              text: "Override native context indicator",
+            }),
+            node("p", {
+              class: "agpa-app-icon-description",
+              text: "Use the plugin's context ring and breakdown popup powered by native context data, hiding the duplicate native icon.",
+            }),
+            node("p", {
+              class: "agpa-app-icon-status",
+              role: "status",
+              "aria-live": "polite",
+            }),
+          ),
+          node("input", {
+            type: "checkbox",
+            "data-agpa-context-override": "",
+            "aria-label": "Override native context indicator",
+          }),
+        ),
+      );
+      contextOverrideRow
+        .querySelector("[data-agpa-context-override]")
+        .addEventListener("change", (e) =>
+          choose("setContextIndicatorOverride", e.target.checked),
         );
     }
     if (application && !startupSection) {
@@ -541,13 +989,38 @@
                 }),
                 node("p", {
                   class: "agpa-app-icon-description",
-                  text: "Keep media lightbox top buttons clickable and recover blank scroll jumps after submitting confirmation cards.",
+                  text: "Fixed: 1) macOS media viewer top buttons blocked by titlebar drag; 2) blank chat viewport after confirmation cards collapse; 3) sidebar right-click menu fallback on older builds without native sidebar context menus; 4) hiding Hide snow on hover (right-click top snow zone to reveal). If issues occur, update to the latest Antigravity or turn this off.",
                 }),
               ),
               node("input", {
                 type: "checkbox",
                 "data-agpa-native-workarounds": "",
                 "aria-label": "Fix known native UI bugs",
+              }),
+            ),
+          ),
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "label",
+              { class: "agpa-autostart-row" },
+              node(
+                "div",
+                { class: "agpa-native-row-copy" },
+                node("span", {
+                  class: "agpa-native-row-title",
+                  text: "Fix known native functional bugs",
+                }),
+                node("p", {
+                  class: "agpa-app-icon-description",
+                  text: "Fixed: 1) when Queued messages is set to Queue, sending a message while a model question is waiting for selection preserves the active question and appends the message to the queue instead of cancelling the question and sending immediately out of order (Alt+Enter or Send Now still interrupts). If issues occur, update to the latest Antigravity or turn this off.",
+                }),
+              ),
+              node("input", {
+                type: "checkbox",
+                "data-agpa-native-functional-workarounds": "",
+                "aria-label": "Fix known native functional bugs",
               }),
             ),
           ),
@@ -597,6 +1070,11 @@
         .querySelector("[data-agpa-native-workarounds]")
         .addEventListener("change", (e) =>
           choose("setNativeWorkarounds", e.target.checked),
+        );
+      startupSection
+        .querySelector("[data-agpa-native-functional-workarounds]")
+        .addEventListener("change", (e) =>
+          choose("setNativeFunctionalWorkarounds", e.target.checked),
         );
       startupSection
         .querySelector("[data-agpa-home-usage]")
@@ -728,6 +1206,69 @@
         ? section
         : appearance.children[0]
       )?.after(languageSection);
+    if (batteryPowerRow && appearance) {
+      const seasonalRow =
+        findAppearanceCardRow(
+          appearance,
+          /^(?:Seasonal touches|节日点缀|節日點綴)$/i,
+        ) ||
+        findAppearanceCardRow(appearance, /^(?:Font size|字体大小|字體大小)$/i);
+      if (seasonalRow) {
+        if (batteryPowerFallbackSection?.isConnected) {
+          batteryPowerFallbackSection.remove();
+        }
+        if (seasonalRow.nextElementSibling !== batteryPowerRow) {
+          seasonalRow.after(batteryPowerRow);
+        }
+        syncNativeRowPadding(batteryPowerRow, seasonalRow);
+      } else {
+        if (!batteryPowerFallbackSection) {
+          batteryPowerFallbackSection = node(
+            "section",
+            {
+              class: "agpa-app-icon-section",
+              "data-agpa-battery-power-fallback": "",
+            },
+            node("div", { class: "agpa-native-card" }),
+          );
+        }
+        const card =
+          batteryPowerFallbackSection.querySelector(".agpa-native-card");
+        if (batteryPowerRow.parentElement !== card) {
+          card.append(batteryPowerRow);
+        }
+        batteryPowerRow.style.paddingTop = "";
+        batteryPowerRow.style.paddingRight = "";
+        batteryPowerRow.style.paddingBottom = "";
+        batteryPowerRow.style.paddingLeft = "";
+        batteryPowerRow.removeAttribute("data-agpa-in-divide-y");
+        if (batteryPowerFallbackSection.parentElement !== appearance) {
+          (languageSection?.parentElement === appearance
+            ? languageSection
+            : section?.parentElement === appearance
+              ? section
+              : appearance.children[0]
+          )?.after(batteryPowerFallbackSection);
+        }
+      }
+    }
+    if (appearance) {
+      ensureAppearanceAdvancedExpanded(appearance);
+    }
+    if (contextOverrideRow && appearance) {
+      const nativeContextRow = findAppearanceCardRow(
+        appearance,
+        /^(?:Context and quota indicator|Context & quota indicator|上下文与配额指示器|上下文與配額指示器)$/i,
+      );
+      if (nativeContextRow) {
+        if (nativeContextRow.nextElementSibling !== contextOverrideRow) {
+          nativeContextRow.after(contextOverrideRow);
+        }
+        syncNativeRowPadding(contextOverrideRow, nativeContextRow);
+      } else if (contextOverrideRow.isConnected) {
+        contextOverrideRow.remove();
+      }
+    }
     if (
       startupSection &&
       application &&
@@ -874,6 +1415,9 @@
       pending.clear();
       section?.remove();
       languageSection?.remove();
+      batteryPowerRow?.remove();
+      batteryPowerFallbackSection?.remove();
+      contextOverrideRow?.remove();
       startupSection?.remove();
       shortcutSection?.remove();
       styles.remove();

@@ -2371,7 +2371,7 @@ test('jumpToCompactionTurn cancels on manual scroll, chat switch, and nativeCont
   assert.equal(activeTimers.size, 1, 'jump timer scheduled before native handoff');
   nativeIndicator = makeNode('div');
   nativeIndicator.setAttribute('data-testid', 'context-usage-indicator');
-  context.__AGContextBudget.refresh();
+  context.__AGContextBudget.setOverrideNative(false);
   assert.equal(activeTimers.size, 0, 'nativeContext handoff cancels jump timer');
   assert.equal(bar1.children.filter(c => c.hasAttribute('data-agpa-compaction-marker')).length, 0, 'nativeContext handoff removes compaction markers');
 

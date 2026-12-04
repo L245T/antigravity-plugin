@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.27.1
+
+- **Native Context & Quota Integration, Full-Model Auto-Calibration & Turn Badges** (`common/context-budget.js` `1.5.3`, `common/context-budget.cjs`, `common/app-settings.js` `1.1.14`):
+  - Add an optional **Override native context indicator** toggle directly below Antigravity's native **Context and quota indicator** setting (with **Appearance → Advanced** expanded automatically).
+  - Read exact Antigravity `ContextWindowUsage` (`estimatedTokensUsed`, `maxContextTokens`, `tokenGroups`), `TrajectoriesContextProvider`, and Redux `clientModelConfigs` (`contextWindowOptions`) data, auto-calibrating per-model and per-effort context ceilings (including `Gemini 4 Neon High = 512K`, `Argon/Carbon/Hydrogen = 512K`, etc.) on startup, conversation switch, and model/effort switch without stale cross-model carryover.
+  - Display the exact 1-based conversation turn number badge (`#N`) next to the timestamp in every assistant response toolbar, resolving true turn indices even in virtualized long conversations (visible regardless of `overrideNative`).
+- **Zero-Latency Planning Language Sync & Optional Title Sync Split** (`common/planning-language-rule.cjs`, `common/app-preferences.cjs`, `common/daemon.cjs`, `{macos,linux,windows}/desktop.cjs`, `common/app-settings.js`):
+  - Split language sync under **Settings → Appearance → Language** into two independent toggles: **Sync agent planning language** (default ON, zero extra tool calls / eliminates ~30s first-turn delay) and **Auto-sync new conversation titles** (default OFF; when enabled, uses a direct local `ConversationService/UpdateConversation` API call without reading skill docs and skips greetings / short Q&A).
+- **Native Functional Workarounds, 2.38.0 Right-Click Auto-Yield & 3+1 Sunset Policy** (`common/native-workarounds.js` `1.1.3`, `common/app-preferences.cjs`, `common/app-settings.js`, `docs/NATIVE_WORKAROUNDS.md`):
+  - Add an independent **Fix known native functional bugs** toggle under **Settings → Application → Startup** (itemizing fixed bugs and recommending updating Antigravity if issues occur): preserves active `ask_question` prompts and keeps follow-up messages properly queued when **Queued messages** is set to **Queue** (while honoring `Alt+Enter`, queued-card **Send Now**, **Send Immediately** mode, Dismiss, and Stop).
+  - Automatically yield sidebar row/project right-clicks to Antigravity 2.38.0+'s native `electronNative.showContextMenu` + React `onContextMenu` menu while keeping the three-dots fallback for older builds (`UI-03` enters its 3-release conditional window, `1/3`, to be removed in the 4th release).
+  - Document upstream bug version tracking and the **3-release conditional → 4th-release removal** sunset policy in trilingual `docs/NATIVE_WORKAROUNDS.md`.
+- **Cross-Platform Battery Animation Power Saver** (`common/power-state.cjs`, `common/native-workarounds.js`, `common/daemon.cjs`, `common/app-settings.js`):
+  - Detect battery vs. AC power via native OS APIs (`pmset` on macOS, `/sys/class/power_supply` on Linux, `SystemInformation.PowerStatus` on Windows) and add **Optimize animations on battery** under **Settings → Appearance** (caps snow at 30 FPS on battery, pauses when unfocused, and keeps transitions lightweight).
+- **Unified Native Settings UI Polish** (`common/app-settings.js` `1.1.14`, `common/workspace-ui.js` `1.2.4`, `common/plugin-update-settings.js` `1.2.7`, `common/computer-use-settings.js` `1.5.8`, `common/companion-ui.js` `1.9.6`, `common/settings-navigation.js` `1.3.3`):
+  - Fix mixed inline setting row alignment/padding (resolving the inner padded native `tU` container instead of `0px` outer wrappers), eliminate double `.divide-y` dividers, fix switch thumb right-edge clipping at 14px font sizes via symmetrical travel math, and dynamically sync `.agy-card` border-radius (`16px`), row padding, and `h3` section heading typography across all 6 settings UI modules (covered by new Chromium regression test `tests/browser/app-settings.spec.cjs`).
+- **Expanded Antigravity 2.38.0 Native Localization** (`common/native-locales.json`, `common/native-i18n.js` `1.2.9`, `common/locales.json`):
+  - Localize Antigravity 2.38.0's **Environment** settings (Network secrets, Environment variables, Add/Replace modals, `.env` paste/parse, Auth formats, validation errors) and **API Keys** (`Gemini API Key`) section in `zh` and `zh-TW` (expanding `native-locales.json` to 863 entries per locale).
+
 ## 1.27.0
 
 - **Antigravity 2.38.0 compatibility & selective upstream ports**:

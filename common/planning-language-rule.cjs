@@ -9,23 +9,28 @@ const END_MARKER = "<!-- agpa-planning-language:end -->";
 const MAX_SIZE = 512 * 1024;
 
 const INSTRUCTIONS = Object.freeze({
-  zh: [
-    "Always write `update_steps` checklist titles, `update_focus` live status summaries, and task planning summaries in Simplified Chinese (简体中文).",
-    "On the first turn of a new conversation, if the conversation has no user-set title (`annotations.title` is empty) and its auto-generated title (`state.summary`) is not in Simplified Chinese, use the built-in `conversations` skill (`ConversationService/UpdateConversation`) to set a concise Simplified Chinese title (keeping standard English proper nouns and acronyms as-is).",
-  ].join("\n"),
-  "zh-TW": [
+  zh: "Always write `update_steps` checklist titles, `update_focus` live status summaries, and task planning summaries in Simplified Chinese (简体中文).",
+  "zh-TW":
     "Always write `update_steps` checklist titles, `update_focus` live status summaries, and task planning summaries in Traditional Chinese (繁體中文, Taiwan usage).",
-    "On the first turn of a new conversation, if the conversation has no user-set title (`annotations.title` is empty) and its auto-generated title (`state.summary`) is not in Traditional Chinese, use the built-in `conversations` skill (`ConversationService/UpdateConversation`) to set a concise Traditional Chinese title using Taiwan phrasing (keeping standard English proper nouns and acronyms as-is).",
-  ].join("\n"),
-  en: [
-    "Always write `update_steps` checklist titles, `update_focus` live status summaries, and task planning summaries in English.",
-    "On the first turn of a new conversation, if the conversation has no user-set title (`annotations.title` is empty) and its auto-generated title (`state.summary`) is not in English, use the built-in `conversations` skill (`ConversationService/UpdateConversation`) to set a concise English title.",
-  ].join("\n"),
+  en: "Always write `update_steps` checklist titles, `update_focus` live status summaries, and task planning summaries in English.",
 });
 
-function buildBlock(language) {
-  const instruction = INSTRUCTIONS[language] || INSTRUCTIONS.en;
-  return `${START_MARKER}\n${instruction}\n${END_MARKER}`;
+const TITLE_API_SNIPPET =
+  '`curl -sS -X POST "http://$ANTIGRAVITY_LS_ADDRESS/product.v1.ConversationService/UpdateConversation" -H "Content-Type: application/json" -H "Connect-Protocol-Version: 1" -H "x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN" -d \'{"conversationId":"\'"$ANTIGRAVITY_CONVERSATION_ID"\'","annotations":{"title":"<TITLE>"}}\'`';
+
+const TITLE_INSTRUCTIONS = Object.freeze({
+  zh: `On the first turn of a new multi-step top-level user conversation (not a subagent; skip trivial greetings, ping checks, or short one-turn Q&A that need no tool calls), set the title to concise Simplified Chinese (keeping standard English proper nouns and acronyms as-is) in parallel with your first tool call by running ${TITLE_API_SNIPPET} directly (do not read any skill doc or call \`GetConversation\` first).`,
+  "zh-TW": `On the first turn of a new multi-step top-level user conversation (not a subagent; skip trivial greetings, ping checks, or short one-turn Q&A that need no tool calls), set the title to concise Traditional Chinese using Taiwan phrasing (keeping standard English proper nouns and acronyms as-is) in parallel with your first tool call by running ${TITLE_API_SNIPPET} directly (do not read any skill doc or call \`GetConversation\` first).`,
+  en: `On the first turn of a new multi-step top-level user conversation (not a subagent; skip trivial greetings, ping checks, or short one-turn Q&A that need no tool calls), set the title to concise English in parallel with your first tool call by running ${TITLE_API_SNIPPET} directly (do not read any skill doc or call \`GetConversation\` first).`,
+});
+
+function buildBlock(language, { planning = true, syncTitle = false } = {}) {
+  const lines = [];
+  if (planning) lines.push(INSTRUCTIONS[language] || INSTRUCTIONS.en);
+  if (syncTitle)
+    lines.push(TITLE_INSTRUCTIONS[language] || TITLE_INSTRUCTIONS.en);
+  if (!lines.length) return "";
+  return `${START_MARKER}\n${lines.join("\n")}\n${END_MARKER}`;
 }
 
 function stripBlock(content) {
@@ -72,23 +77,28 @@ async function writeAtomic(file, text) {
 
 async function sync({
   enabled = false,
+  syncTitle = false,
   language = "en",
   home = os.homedir(),
 } = {}) {
   const file = path.join(home, ".gemini", "GEMINI.md");
   const current = await readSafe(file);
-  const next = enabled
-    ? applyBlock(current, buildBlock(language))
-    : stripBlock(current);
-  if (next === current) return { file, changed: false, enabled, language };
+  const block = buildBlock(language, {
+    planning: Boolean(enabled),
+    syncTitle: Boolean(syncTitle),
+  });
+  const next = block ? applyBlock(current, block) : stripBlock(current);
+  if (next === current)
+    return { file, changed: false, enabled, syncTitle, language };
   await writeAtomic(file, next);
-  return { file, changed: true, enabled, language };
+  return { file, changed: true, enabled, syncTitle, language };
 }
 
 module.exports = {
   START_MARKER,
   END_MARKER,
   INSTRUCTIONS,
+  TITLE_INSTRUCTIONS,
   buildBlock,
   stripBlock,
   applyBlock,

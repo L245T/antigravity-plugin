@@ -1,8 +1,12 @@
 /* Visual Context Budget indicator and /compact recommendation. */
 (() => {
   'use strict';
-  const VERSION = '1.4.3';
-  if (globalThis.__AGContextBudget?.version === VERSION) return;
+  const VERSION = '1.5.3';
+  const initialOverride = globalThis.__AGPA_CONTEXT_OVERRIDE__ !== false;
+  if (globalThis.__AGContextBudget?.version === VERSION) {
+    globalThis.__AGContextBudget.setOverrideNative?.(initialOverride);
+    return;
+  }
   globalThis.__AGContextBudget?.destroy();
 
   const rules = globalThis.__AGPA_CONTEXT_BUDGET__ || (typeof require !== 'undefined' ? require('./context-budget.cjs') : null);
@@ -17,8 +21,19 @@
     return res;
   };
 
-  let stopped = false, timer = null, jumpTimer = null, jumpAbortCleanup = null, compactRetryTimer = null, hasCompactionMarkers = false;
-  let lastObservedConvKey = '', lastRequestedResponseCount = 0, lastReqConvKey = '', lastReqAt = 0, lastCompactRetryKey = '';
+  let stopped = false, timer = null, jumpTimer = null, jumpAbortCleanup = null, compactRetryTimer = null, hasCompactionMarkers = false, hasTurnBadges = false;
+  let overrideNative = initialOverride;
+  let lastObservedConvKey = '', lastObservedModelEffortKey = '', lastRequestedResponseCount = 0, lastReqConvKey = '', lastReqAt = 0, lastCompactRetryKey = '';
+  let pendingCalibrationChecks = 2;
+
+  function runCalibration() {
+    if (stopped || typeof rules?.calibrateContextLimits !== 'function') return null;
+    try {
+      return rules.calibrateContextLimits(document);
+    } catch {
+      return null;
+    }
+  }
   let activeStats = null, popup = null, popupButton = null, popupMode = null;
   let hoverTimer = null, hoverCloseTimer = null;
   const SPEED_MAX = 110;
@@ -57,7 +72,7 @@
   }
 
   function tickInstantSpeed() {
-    if (stopped || (typeof document !== 'undefined' && document.hidden) || findNativeContext()) return;
+    if (stopped || (typeof document !== 'undefined' && document.hidden)) return;
     const vp = getViewportRoot(document);
     const now = Date.now();
     const generating = detectGenerating();
@@ -93,6 +108,21 @@
       } catch {}
     }
     wasGenerating = generating;
+
+    if (pendingCalibrationChecks > 0) {
+      pendingCalibrationChecks--;
+      const prevCeiling = activeStats?.ceiling ?? null;
+      const prevCompaction = activeStats?.compactionThreshold ?? null;
+      const cal = runCalibration();
+      if (
+        cal &&
+        (cal.calibratedCount > 0 ||
+          (cal.ceiling && cal.ceiling !== prevCeiling) ||
+          (cal.compactionThreshold && cal.compactionThreshold !== prevCompaction))
+      ) {
+        apply();
+      }
+    }
 
     if (activeStats) {
       const pills = document.querySelectorAll('[data-agpa-speed-pill]');
@@ -526,7 +556,7 @@
     let lastAnchor = null;
     const stepRefine = () => {
       jumpTimer = null;
-      if (stopped || conversationKey() !== startConvKey || findNativeContext()) {
+      if (stopped || conversationKey() !== startConvKey || isNativeContextYielding()) {
         cancelJump();
         return;
       }
@@ -653,6 +683,260 @@
     hasCompactionMarkers = placed > 0 || document.querySelectorAll('[data-agpa-compaction-marker]').length > 0;
   }
 
+  function readNativeTurnsList(seedEl, convKey) {
+    const convId = String(convKey || '').replace(/^\/c\//, '').trim();
+    const roots = [seedEl, getViewportRoot(document), document.getElementById?.('root')].filter(Boolean);
+    for (const rootEl of roots) {
+      const fKey = Object.keys(rootEl).find(k => k.startsWith('__reactFiber$') || k.startsWith('__reactContainer$'));
+      if (!fKey) continue;
+      let node = rootEl[fKey]?.current || rootEl[fKey];
+      const inspectVal = val => {
+        if (!val || typeof val !== 'object') return null;
+        if (Array.isArray(val.turns) && val.turns.length > 0 && typeof val.turns[0]?.startStepIndex === 'number') {
+          return val.turns;
+        }
+        if (convId && typeof val.peek === 'function') {
+          try {
+            const st = val.peek(convId)?.getState?.();
+            if (Array.isArray(st?.turns) && st.turns.length > 0 && typeof st.turns[0]?.startStepIndex === 'number') {
+              return st.turns;
+            }
+          } catch {}
+        }
+        return null;
+      };
+      if (fKey.startsWith('__reactFiber$')) {
+        for (let d = 0; node && d < 64; node = node.return, d++) {
+          const hit = inspectVal(node.memoizedProps?.value) || inspectVal(node.memoizedProps);
+          if (hit) return hit;
+          let dep = node.dependencies?.firstContext;
+          for (let c = 0; dep && c < 20; dep = dep.next, c++) {
+            const ctxHit = inspectVal(dep.memoizedValue);
+            if (ctxHit) return ctxHit;
+          }
+        }
+      } else {
+        const stack = [node];
+        for (let v = 0; stack.length && v < 1500; v++) {
+          const cur = stack.pop();
+          if (!cur) continue;
+          const hit = inspectVal(cur.memoizedProps?.value);
+          if (hit) return hit;
+          if (cur.child) stack.push(cur.child);
+          if (cur.sibling) stack.push(cur.sibling);
+        }
+      }
+    }
+    return null;
+  }
+
+  function inspectToolbarTurnMeta(toolbar) {
+    const meta = { turnIndex: null, stepIndex: null, isLatest: false };
+    if (!toolbar) return meta;
+    // 1. Check sibling user-message [data-step-index] inside the enclosing turn block
+    let cur = toolbar.parentElement;
+    for (let depth = 0; depth < 8 && cur && cur !== document.body; depth++) {
+      const userMsg = cur.querySelector?.('[data-testid="user-message"][data-step-index]');
+      if (userMsg) {
+        const raw = Number(userMsg.getAttribute('data-step-index'));
+        if (Number.isFinite(raw) && raw >= 0) {
+          meta.stepIndex = raw;
+          break;
+        }
+      }
+      if (cur.hasAttribute?.('data-step-list')) break;
+      cur = cur.parentElement;
+    }
+    // 2. Inspect React fiber props on toolbar ancestors (mjd receives { steps, isLatest })
+    const fKey = Object.keys(toolbar).find(k => k.startsWith('__reactFiber$'));
+    if (fKey) {
+      let node = toolbar[fKey];
+      for (let d = 0; node && d < 24; node = node.return, d++) {
+        const p = node.memoizedProps;
+        if (p && typeof p === 'object') {
+          if (meta.turnIndex === null && typeof p.turnIndex === 'number' && p.turnIndex >= 0) {
+            meta.turnIndex = p.turnIndex;
+          }
+          if (!meta.isLatest && p.isLatest === true) {
+            meta.isLatest = true;
+          }
+          if (meta.stepIndex === null && typeof p.userStepIndex === 'number' && p.userStepIndex >= 0) {
+            meta.stepIndex = p.userStepIndex;
+          }
+          if (meta.stepIndex === null && Array.isArray(p.steps) && p.steps.length > 0) {
+            const firstIdx = p.steps[0]?.metadata?.sourceTrajectoryStepInfo?.stepIndex;
+            if (typeof firstIdx === 'number' && firstIdx >= 0) {
+              meta.stepIndex = firstIdx;
+            }
+          }
+        }
+        if (meta.turnIndex !== null && meta.stepIndex !== null) break;
+      }
+    }
+    return meta;
+  }
+
+  function findTurnIndexByStep(turnsList, stepIndex) {
+    if (!Array.isArray(turnsList) || !turnsList.length || typeof stepIndex !== 'number' || stepIndex < 0) {
+      return null;
+    }
+    let matched = -1;
+    for (let i = 0; i < turnsList.length; i++) {
+      const s = turnsList[i]?.startStepIndex;
+      if (typeof s === 'number' && s <= stepIndex) {
+        matched = i;
+      } else if (typeof s === 'number' && s > stepIndex) {
+        break;
+      }
+    }
+    return matched >= 0 ? matched : null;
+  }
+
+  function syncTurnBadges(stats, precollectedBars = null) {
+    const vp = getViewportRoot(document);
+    if (!vp) {
+      if (hasTurnBadges) {
+        document.querySelectorAll('[data-agpa-turn-badge]').forEach(n => n.remove());
+        hasTurnBadges = false;
+      }
+      return;
+    }
+
+    const nativeToolbars = Array.from(vp.querySelectorAll?.('[data-testid="cascade-system-message-toolbar"]') || []);
+    const entries = [];
+    if (nativeToolbars.length > 0) {
+      for (const toolbar of nativeToolbars) {
+        if (toolbar.closest?.('[data-agpa-context-ui]')) continue;
+        const tsEl = toolbar.querySelector?.('[data-screenshot-volatile="true"]') || null;
+        let row = tsEl?.parentElement || null;
+        if (!row) {
+          const actionBtn = toolbar.querySelector?.('button[aria-label="Copy"], button[aria-label="Good response"], button[aria-label="Copied"]');
+          const group = actionBtn?.parentElement;
+          row = group && group.parentElement && group.parentElement !== toolbar.parentElement ? group.parentElement : (toolbar.firstElementChild || toolbar);
+        }
+        entries.push({ toolbar, row, tsEl: tsEl?.parentElement === row ? tsEl : null });
+      }
+    } else {
+      const bars = Array.isArray(precollectedBars) ? precollectedBars : collectResponseBars(vp);
+      for (const bar of bars) {
+        if (!bar || bar.closest?.('[data-agpa-context-ui]')) continue;
+        const parentRow = bar.parentElement;
+        const tsEl = parentRow?.querySelector?.('[data-screenshot-volatile="true"]') || bar.querySelector?.('[data-screenshot-volatile="true"]') || null;
+        const row = tsEl?.parentElement || bar;
+        entries.push({ toolbar: bar, row, tsEl: tsEl?.parentElement === row ? tsEl : null });
+      }
+    }
+
+    if (!entries.length) {
+      if (hasTurnBadges) {
+        document.querySelectorAll('[data-agpa-turn-badge]').forEach(n => n.remove());
+        hasTurnBadges = false;
+      }
+      return;
+    }
+
+    const turnsList = readNativeTurnsList(entries[0].toolbar, conversationKey());
+    const navDotsCount = document.querySelectorAll?.('[data-testid="conversation-navigator-turn"]')?.length || 0;
+    const totalTurns = turnsList?.length || navDotsCount || Number(stats?.turns) || 0;
+    const resolved = new Array(entries.length).fill(null);
+
+    for (let i = 0; i < entries.length; i++) {
+      const meta = inspectToolbarTurnMeta(entries[i].toolbar);
+      if (meta.turnIndex !== null) {
+        resolved[i] = meta.turnIndex + 1;
+      } else if (turnsList && meta.stepIndex !== null) {
+        const idx = findTurnIndexByStep(turnsList, meta.stepIndex);
+        if (idx !== null) resolved[i] = idx + 1;
+      }
+      if (resolved[i] === null && meta.isLatest && totalTurns > 0) {
+        resolved[i] = totalTurns;
+      }
+    }
+
+    // Propagate sequentially from any anchored turn
+    const anchorIdx = resolved.findIndex(v => v !== null);
+    if (anchorIdx !== -1) {
+      const base = resolved[anchorIdx] - anchorIdx;
+      for (let i = 0; i < entries.length; i++) {
+        if (resolved[i] === null && base + i >= 1) {
+          resolved[i] = base + i;
+        }
+      }
+    } else {
+      const vpAnchor = getTurnAnchorInViewport(stats, document);
+      if (vpAnchor && vpAnchor.startTurn >= 1) {
+        for (let i = 0; i < entries.length; i++) {
+          resolved[i] = vpAnchor.startTurn + i;
+        }
+      } else if (totalTurns === 0 || entries.length === totalTurns) {
+        for (let i = 0; i < entries.length; i++) {
+          resolved[i] = i + 1;
+        }
+      } else if (totalTurns > 0 && entries.length < totalTurns) {
+        const nearBottom = typeof vp.scrollHeight === 'number' && typeof vp.clientHeight === 'number'
+          ? (vp.scrollHeight - (vp.scrollTop || 0) - vp.clientHeight) <= 120
+          : true;
+        if (nearBottom) {
+          const start = Math.max(1, totalTurns - entries.length + 1);
+          for (let i = 0; i < entries.length; i++) {
+            resolved[i] = start + i;
+          }
+        }
+      }
+    }
+
+    const desiredByRow = new Map();
+    for (let i = 0; i < entries.length; i++) {
+      if (resolved[i] !== null && resolved[i] >= 1) {
+        desiredByRow.set(entries[i].row, { turn: resolved[i], tsEl: entries[i].tsEl });
+      }
+    }
+
+    if (hasTurnBadges) {
+      document.querySelectorAll('[data-agpa-turn-badge]').forEach(node => {
+        const row = node.parentElement;
+        const desired = desiredByRow.get(row);
+        if (!desired) {
+          node.remove();
+        }
+      });
+    }
+
+    let placed = 0;
+    for (const [row, info] of desiredByRow.entries()) {
+      const text = `#${info.turn}`;
+      const label = t('Turn #{turn}', { turn: String(info.turn) });
+      let badge = row.querySelector?.(':scope > [data-agpa-turn-badge]') || row.querySelector?.('[data-agpa-turn-badge]');
+      if (!badge) {
+        badge = element('span', {
+          class: 'agpa-turn-badge',
+          'data-agpa-turn-badge': '',
+          'data-agpa-turn-number': String(info.turn),
+          'aria-label': label,
+          title: label,
+          text,
+        });
+        if (info.tsEl && typeof info.tsEl.after === 'function') {
+          info.tsEl.after(badge);
+        } else {
+          row.append(badge);
+        }
+      } else {
+        if (badge.textContent !== text) badge.textContent = text;
+        if (badge.getAttribute('data-agpa-turn-number') !== String(info.turn)) {
+          badge.setAttribute('data-agpa-turn-number', String(info.turn));
+        }
+        if (badge.getAttribute('title') !== label) badge.setAttribute('title', label);
+        if (badge.getAttribute('aria-label') !== label) badge.setAttribute('aria-label', label);
+        if (info.tsEl && badge.previousElementSibling !== info.tsEl && typeof info.tsEl.after === 'function') {
+          info.tsEl.after(badge);
+        }
+      }
+      placed++;
+    }
+    hasTurnBadges = placed > 0 || document.querySelectorAll('[data-agpa-turn-badge]').length > 0;
+  }
+
   function element(tag, attributes = {}, ...children) {
     const node = document.createElement(tag);
     node.setAttribute('data-agpa-context-ui', '');
@@ -697,7 +981,12 @@
   }
 
   function isPending(stats) {
-    return stats.turns === 0 && stats.chars < 100 && !(stats.apiTokens > 0);
+    return (
+      stats.turns === 0 &&
+      stats.chars < 100 &&
+      !(stats.apiTokens > 0) &&
+      !(stats.telemetrySource === 'native' && stats.tokens > 0)
+    );
   }
 
   function placePopup(button) {
@@ -1064,7 +1353,19 @@
     hoverCloseTimer=setTimeout(()=>{hoverCloseTimer=null;if(popupMode==='preview')closePopup();},180);
   }
   function findNativeContext() {
-    return document.querySelector('[data-testid=context-usage-indicator]');
+    return rules?.findNativeContextElement
+      ? rules.findNativeContextElement(document)
+      : document.querySelector('[data-testid=context-usage-indicator]');
+  }
+
+  function isNativeContextYielding() {
+    return Boolean(findNativeContext() && !overrideNative);
+  }
+
+  function unhideNativeContext() {
+    document.querySelectorAll('[data-agpa-native-context-hidden]').forEach(n => {
+      n.removeAttribute('data-agpa-native-context-hidden');
+    });
   }
 
   function conversationKey() {
@@ -1077,7 +1378,7 @@
     clearTimeout(hoverTimer);
     hoverTimer=setTimeout(()=>{
       hoverTimer=null;
-      if(stopped || !button.isConnected || findNativeContext()) return;
+      if(stopped || !button.isConnected || isNativeContextYielding()) return;
       const stats=activeStats || rules.extractConversationStats(document);
       if(!isPending(stats))openDetails(button,stats,true);
     },180);
@@ -1093,7 +1394,7 @@
     pill.addEventListener('click', e => {
       e.preventDefault();
       e.stopPropagation();
-      if (findNativeContext()) return;
+      if (isNativeContextYielding()) return;
       if (popup && popupMode === 'details') closePopup();
       else openDetails(pill, activeStats || rules.extractConversationStats(document));
     });
@@ -1179,27 +1480,37 @@
     }
     if (stopped) return;
 
-    // Native controls own their values, popup, and events. Our global estimate
-    // is only a fallback while the official feature is unavailable in the rollout.
+    // Native controls own their values/popup when override is disabled.
+    // When override is enabled (default), visually hide the duplicate native icon while
+    // keeping React mounted so our enhanced indicator ingests its live telemetry.
     const nativeContext = findNativeContext();
-    if (nativeContext) {
-      activeStats = null;
+    const yieldingToNative = Boolean(nativeContext && !overrideNative);
+    if (nativeContext && overrideNative) {
+      if (!nativeContext.hasAttribute('data-agpa-native-context-hidden')) {
+        nativeContext.setAttribute('data-agpa-native-context-hidden', '');
+      }
+      document.querySelectorAll('[data-agpa-context-adjacent]').forEach(node => node.removeAttribute('data-agpa-context-adjacent'));
+    } else {
+      unhideNativeContext();
+    }
+
+    if (yieldingToNative) {
       cancelJump();
       cancelCompactRetry();
-      closePopup();
+      if (popupMode !== 'speed') closePopup();
       syncCompactionMarkers({ compactions: [] });
       document.querySelectorAll('[data-agpa-context-budget]').forEach(node => node.remove());
       const footer = nativeContext.closest('[data-agpa-composer-footer], .agy-composer-footer');
       footer?.querySelector('[data-testid=model-selector-trigger]')?.setAttribute('data-agpa-context-adjacent','');
-      return;
     }
 
-    const stats = rules.extractConversationStats(document);
-    if (popup && activeStats?.modelName !== stats.modelName) closePopup();
-    activeStats = stats;
-
     const convKey = conversationKey();
-    if (convKey !== lastObservedConvKey) {
+    const detectedModel = typeof rules.detectActiveModel === 'function' ? rules.detectActiveModel(document) : null;
+    const modelEffortKey = detectedModel?.modelEffortKey || detectedModel?.name || '';
+    const convChanged = convKey !== lastObservedConvKey;
+    const modelChanged = Boolean(modelEffortKey && modelEffortKey !== lastObservedModelEffortKey);
+
+    if (convChanged) {
       lastObservedConvKey = convKey;
       lastRequestedResponseCount = 0;
       lastCompactRetryKey = '';
@@ -1213,6 +1524,17 @@
       cancelCompactRetry();
       closePopup();
     }
+    if (modelChanged) {
+      lastObservedModelEffortKey = modelEffortKey;
+    }
+    if (convChanged || modelChanged) {
+      runCalibration();
+      pendingCalibrationChecks = 2;
+    }
+
+    const stats = rules.extractConversationStats(document);
+    if (popup && popupMode !== 'speed' && activeStats?.modelName !== stats.modelName) closePopup();
+    activeStats = stats;
     const vp = getViewportRoot(document);
     if (vp && speedWindowAt === 0) {
       speedWindowChars = (vp.textContent || '').length;
@@ -1247,7 +1569,7 @@
         cancelCompactRetry();
         compactRetryTimer = setTimeout(() => {
           compactRetryTimer = null;
-          if (!stopped && conversationKey() === convKey && !findNativeContext()) {
+          if (!stopped && conversationKey() === convKey) {
             globalThis.__agpaTranscriptRequest?.(JSON.stringify({ convKey }));
           }
         }, 1200);
@@ -1259,13 +1581,35 @@
       cancelCompactRetry();
       closePopup();
       syncCompactionMarkers({ compactions: [] });
+      if (hasTurnBadges) {
+        document.querySelectorAll('[data-agpa-turn-badge]').forEach(node => node.remove());
+        hasTurnBadges = false;
+      }
       document.querySelectorAll('[data-agpa-context-budget],[data-agpa-speed-pill]').forEach(node => node.remove());
-      document.querySelectorAll('[data-agpa-context-adjacent]').forEach(node => node.removeAttribute('data-agpa-context-adjacent'));
+      if (!yieldingToNative) {
+        document.querySelectorAll('[data-agpa-context-adjacent]').forEach(node => node.removeAttribute('data-agpa-context-adjacent'));
+      }
       return;
     }
 
-    syncCompactionMarkers(stats, precollectedBars);
+    syncTurnBadges(stats, precollectedBars);
+    if (!yieldingToNative) syncCompactionMarkers(stats, precollectedBars);
     const showSpeed = liveTokPerSec > 0 || (stats.latestTokPerSec || 0) > 0 || (stats.avgTokPerSec || 0) > 0 || (stats.steps || 0) > 0;
+
+    if (yieldingToNative) {
+      const parent = nativeContext.parentElement;
+      if (parent) {
+        let speedPill = parent.querySelector('[data-agpa-speed-pill]') || document.querySelector('[data-agpa-speed-pill]');
+        if (showSpeed) {
+          if (!speedPill) speedPill = createSpeedPill();
+          if (speedPill.previousElementSibling !== nativeContext) nativeContext.after(speedPill);
+          updateSpeedPill(speedPill, stats);
+        } else {
+          speedPill?.remove();
+        }
+      }
+      return;
+    }
 
     const triggers = document.querySelectorAll('[data-testid=model-selector-trigger]');
     if (!triggers.length) {
@@ -1352,6 +1696,11 @@
     .agpa-context-pill[data-level="elevated"] {color:#c27803}
     .agpa-context-pill[data-level="saturated"] {color:#dc2626}
     [data-testid=context-usage-indicator] {order:12;margin-inline-start:0}
+    [data-agpa-native-context-hidden] {
+      position:absolute !important;width:0 !important;height:0 !important;
+      opacity:0 !important;overflow:hidden !important;pointer-events:none !important;
+      margin:0 !important;padding:0 !important;border:0 !important;
+    }
     .agpa-context-popup {
       position: fixed;
       z-index: 2147483640;
@@ -1465,6 +1814,13 @@
     .agpa-compaction-flash {
       box-shadow:0 0 0 2px var(--primary,#2f75c3),0 0 10px color-mix(in srgb,var(--primary,#2f75c3) 40%,transparent);
     }
+    .agpa-turn-badge {
+      display:inline-flex;align-items:center;padding:0 4px;
+      font-size:13px;line-height:1.4;font-weight:400;
+      font-variant-numeric:tabular-nums;
+      color:var(--muted-foreground,#71717a);opacity:.8;
+      user-select:none;white-space:nowrap;
+    }
   `;
   document.head.append(style);
 
@@ -1496,7 +1852,13 @@
     }
     if (relevant) schedule();
   });
-  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ['data-model-label', 'data-context-window', 'aria-label'],
+  });
 
   const onPointerDown = e => {
     if (popup && !popup.contains(e.target) && !e.target.closest('[data-agpa-context-budget],[data-agpa-speed-pill]')) {
@@ -1515,7 +1877,7 @@
   document.addEventListener('keydown', onKeyDown);
 
   const onStorage = e => {
-    if (e && e.key && e.key.startsWith('agpa_context_budget_')) schedule();
+    if (e && e.key && (e.key.startsWith('agpa_context_budget_') || e.key === 'agpa_context_model_limits_v1')) schedule();
   };
   window.addEventListener?.('storage', onStorage);
 
@@ -1523,10 +1885,13 @@
 
   globalThis.__AGContextBudget = {
     version: VERSION,
-    status: () => ({ stats: activeStats, open: !!popup, mode: popupMode }),
-    getActiveKey: () => findNativeContext() ? null : conversationKey(),
+    status: () => ({ stats: activeStats, open: !!popup, mode: popupMode, overrideNative }),
+    setOverrideNative(next) {
+      overrideNative = next !== false;
+      apply();
+    },
+    getActiveKey: () => conversationKey(),
     needsTranscript: (key, optionsOrMtime) => {
-      if (findNativeContext()) return false;
       const k = (typeof key === 'string' ? key : key?.convKey) || conversationKey();
       if (!k || k === 'default') return false;
       const store = typeof window !== 'undefined' && window.localStorage ? window.localStorage : undefined;
@@ -1540,10 +1905,15 @@
       return false;
     },
     hydrateFromTranscript: (convKey, data) => {
-      if (!findNativeContext() && rules.hydrateFromTranscript) {
+      if (rules.hydrateFromTranscript) {
         rules.hydrateFromTranscript(convKey, data);
         apply();
       }
+    },
+    calibrate: () => {
+      const res = runCalibration();
+      apply();
+      return res;
     },
     refresh: () => apply(),
     destroy() {
@@ -1552,6 +1922,7 @@
         clearTimeout(timer);
         timer = null;
       }
+      pendingCalibrationChecks = 0;
       if (speedPollTimer && typeof clearInterval === 'function') {
         clearInterval(speedPollTimer);
         speedPollTimer = null;
@@ -1565,8 +1936,9 @@
       document.removeEventListener('keydown', onKeyDown);
       window.removeEventListener?.('storage', onStorage);
       style.remove();
+      unhideNativeContext();
       document.querySelectorAll('[data-agpa-context-adjacent]').forEach(node=>node.removeAttribute('data-agpa-context-adjacent'));
-      document.querySelectorAll('[data-agpa-context-budget], [data-agpa-speed-pill], [data-agpa-context-ui], .agpa-turn-token-badge, .agpa-turn-tooltip').forEach(n => n.remove());
+      document.querySelectorAll('[data-agpa-context-budget], [data-agpa-speed-pill], [data-agpa-turn-badge], [data-agpa-context-ui], .agpa-turn-token-badge, .agpa-turn-tooltip').forEach(n => n.remove());
       delete globalThis.__AGContextBudget;
     }
   };
@@ -1574,5 +1946,6 @@
   if (typeof setInterval === 'function') {
     speedPollTimer = setInterval(tickInstantSpeed, SPEED_TICK_MS);
   }
+  runCalibration();
   schedule(true);
 })();

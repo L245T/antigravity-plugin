@@ -4,11 +4,15 @@
 
 # 🧭 Context window
 
-The ring-only Context Window indicator and adjacent neutral `0–110 tok/s` dynamic speedometer sit in the composer's left status group. Both stay hidden in new chats until conversation data is available. Hover the ring for a quick utilization preview, or click it for the flat breakdown of instructions, tools, conversation, cache hit bar, input/output counters, inline compaction markers (`#turn` jump chips), and one-click `/compact` insertion. Click the speed pill (which updates every 3 seconds during generation and auto-refreshes local transcripts mid-turn) to open the **Session stats** throughput sparkline popover. No per-turn token badges or deltas are injected.
+The ring-only Context Window indicator and adjacent neutral `0–110 tok/s` dynamic speedometer sit in the composer's left status group. Both stay hidden in new chats until conversation data is available. Hover the ring for a quick utilization preview, or click it for the flat breakdown of instructions, tools, conversation, cache hit bar, input/output counters, inline compaction markers (`#turn` jump chips), and one-click `/compact` insertion. Click the speed pill (which updates every 3 seconds during generation and auto-refreshes local transcripts mid-turn) to open the **Session stats** throughput sparkline popover. In addition, an exact 1-based conversation turn badge (such as `#75`) is shown next to the timestamp in every assistant response toolbar, including virtualized long chats (visible regardless of the override toggle).
 
-## 🔎 Native controls first
+## 🔎 Native context integration & per-model limit auto-calibration
 
-When Antigravity provides its own `context-usage-indicator`, the plugin uses the native values and popup, hides the fallback and skips local estimation and transcript reads. No rollout flags or account preferences are changed.
+Under **Settings → Appearance → Conversation layout**, an **Override native context indicator** toggle sits directly below Antigravity's native **Context and quota indicator** (enabled by default):
+
+- **When enabled**: Reads Antigravity's live `ContextWindowUsage`, `TrajectoriesContextProvider`, and Redux `clientModelConfigs` (`contextWindowOptions`) data, auto-calibrating per-model and per-effort context ceilings (including `Gemini 4 Neon High = 512K`, `Argon / Carbon / Hydrogen = 512K`, etc.) on startup, conversation switch, and model/effort switch, while hiding the duplicate native icon.
+- **When disabled**: Yields immediately to Antigravity's native `context-usage-indicator` and popup while keeping the response toolbar `#N` turn badges visible.
+- No rollout flags or account preferences are changed.
 
 The fallback uses the latest available transcript API counters and local estimates. Model capacities inferred from labels and locally estimated system/tool/rule components are approximate; they are not a guarantee of the host's active context. Cache counters are not counted twice. Unknown breakdown categories remain unavailable instead of being invented.
 

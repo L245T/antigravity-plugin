@@ -75,6 +75,7 @@ function createDomFixture(initialEnabled = true) {
   vm.runInContext(script, context);
   return {
     api: context.__AGNativeWorkarounds,
+    context,
     headChildren,
     docListeners,
     setTreeNodes(nodes) {
@@ -277,29 +278,123 @@ test("native-workarounds redirects sidebar row right-click to the row's three-do
   });
   assert.equal(projPrevented, true);
   assert.equal(projClicked, 1);
+
+  // Antigravity 2.38+ provides electronNative.showContextMenu + FI wrapper onContextMenu:
+  // sidebar right-click must yield to the native OS context menu instead of hijacking it.
+  f.context.electronNative = { showContextMenu: () => Promise.resolve(null) };
+  let nativeMenuClicked = 0;
+  const nativeMoreBtn = {
+    getAttribute: () => "false",
+    click() {
+      nativeMenuClicked++;
+    },
+  };
+  const fiWrapper = {
+    nodeType: 1,
+    parentElement: f.context.document.body,
+    __reactProps$test: { onContextMenu: () => {} },
+  };
+  const nativeRow = {
+    nodeType: 1,
+    parentElement: fiWrapper,
+    __reactProps$test: { onContextMenuCapture: () => {} },
+    querySelector: (sel) => (sel.includes('aria-haspopup="menu"') ? nativeMoreBtn : null),
+  };
+  let yieldedPrevented = false;
+  onContextMenu({
+    target: {
+      nodeType: 1,
+      closest: (sel) => (sel.includes("conversation-row-sidebar") ? nativeRow : null),
+    },
+    preventDefault() {
+      yieldedPrevented = true;
+    },
+    stopImmediatePropagation() {},
+  });
+  assert.equal(yieldedPrevented, false);
+  assert.equal(nativeMenuClicked, 0);
+
+  // Older Antigravity Electron builds with React props but NO native onContextMenu on the row
+  // still receive the three-dots fallback.
+  const legacyRow = {
+    nodeType: 1,
+    parentElement: f.context.document.body,
+    __reactProps$test: { onMouseEnter: () => {} },
+    querySelector: (sel) => (sel.includes('aria-haspopup="menu"') ? nativeMoreBtn : null),
+  };
+  let legacyPrevented = false;
+  onContextMenu({
+    target: {
+      nodeType: 1,
+      closest: (sel) => (sel.includes("conversation-row-sidebar") ? legacyRow : null),
+    },
+    preventDefault() {
+      legacyPrevented = true;
+    },
+    stopImmediatePropagation() {},
+  });
+  assert.equal(legacyPrevented, true);
+  assert.equal(nativeMenuClicked, 1);
   f.api.destroy();
 });
 
-test("app-preferences defaults nativeWorkarounds to true and rejects non-booleans", () => {
+test("app-preferences defaults nativeWorkarounds and batteryPowerSave to true and rejects non-booleans", () => {
   const valid = prefs.validate({
     version: 2,
     taskbarIcon: "antigravity",
     startupView: "antigravity",
   });
+  assert.equal(valid.syncPlanningLanguage, true);
+  assert.equal(valid.syncTitleLanguage, false);
   assert.equal(valid.nativeWorkarounds, true);
+  assert.equal(valid.nativeFunctionalWorkarounds, true);
+  assert.equal(valid.batteryPowerSave, true);
+  assert.equal(valid.contextIndicatorOverride, true);
   const off = prefs.validate({
     version: 2,
     taskbarIcon: "antigravity",
     startupView: "antigravity",
+    syncTitleLanguage: true,
     nativeWorkarounds: false,
+    nativeFunctionalWorkarounds: false,
+    batteryPowerSave: false,
+    contextIndicatorOverride: false,
   });
+  assert.equal(off.syncTitleLanguage, true);
   assert.equal(off.nativeWorkarounds, false);
+  assert.equal(off.nativeFunctionalWorkarounds, false);
+  assert.equal(off.batteryPowerSave, false);
+  assert.equal(off.contextIndicatorOverride, false);
   assert.throws(() =>
     prefs.validate({
       version: 2,
       taskbarIcon: "antigravity",
       startupView: "antigravity",
       nativeWorkarounds: "yes",
+    }),
+  );
+  assert.throws(() =>
+    prefs.validate({
+      version: 2,
+      taskbarIcon: "antigravity",
+      startupView: "antigravity",
+      nativeFunctionalWorkarounds: "yes",
+    }),
+  );
+  assert.throws(() =>
+    prefs.validate({
+      version: 2,
+      taskbarIcon: "antigravity",
+      startupView: "antigravity",
+      batteryPowerSave: "yes",
+    }),
+  );
+  assert.throws(() =>
+    prefs.validate({
+      version: 2,
+      taskbarIcon: "antigravity",
+      startupView: "antigravity",
+      contextIndicatorOverride: "yes",
     }),
   );
 });
@@ -699,4 +794,424 @@ test("native-workarounds hides Hide snow on hover and reveals it only on right-c
   );
   assert.equal(nativeLocales.zh["Hide snow"], "隐藏飘雪");
   assert.equal(nativeLocales["zh-TW"]["Hide snow"], "隱藏飄雪");
+});
+
+test("native-workarounds throttles snow canvas rAF on battery, pauses on blur, and rolls back cleanly", () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../common/native-workarounds.js"),
+    "utf8",
+  );
+  const headChildren = [];
+  const docListeners = new Map();
+  const winListeners = new Map();
+  let focused = true;
+
+  const makeNode = (tag) => {
+    const attrs = new Map();
+    return {
+      tagName: tag.toUpperCase(),
+      nodeType: 1,
+      isConnected: true,
+      parentElement: null,
+      children: [],
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      hasAttribute(k) {
+        return attrs.has(k);
+      },
+      removeAttribute(k) {
+        attrs.delete(k);
+      },
+      matches(sel) {
+        return sel.includes(tag.toLowerCase());
+      },
+      closest: () => null,
+      contains(node) {
+        let cur = node;
+        while (cur) {
+          if (cur === this) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      remove() {
+        this.isConnected = false;
+      },
+    };
+  };
+
+  const snowShell = makeNode("div");
+  const snowBtn = makeNode("button");
+  snowBtn.textContent = "隐藏飘雪 ×";
+  snowBtn.parentElement = snowShell;
+  snowBtn.getBoundingClientRect = () => ({
+    left: 480,
+    right: 560,
+    top: 410,
+    bottom: 438,
+    width: 80,
+    height: 28,
+  });
+
+  let clearRectCalls = 0;
+  const origClearRect = function () {
+    clearRectCalls++;
+  };
+  const fakeCtx = {
+    clearRect: origClearRect,
+    fillRect() {},
+    arc() {},
+    fill() {},
+  };
+  const snowCanvas = makeNode("canvas");
+  snowCanvas.parentElement = snowShell;
+  snowCanvas.getContext = (type) => (type === "2d" ? fakeCtx : null);
+  snowCanvas.getBoundingClientRect = () => ({
+    left: 80,
+    right: 600,
+    top: 390,
+    bottom: 460,
+    width: 520,
+    height: 70,
+  });
+
+  const rafQueue = [];
+  const timerQueue = [];
+  let nextNativeRafId = 1;
+  let nextTimerId = 1;
+  const origRAF = (cb) => {
+    const id = nextNativeRafId++;
+    rafQueue.push({ id, cb });
+    return id;
+  };
+  const origCAF = (id) => {
+    const idx = rafQueue.findIndex((x) => x.id === id);
+    if (idx >= 0) rafQueue.splice(idx, 1);
+  };
+  const fakeSetTimeout = (fn, delay) => {
+    const id = nextTimerId++;
+    timerQueue.push({ id, fn, delay });
+    return id;
+  };
+  const fakeClearTimeout = (id) => {
+    const idx = timerQueue.findIndex((x) => x.id === id);
+    if (idx >= 0) timerQueue.splice(idx, 1);
+  };
+
+  const body = {
+    nodeType: 1,
+    querySelectorAll(sel) {
+      if (sel.includes("button")) return [snowBtn];
+      if (sel.includes("canvas")) return [snowCanvas];
+      if (sel.includes("data-agpa-snow-toggle")) return [snowBtn];
+      return [];
+    },
+  };
+  const context = {
+    __AGPA_NATIVE_WORKAROUNDS__: true,
+    __AGPA_POWER_STATE__: {
+      onBattery: true,
+      hasBattery: true,
+      percent: 65,
+      source: "pmset",
+      platform: "darwin",
+    },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    performance: { now: () => 1000 },
+    requestAnimationFrame: origRAF,
+    cancelAnimationFrame: origCAF,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    queueMicrotask,
+    document: {
+      hidden: false,
+      visibilityState: "visible",
+      hasFocus: () => focused,
+      head: { append: (el) => headChildren.push(el) },
+      body,
+      createElement: makeNode,
+      querySelector: () => null,
+      addEventListener(type, fn) {
+        docListeners.set(type, fn);
+      },
+      removeEventListener(type) {
+        docListeners.delete(type);
+      },
+    },
+    window: {
+      addEventListener(type, fn) {
+        winListeners.set(type, fn);
+      },
+      removeEventListener(type) {
+        winListeners.delete(type);
+      },
+    },
+  };
+  context.globalThis = context;
+  vm.runInNewContext(source, context);
+
+  // Canvas is tagged and marked for battery power-saving immediately
+  assert.equal(snowCanvas.hasAttribute("data-agpa-snow-canvas"), true);
+  assert.equal(snowCanvas.getAttribute("data-agpa-snow-power-save"), "battery");
+  assert.notEqual(context.requestAnimationFrame, origRAF);
+  assert.notEqual(fakeCtx.clearRect, origClearRect);
+
+  // First frame of a snow loop runs via native rAF, draws on snowCanvas, and gets tagged
+  let snowTicks = 0;
+  let lastSnowTs = 0;
+  const snowLoop = (ts) => {
+    snowTicks++;
+    lastSnowTs = ts;
+    fakeCtx.clearRect(0, 0, 520, 70);
+    context.requestAnimationFrame(snowLoop);
+  };
+  context.requestAnimationFrame(snowLoop);
+  assert.equal(rafQueue.length, 1);
+
+  // Execute frame 1 -> snowLoop draws -> schedules frame 2 -> throttled into setTimeout (~33ms / 30 FPS) instead of immediate rAF
+  rafQueue.shift().cb(1000);
+  assert.equal(snowTicks, 1);
+  assert.equal(clearRectCalls, 1);
+  assert.equal(rafQueue.length, 0);
+  assert.equal(timerQueue.length, 1);
+  assert.ok(timerQueue[0].delay >= 16 && timerQueue[0].delay <= 33);
+
+  // Unrelated non-snow animation callback is NEVER throttled into setTimeout
+  let uiTicks = 0;
+  context.requestAnimationFrame(() => {
+    uiTicks++;
+  });
+  assert.equal(rafQueue.length, 1);
+  rafQueue.shift().cb(1016);
+  assert.equal(uiTicks, 1);
+
+  // Blurring window on battery transitions to paused (0 FPS) when timer fires
+  focused = false;
+  winListeners.get("blur")();
+  assert.equal(snowCanvas.getAttribute("data-agpa-snow-power-save"), "paused");
+  timerQueue.shift().fn();
+  assert.equal(rafQueue.length, 0);
+
+  // Refocusing immediately resumes the paused snow loop onto rAF with clamped timestamp
+  focused = true;
+  winListeners.get("focus")();
+  assert.equal(snowCanvas.getAttribute("data-agpa-snow-power-save"), "battery");
+  assert.equal(rafQueue.length, 1);
+  rafQueue.shift().cb(90000); // Simulate 89s gap in background
+  assert.equal(snowTicks, 2);
+  assert.equal(lastSnowTs, 1034); // Clamped to +34ms (30 FPS) so particles never jump!
+
+  // Disabling nativeWorkarounds removes Hide snow toggle rules WITHOUT disabling independent batteryPowerSave
+  context.__AGNativeWorkarounds.setEnabled(false);
+  assert.equal(snowBtn.hasAttribute("data-agpa-snow-toggle"), false);
+  assert.equal(snowCanvas.hasAttribute("data-agpa-snow-canvas"), true);
+  assert.equal(snowCanvas.getAttribute("data-agpa-snow-power-save"), "battery");
+
+  // Switching to AC power flushes pending battery setTimeout straight to native rAF immediately
+  assert.equal(timerQueue.length, 1);
+  assert.equal(rafQueue.length, 0);
+  context.__AGNativeWorkarounds.setPowerState({
+    onBattery: false,
+    hasBattery: true,
+    percent: 100,
+    source: "pmset",
+    platform: "darwin",
+  });
+  assert.equal(snowCanvas.hasAttribute("data-agpa-snow-power-save"), false);
+  assert.equal(timerQueue.length, 0);
+  assert.equal(rafQueue.length, 1);
+
+  // Next AC frame runs at exact real delta (+8ms for 120Hz, no drift!) and re-schedules directly on native rAF
+  rafQueue.shift().cb(90008);
+  assert.equal(snowTicks, 3);
+  assert.equal(lastSnowTs, 1042); // 1034 + 8ms exact native cadence!
+  assert.equal(rafQueue.length, 1);
+  assert.equal(timerQueue.length, 0);
+
+  // Disabling independent batteryPowerSave switch cleanly restores native rAF & canvas ctx
+  context.__AGNativeWorkarounds.setPowerSaveEnabled(false);
+  assert.equal(snowCanvas.hasAttribute("data-agpa-snow-canvas"), false);
+  assert.equal(context.requestAnimationFrame, origRAF);
+  assert.equal(context.cancelAnimationFrame, origCAF);
+  assert.equal(fakeCtx.clearRect, origClearRect);
+});
+
+test("native-workarounds functional guard preserves active ask_question and queues follow-up messages when Queue mode is active", () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../common/native-workarounds.js"),
+    "utf8",
+  );
+  const docListeners = new Map();
+  let queuedStrategyPref = 2; // 2 = WHEN_IDLE (Queue), 1 = NEXT_INVOCATION (Send Immediately)
+  let cancelCalls = 0;
+  const origCancelQuestion = () => {
+    cancelCalls++;
+    return Promise.resolve();
+  };
+
+  // Simulated Antigravity Q1 useMemo depsObj on X4 composer fiber
+  const depsObj = {
+    sendMessage: () => Promise.resolve(),
+    appendOptimisticUserMessage: () => ({}),
+    inputControls: {},
+    cancelActiveQuestionBeforeSend: origCancelQuestion,
+  };
+
+  const settingsContextVal = {
+    getState: () => ({
+      getPrefValue: (key) =>
+        key === "queuedMessageDeliveryStrategy" ? queuedStrategyPref : undefined,
+    }),
+  };
+  const x4Fiber = {
+    memoizedState: {
+      memoizedState: [depsObj, []],
+      next: null,
+    },
+    dependencies: {
+      firstContext: {
+        memoizedValue: settingsContextVal,
+        next: null,
+      },
+    },
+    return: null,
+  };
+
+  const composerEditor = {
+    nodeType: 1,
+    __reactFiber$test: {
+      memoizedState: null,
+      return: x4Fiber,
+    },
+    closest: (sel) =>
+      sel.includes("contenteditable") || sel.includes("surface-composer")
+        ? composerEditor
+        : null,
+  };
+  const sendNowBtn = {
+    nodeType: 1,
+    closest: (sel) =>
+      sel.includes("queued-messages-card") ? sendNowBtn : null,
+  };
+
+  const body = {
+    nodeType: 1,
+    querySelectorAll(sel) {
+      if (sel.includes("contenteditable")) return [composerEditor];
+      return [];
+    },
+  };
+  const context = {
+    __AGPA_NATIVE_WORKAROUNDS__: false,
+    __AGPA_NATIVE_FUNCTIONAL_WORKAROUNDS__: true,
+    __AGPA_BATTERY_POWER_SAVE__: false,
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    queueMicrotask,
+    document: {
+      hidden: false,
+      visibilityState: "visible",
+      hasFocus: () => true,
+      head: { append() {} },
+      body,
+      createElement: () => ({ remove() {} }),
+      querySelector: () => null,
+      addEventListener(type, fn) {
+        docListeners.set(type, fn);
+      },
+      removeEventListener(type) {
+        docListeners.delete(type);
+      },
+    },
+    window: {
+      addEventListener() {},
+      removeEventListener() {},
+    },
+  };
+  context.globalThis = context;
+  vm.runInNewContext(source, context);
+
+  // Simulate U6c(a, b) reading b.cancelActiveQuestionBeforeSend
+  const runSimulatedU6c = (deliveryStrategy) => {
+    let x = deliveryStrategy;
+    const y = depsObj.cancelActiveQuestionBeforeSend;
+    if (y) {
+      y();
+      x = 1; // NEXT_INVOCATION
+    }
+    return x;
+  };
+
+  // 1. Queue mode + normal Enter in composer: preserves active question & keeps WHEN_IDLE (2)
+  docListeners.get("keydown")({
+    key: "Enter",
+    shiftKey: false,
+    altKey: false,
+    isComposing: false,
+    target: composerEditor,
+  });
+  assert.equal(runSimulatedU6c(2), 2);
+  assert.equal(cancelCalls, 0);
+
+  // 2. Queue mode + Alt+Enter (explicit interrupt): cancels active question & sends immediately (1)
+  docListeners.get("keydown")({
+    key: "Enter",
+    shiftKey: false,
+    altKey: true,
+    isComposing: false,
+    target: composerEditor,
+  });
+  assert.equal(runSimulatedU6c(1), 1);
+  assert.equal(cancelCalls, 1);
+
+  // 3. Queue mode + clicking "Send Now" inside queued-messages-card: cancels question & promotes immediately
+  docListeners.get("click")({ altKey: false, target: sendNowBtn });
+  assert.equal(runSimulatedU6c(1), 1);
+  assert.equal(cancelCalls, 2);
+
+  // 4. Send Immediately mode + normal Enter: native cancel behavior preserved
+  queuedStrategyPref = 1;
+  docListeners.get("keydown")({
+    key: "Enter",
+    shiftKey: false,
+    altKey: false,
+    isComposing: false,
+    target: composerEditor,
+  });
+  assert.equal(runSimulatedU6c(1), 1);
+  assert.equal(cancelCalls, 3);
+
+  // 5. Send Immediately mode + Alt+Enter (flip to Queue): preserves active question & queues (2)
+  docListeners.get("keydown")({
+    key: "Enter",
+    shiftKey: false,
+    altKey: true,
+    isComposing: false,
+    target: composerEditor,
+  });
+  assert.equal(runSimulatedU6c(2), 2);
+  assert.equal(cancelCalls, 3);
+
+  // 6. Disabling nativeFunctionalWorkarounds cleanly restores original plain property
+  queuedStrategyPref = 2;
+  context.__AGNativeWorkarounds.setFunctionalEnabled(false);
+  assert.equal(depsObj.cancelActiveQuestionBeforeSend, origCancelQuestion);
+  const desc = Object.getOwnPropertyDescriptor(
+    depsObj,
+    "cancelActiveQuestionBeforeSend",
+  );
+  assert.equal(typeof desc.get, "undefined");
+  assert.equal(desc.value, origCancelQuestion);
+  context.__AGNativeWorkarounds.destroy();
 });

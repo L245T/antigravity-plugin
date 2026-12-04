@@ -385,3 +385,88 @@ test('native-i18n preserves Medium on Settings model effort pickers while transl
  assert.equal(nodes[3].nodeValue,'周限额剩余');
  context.__AGPANativeI18n.destroy();
 });
+
+test('native-i18n translates Appearance Seasonal touches and General Cloud/Open permissions', () => {
+ const nativeScript=fs.readFileSync(path.join(__dirname,'..','common','native-i18n.js'),'utf8');
+ const nativeCatalogs=JSON.parse(fs.readFileSync(path.join(__dirname,'..','common','native-locales.json'),'utf8'));
+ const dialog={nodeType:1,closest:sel=>sel.includes('[role=dialog]')?dialog:null};
+ const makeText=text=>({nodeType:3,nodeValue:text,parentElement:dialog});
+ const nodes=[
+  makeText('Seasonal touches'),
+  makeText('Small holiday details through Jan 1'),
+  makeText('Small holiday details through Feb 14'),
+  makeText('Configure what the agent can do in local and cloud conversations.'),
+  makeText('Cloud'),
+  makeText('Controls permissions for cloud conversations.'),
+  makeText('Modify permissions for file, terminal, and MCP tools.'),
+  makeText('Open'),
+  makeText('Configure global network secrets and environment variables for your cloud environments.'),
+  makeText('Network secrets'),
+  makeText('+ Add secret'),
+  makeText('Never exposed inside your environment. Injected by the proxy only on requests to allowed hosts.'),
+  makeText('No global network secrets saved yet.'),
+  makeText('Environment variables'),
+  makeText('+ Add variable'),
+  makeText('Available directly inside your environment. Code running in the environment can read these values.'),
+  makeText('No global environment variables saved yet.'),
+  makeText('90% used'),
+  makeText('460.6K of 512K tokens'),
+  makeText('Instructions and tools'),
+  makeText('Free'),
+  makeText('50% left'),
+  makeText('Resets in 3d 15h'),
+ ];
+ let lang='zh';
+ let onLangChange=null;
+ const context={
+  __AGPA_NATIVE_TRANSLATIONS__:nativeCatalogs,
+  __AGPAI18n:{get language(){return lang;},subscribe:fn=>{onLangChange=fn;return()=>{};}},
+  NodeFilter:{SHOW_TEXT:4},
+  WeakRef,
+  setTimeout:()=>1,
+  clearTimeout:()=>{},
+  MutationObserver:class{observe(){}disconnect(){}},
+  document:{
+   body:{nodeType:1},
+   querySelectorAll:sel=>sel.includes('placeholder')?[]:[dialog],
+   createTreeWalker:()=>{let i=0;return{nextNode:()=>nodes[i++]||null};},
+  },
+ };
+ vm.createContext(context);vm.runInContext(nativeScript,context);
+ assert.equal(nodes[0].nodeValue,'节日点缀');
+ assert.equal(nodes[1].nodeValue,'至1月1日的节日细节装饰');
+ assert.equal(nodes[2].nodeValue,'至2月14日的节日细节装饰');
+ assert.equal(nodes[3].nodeValue,'配置Agent在本机与云端对话中可执行的操作。');
+ assert.equal(nodes[4].nodeValue,'云端');
+ assert.equal(nodes[5].nodeValue,'控制云端对话中的操作权限。');
+ assert.equal(nodes[6].nodeValue,'修改文件、终端和MCP工具的操作权限。');
+ assert.equal(nodes[7].nodeValue,'打开');
+ assert.equal(nodes[8].nodeValue,'为云端环境配置全局网络密钥与环境变量。');
+ assert.equal(nodes[9].nodeValue,'网络密钥');
+ assert.equal(nodes[10].nodeValue,'+ 添加密钥');
+ assert.equal(nodes[11].nodeValue,'绝不会暴露在环境内部，仅在访问允许的主机时由代理自动注入。');
+ assert.equal(nodes[12].nodeValue,'尚未保存全局网络密钥。');
+ assert.equal(nodes[13].nodeValue,'环境变量');
+ assert.equal(nodes[14].nodeValue,'+ 添加变量');
+ assert.equal(nodes[15].nodeValue,'在环境内部直接可用，环境中运行的代码可直接读取这些值。');
+ assert.equal(nodes[16].nodeValue,'尚未保存全局环境变量。');
+ assert.equal(nodes[17].nodeValue,'已用90%');
+ assert.equal(nodes[18].nodeValue,'已使用460.6K/512K个Token');
+ assert.equal(nodes[19].nodeValue,'指令和工具');
+ assert.equal(nodes[20].nodeValue,'可用');
+ assert.equal(nodes[21].nodeValue,'剩余50%');
+ assert.equal(nodes[22].nodeValue,'将于3天15小时后重置');
+
+ lang='zh-TW';
+ onLangChange();
+ assert.equal(nodes[0].nodeValue,'節日點綴');
+ assert.equal(nodes[1].nodeValue,'至1月1日的節日細節裝飾');
+ assert.equal(nodes[2].nodeValue,'至2月14日的節日細節裝飾');
+ assert.equal(nodes[4].nodeValue,'雲端');
+ assert.equal(nodes[7].nodeValue,'開啟');
+ assert.equal(nodes[9].nodeValue,'網路金鑰');
+ assert.equal(nodes[10].nodeValue,'+ 新增金鑰');
+ assert.equal(nodes[13].nodeValue,'環境變數');
+ assert.equal(nodes[14].nodeValue,'+ 新增變數');
+ context.__AGPANativeI18n.destroy();
+});

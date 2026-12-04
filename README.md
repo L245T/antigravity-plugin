@@ -10,7 +10,7 @@
 
 # 🧩 Antigravity Plugin
 
-[![Version 1.27.0](https://img.shields.io/badge/version-1.27.0-blue)](CHANGELOG.md)
+[![Version 1.27.1](https://img.shields.io/badge/version-1.27.1-blue)](CHANGELOG.md)
 [![Checks](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml)
 [![macOS verified](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-blue)](macos/README.md)
 [![Linux x86-64](https://img.shields.io/badge/Linux-x86--64-blue)](linux/README.md)
@@ -40,7 +40,7 @@
 
 - **零包体修改、零流量代理**：官方Electron安装包、`app.asar`、安全Fuses、系统数字签名、账号凭据与会话数据库100%保持原版；所有对话与额度请求均由官方客户端加密直连Google云端，不经过任何代理或第三方服务。
 - **仅限本机回环(`127.0.0.1`)的受控接口**：插件通过`ELECTRON_RUN_AS_NODE=1`作为独立进程运行；渲染层仅通过Chromium CDP附着校验通过的原生主窗口（8项白名单JSON绑定，内嵌Gemini `<webview>`与预览`<iframe>`零特权隔离）；主进程图标同步仅在启动瞬间通过`--inspect=127.0.0.1:0`附着后立刻关闭端口。
-- **可逆界面汉化与官方规则同步**：原生界面汉化采用白名单过滤（跳过用户对话、代码块与输入框）并由`WeakMap`记录原文，切回英文或停用即无损还原；思考步骤与首轮对话标题通过原子写入官方`~/.gemini/GEMINI.md`中的`<!-- agpa-planning-language -->`隔离标记块原生引导模型输出，关闭开关即精准剥离。
+- **可逆界面汉化与官方规则同步**：原生界面汉化采用白名单过滤（跳过用户对话、代码块与输入框）并由`WeakMap`记录原文，切回英文或停用即无损还原；思考步骤规划语言与可选的首轮对话标题同步拆分为两个独立开关，通过原子写入官方`~/.gemini/GEMINI.md`中的`<!-- agpa-planning-language -->`隔离标记块原生引导模型输出（规划语言同步默认开启且零额外工具耗时，标题自动同步默认关闭），关闭开关即精准剥离。
 
 ## 🔀 与原始上游(`Riccardo-Vecchi/antigravity-plugin`)的区别与核心增强
 
@@ -51,22 +51,22 @@
 | **macOS平台支持** | 近期加入实验性macOS支持 | 经完整实机验证的macOS适配层(`macos/`)：用户级LaunchAgent后台守护与开机自启、Dock与单色模板菜单栏图标同步、独立自安装`.app`/`.dmg`打包、Chrome DevTools MCP自动发现、通用架构`cua-driver`(`arm64`+`x64`)及Unix Socket 104字节路径兼容 |
 | **启动自安装与源码增量同步** | 每次更新代码都需手动重跑安装脚本 | 抽取跨平台`common/bootstrap-core.cjs`内核，配合`macos/bootstrap.cjs`、`windows/bootstrap.cjs`、`linux/bootstrap.cjs`实现启动时SHA-256内容比对增量同步、防降级保护、macOS独立自安装`.app`以及三端`--source-sync` / `-SourceSync` |
 | **电脑操作与Redux MCP修复** | 旧版React Context检测 | 同步Cua Driver 0.73.0（含macOS通用架构`cua-driver mcp --direct`与辅助功能/录屏系统设置快捷按钮）；全平台修复Antigravity 2.36.0+新版Redux(`mcpServerStatesApi`)检测卡Pending问题 |
-| **原生分组UI与响应式排版** | 偏暗色自定义卡片样式 | 全部插件设置区重构为Antigravity原生分组卡片并随语言切换插件标签；修复浅色模式黑色块；统一`28px`输入框按钮高度与窄面板双行自适应响应式布局（`+`·🐝·上下文环·动态速率码表 ↔ 模型·无边框全显色权限·语音·发送）；兼容Antigravity 2.38.0原生模型图标去重与自动分组分隔；支持**Orchestrator + Executor双分区**苹果物理弹簧档位滑块与静默`设置 → 模型`同步；重构扁平极简**上下文窗口**与**会话统计**浮卡 |
+| **原生分组UI与响应式排版** | 偏暗色自定义卡片样式 | 全部6个插件设置模块动态同步原生`.agy-card`圆角、内边距、分组标题字重与对称开关滑块（混合注入行对齐无双分割线），支持按语言显示插件标签；修复浅色模式黑色块；统一`28px`输入框按钮高度与窄面板双行自适应响应式布局（`+`·🐝·上下文环·动态速率码表 ↔ 模型·无边框全显色权限·语音·发送）；兼容Antigravity 2.38.0原生模型图标去重与自动分组分隔；支持**Orchestrator + Executor双分区**苹果物理弹簧档位滑块与静默`设置 → 模型`同步；重构扁平极简**上下文窗口**与**会话统计**浮卡（支持接管原生上下文指示器并自动同步各模型/思考档位上限），并在助手回复操作栏显示`#N`精确轮次标识 |
 | **本地用量概览与完整仪表盘** | 仅侧边栏配额弹窗 | 新建页问候区下方居中展示极简**本地用量概览卡片**（6项KPI、正方形活跃热力图、按语言具象化的名著换算如《红楼梦》、一键折叠、矮窗口自动隐藏保护输入框、可在**设置 → 应用**开关）；点击侧边栏**查看用量**打开**完整53周用量仪表盘**（概览/请求/错误/配额与按筛选联动的模型健康时间线，支持标题栏返回关闭，悬停仍展示极简配额浮卡）；提供3秒瞬时`tok/s`刷新与`0–110 tok/s`中性动态码表 |
 | **Gemini视图切换体验** | 首次点击冷启动；固定顶部留白 | 新增**启动时后台预热Gemini**（默认开启）与**切屏双向自动聚焦输入框**（Gemini `<webview>`与Antigravity Lexical主输入框）；顶栏按钮动态在**Gemini**与**Antigravity**间切换；动态测量原生标题栏高度，自动适配macOS/Windows/Linux |
-| **全链路i18n与原生界面汉化** | 仅插件控件跟随`<html lang>`，无语言选择器且不汉化原生界面 | 原生下拉语言选择（跟随系统/简体中文/繁體中文/English），默认优先系统语言；零闪烁同步直译**720+条Antigravity原生文案**（含实时计时器、40+组步骤动作词、悬停提示、内置`/`与`@`菜单、用量弹窗与插件标签）；支持**同步Agent规划、状态与对话标题语言**（兼容Windows CRLF） |
-| **可选原生界面问题修复** | 无 | 跨三端**修复已知原生界面问题**可逆开关（默认开启）：修复macOS大图预览顶部按钮不可点、确认卡卸载后视口空白/滚动错位、侧边栏对话行与项目文件夹右击展开DOM中文菜单，以及飘雪彩蛋`隐藏飘雪`悬停防误触（改为顶端雪花动画区右击触发） |
+| **全链路i18n与原生界面汉化** | 仅插件控件跟随`<html lang>`，无语言选择器且不汉化原生界面 | 原生下拉语言选择（跟随系统/简体中文/繁體中文/English），默认优先系统语言；零闪烁同步直译**860+条Antigravity原生文案**（涵盖2.38.0新版**环境/网络密钥/环境变量**、**API密钥**、实时计时器、40+组步骤动作词、悬停提示、内置`/`与`@`菜单、用量弹窗与插件标签）；拆分**同步Agent规划语言**（零首轮耗时）与可选的**自动同步新对话标题**两个独立开关（兼容Windows CRLF） |
+| **可选原版问题修复与电池省电** | 无 | 跨三端独立提供**修复原版已知界面问题**与**修复原版已知功能问题**可逆开关（均列明修复清单并遵循[3+1退场策略](docs/NATIVE_WORKAROUNDS.md)）：涵盖macOS大图预览顶栏可点、确认卡收起视口恢复、旧版侧边栏右键兜底（2.38+自动让位原版右键菜单）、飘雪`隐藏飘雪`悬停防误触、排队模式下模型提问（`ask_question`）防误取消与防插队；另提供**使用电池时启用动画省电**（原生OS电源检测，电池限频30 FPS且失焦静帧暂停） |
 | **独立三端自动更新与三语文档** | 仅英文文档，更新器指向原仓库 | 独立`L245T/antigravity-plugin`更新器，同时构建`darwin-universal`、`linux-x64`、`win32-x64`更新包，配齐以简体中文为主的**简体中文 / English / 繁體中文**全套三语文档 |
 
 ## ✨ 核心功能
 
 - **同窗口内嵌Gemini + 后台热预热与自动聚焦**：点击顶部栏按钮（自动在**Gemini**与**Antigravity**间切换）或自定义快捷键（默认`Ctrl+Alt+G`）即可瞬间切换视图；默认后台静默预热，双向切屏自动激活输入光标，外部链接由系统默认浏览器打开。
-- **插件+原生界面双层零闪烁i18n（简中/繁中/英文）**：在**设置 → 外观 → 语言**通过下拉框切换，默认跟随系统语言；安全同步汉化插件控件（含用量弹窗与设置页插件标签）与720+条Antigravity原生设置页、权限弹窗、快捷键、侧边栏、实时计时器、步骤动作词、悬停提示与内置`/`、`@`菜单（切回英文可无损还原），并可选开启**同步Agent规划、状态与对话标题语言**（通过`~/.gemini/GEMINI.md`维护带标记规则）。
-- **可选「修复已知原生界面问题」开关**：位于**设置 → 应用**（默认开启，可随时关闭），涵盖macOS大图预览顶栏可点、内联确认卡后视口滚回修复、侧边栏对话/项目文件夹右击展开中文DOM菜单，以及节日飘雪`隐藏飘雪`按钮改为仅在顶端雪花动画区右击显示。
+- **插件+原生界面双层零闪烁i18n（简中/繁中/英文）**：在**设置 → 外观 → 语言**通过下拉框切换，默认跟随系统语言；安全同步汉化插件控件（含用量弹窗与设置页插件标签）与860+条Antigravity原生设置页（含2.38.0**环境/网络密钥/环境变量**与**API密钥**）、权限弹窗、快捷键、侧边栏、实时计时器、步骤动作词、悬停提示与内置`/`、`@`菜单（切回英文可无损还原），并拆分**同步Agent规划语言**（默认开启、零首轮延迟）与**自动同步新对话标题**（默认关闭）两个独立开关。
+- **可选「修复原版已知界面/功能问题」与电池省电**：位于**设置 → 应用**与**设置 → 外观**（可随时独立开关），涵盖macOS大图预览顶栏可点、内联确认卡后视口滚回修复、旧版侧边栏右击兜底（2.38+自动让位原生右键菜单）、节日飘雪`隐藏飘雪`悬停防误触、排队模式下模型提问防误取消与防插队，以及基于系统原生电源API的电池动画省电。[问题版本追踪与3+1退场策略](docs/NATIVE_WORKAROUNDS.md)。
 - **可选电脑操作（Computer use，Cua Driver 0.73.0）**：支持**整个桌面**或**选定的应用**白名单授权，内置SHA-256校验、7项连接自检、Redux MCP检测修复与macOS系统权限一键直达。[电脑操作指南](docs/COMPUTER_USE.md)。
 - **免扩展外部浏览器(External browser)**：跨平台自动发现Chrome、Brave、Edge、Vivaldi、Opera与Chromium，通过Google官方`chrome-devtools-mcp`直连并复用已有登录态。[外部浏览器指南](docs/BROWSER_USE.md)。
 - **模型、双区推理深度与多Agent增强**：兼容Antigravity 2.38.0原生模型图标去重与Orchestrator管理/旧快捷键迁移，精简模型选择器（自动分组细线、收藏/隐藏/排序/快捷键）、**Orchestrator + Executor双分区**苹果物理弹簧拖动吸附思考档位选择器（2~5+档自适应、静默双向同步`设置 → 模型`、按模型记忆档位）、窄输入面板双行响应式自适应排版、无边框语义着色权限按钮及🐝 **Swarm** / 🚀 **Boost** / **Teamwork**一键切换。
-- **本地用量仪表盘、实时码表与上下文窗口**：新建页居中展示极简**本地用量概览卡片**（6项KPI、正方形活跃热力图、本地化名著换算、矮窗口自动隐藏保留输入框），点击侧边栏**查看用量**直达**完整53周用量仪表盘**（含筛选联动的模型健康时间线、请求/错误/配额分页，支持标题栏返回关闭，悬停弹出配额浮卡）；输入框左侧提供纯圆环**上下文窗口**指示器（保留对话内压缩标记与`#轮次`跳转芯片及一键插入`/compact`）与3秒瞬时刷新、`0–110 tok/s`中性动态码表及吞吐折线图浮卡。[上下文窗口说明](docs/CONTEXT_BUDGET.md)。
+- **本地用量仪表盘、实时码表、上下文窗口与对话轮次标识**：新建页居中展示极简**本地用量概览卡片**（6项KPI、正方形活跃热力图、本地化名著换算、矮窗口自动隐藏保留输入框），点击侧边栏**查看用量**直达**完整53周用量仪表盘**（含筛选联动的模型健康时间线、请求/错误/配额分页，支持标题栏返回关闭，悬停弹出配额浮卡）；输入框左侧提供纯圆环**上下文窗口**指示器（支持**接管原生上下文指示器**并自动同步各模型与思考档位上限、保留对话内压缩标记与`#轮次`跳转芯片及一键插入`/compact`）与3秒瞬时刷新、`0–110 tok/s`中性动态码表及吞吐折线图浮卡；并在每条助手回复操作栏时间戳旁展示`#N`精确对话轮次标识。[上下文窗口说明](docs/CONTEXT_BUDGET.md)。
 - **离线资料库、项目图标与侧边栏模式**：内置**资料库(Library)**支持图片、PDF、Office、Markdown、音视频、HTML与3D模型纯本地离线预览（[详情](docs/LIBRARY.md)）；支持自定义项目图标/Emoji/颜色（同步覆盖侧边栏、选择器与项目设置文件夹图标）；支持展开、紧凑与悬停展开侧边栏。
 - **动态图标、开机自启与自动更新**：支持固定或随视图动态切换的应用与托盘图标（macOS提供单色模板菜单栏图标）、桌面开机自启、三端启动自同步与安全校验更新。[插件更新说明](docs/UPDATES.md)。
 
@@ -151,6 +151,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -L
 - [电脑操作(Computer use)指南](docs/COMPUTER_USE.md) · [English](docs/en/COMPUTER_USE.md) · [繁體中文](docs/zh-TW/COMPUTER_USE.md)
 - [外部浏览器(External browser)指南](docs/BROWSER_USE.md) · [English](docs/en/BROWSER_USE.md) · [繁體中文](docs/zh-TW/BROWSER_USE.md)
 - [配置与使用参考](docs/CONFIGURATION.md) · [English](docs/en/CONFIGURATION.md) · [繁體中文](docs/zh-TW/CONFIGURATION.md)
+- [原版已知问题追踪与退场策略](docs/NATIVE_WORKAROUNDS.md) · [English](docs/en/NATIVE_WORKAROUNDS.md) · [繁體中文](docs/zh-TW/NATIVE_WORKAROUNDS.md)
 - [上下文窗口与Token预算](docs/CONTEXT_BUDGET.md) · [English](docs/en/CONTEXT_BUDGET.md) · [繁體中文](docs/zh-TW/CONTEXT_BUDGET.md)
 - [离线资料库(Library)说明](docs/LIBRARY.md) · [English](docs/en/LIBRARY.md) · [繁體中文](docs/zh-TW/LIBRARY.md)
 - [插件更新与回滚机制](docs/UPDATES.md) · [English](docs/en/UPDATES.md) · [繁體中文](docs/zh-TW/UPDATES.md)

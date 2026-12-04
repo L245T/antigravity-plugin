@@ -156,7 +156,9 @@ test("native context controls replace the fallback without replacing native beha
   const model = page.locator("[data-testid=model-selector-trigger]");
   await page.evaluate(() => {
     const rules = globalThis.__AGPA_CONTEXT_BUDGET__,
-      old = rules.extractConversationStats(document);
+      origExtract = rules.extractConversationStats,
+      old = origExtract(document);
+    globalThis.__origExtractConversationStats = origExtract;
     rules.extractConversationStats = () => ({
       ...old,
       turns: 1,
@@ -172,21 +174,24 @@ test("native context controls replace the fallback without replacing native beha
     modelBox = await model.boundingBox();
   expect(ringBox.x + ringBox.width).toBeLessThanOrEqual(modelBox.x + 1);
   await page.evaluate(() => {
+    globalThis.__AGPA_CONTEXT_BUDGET__.extractConversationStats =
+      globalThis.__origExtractConversationStats;
     history.replaceState(null, "", "/c/native-context-fixture");
-    globalThis.contextWork = { extracted: 0, requested: 0, hydrated: 0 };
-    const rules = globalThis.__AGPA_CONTEXT_BUDGET__;
-    const extract = rules.extractConversationStats;
-    rules.extractConversationStats = (...args) => {
-      globalThis.contextWork.extracted++;
-      return extract(...args);
-    };
-    rules.hydrateFromTranscript = () => globalThis.contextWork.hydrated++;
-    globalThis.__agpaTranscriptRequest = () =>
-      globalThis.contextWork.requested++;
     const button = document.createElement("button");
     button.dataset.testid = "context-usage-indicator";
     button.innerHTML =
       '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg><span>4%</span>';
+    button.__reactFiber$fixture = {
+      memoizedProps: {
+        contextWindowUsage: {
+          totalTokens: 160000,
+          systemTokens: 14000,
+          maxContextTokens: 1000000,
+          compactionThreshold: 640000,
+        },
+      },
+      return: null,
+    };
     globalThis.nativeContextClicks = 0;
     button.onclick = () => {
       globalThis.nativeContextClicks++;
@@ -197,7 +202,26 @@ test("native context controls replace the fallback without replacing native beha
     globalThis.nativeContextMarkup = button.outerHTML;
     globalThis.__AGContextBudget.refresh();
   });
+  // Default override ON: plugin ring stays visible with live native telemetry and hides duplicate native button
+  await expect(pill).toBeVisible();
+  await expect(
+    page.locator("[data-testid=context-usage-indicator]"),
+  ).toHaveAttribute("data-agpa-native-context-hidden", "");
+  const overrideStats = await page.evaluate(
+    () => globalThis.__AGContextBudget.status().stats,
+  );
+  expect(overrideStats.telemetrySource).toBe("native");
+  expect(overrideStats.tokens).toBe(160000);
+  expect(overrideStats.compactionThreshold).toBe(640000);
+
+  // Turning override OFF restores native indicator untouched and removes duplicate plugin ring
+  await page.evaluate(() => {
+    globalThis.__AGContextBudget.setOverrideNative(false);
+  });
   await expect(pill).toHaveCount(0);
+  await expect(
+    page.locator("[data-testid=context-usage-indicator]"),
+  ).not.toHaveAttribute("data-agpa-native-context-hidden", "");
   await page.locator("[data-testid=context-usage-indicator]").click();
   expect(await page.evaluate(() => globalThis.nativeContextClicks)).toBe(1);
   expect(
@@ -205,33 +229,25 @@ test("native context controls replace the fallback without replacing native beha
       .locator("[data-testid=context-usage-indicator]")
       .evaluate((n) => n.outerHTML),
   ).toBe(await page.evaluate(() => globalThis.nativeContextMarkup));
-  const contextState = await page.evaluate(() => {
-    const api = globalThis.__AGContextBudget;
-    api.hydrateFromTranscript("native-context-fixture", {});
-    return {
-      ...globalThis.contextWork,
-      activeKey: api.getActiveKey(),
-      needsTranscript: api.needsTranscript("native-context-fixture"),
-      stats: api.status().stats,
-    };
-  });
-  expect(contextState).toEqual({
-    extracted: 0,
-    requested: 0,
-    hydrated: 0,
-    activeKey: null,
-    needsTranscript: false,
-    stats: null,
-  });
+
+  // Removing native button falls back to plugin ring automatically (using hydrated transcript + learned per-(model,effort) threshold)
   const native = page.locator("[data-testid=context-usage-indicator]");
+  await page.evaluate(() => {
+    globalThis.__AGContextBudget.hydrateFromTranscript(
+      "/c/native-context-fixture",
+      { maxChars: 4000, maxTurns: 1, apiTokens: 160000 },
+    );
+  });
   await native.evaluate((button) => {
     globalThis.nativeContextButton = button;
     button.remove();
   });
   await expect(pill).toBeVisible();
   expect(
-    await page.evaluate(() => globalThis.contextWork.requested),
-  ).toBeGreaterThan(0);
+    await page.evaluate(
+      () => globalThis.__AGContextBudget.status().stats.compactionThreshold,
+    ),
+  ).toBe(640000);
   await model.evaluate((trigger) =>
     trigger.before(globalThis.nativeContextButton),
   );
@@ -576,4 +592,83 @@ test("speed pill measures 3s instantaneous rate and auto-polls transcript during
 
   const polls = await page.evaluate(() => globalThis.__pollRequests.length);
   expect(polls).toBeGreaterThanOrEqual(1);
+});
+
+test("response action toolbars show exact turn badges next to timestamps even in virtualized chats", async ({
+  page,
+}) => {
+  await setup(page);
+
+  await page.evaluate(() => {
+    history.replaceState(null, "", "/c/turn-badge-fixture");
+    const vp = document.createElement("div");
+    vp.dataset.testid = "autoscroll-viewport";
+    document.body.prepend(vp);
+    const turns = Array.from({ length: 75 }, (_, i) => ({
+      startStepIndex: i * 4,
+    }));
+
+    const buildTurn = (turnIdx, timeText) => {
+      const wrap = document.createElement("div");
+      wrap.className = "flex flex-col w-full";
+      const userMsg = document.createElement("div");
+      userMsg.dataset.testid = "user-message";
+      userMsg.dataset.stepIndex = String(turnIdx * 4);
+      userMsg.textContent = `Prompt ${turnIdx + 1}`;
+      const toolbar = document.createElement("div");
+      toolbar.dataset.testid = "cascade-system-message-toolbar";
+      toolbar.innerHTML =
+        '<div class="flex items-center">' +
+        '<div><button aria-label="Copy">C</button><button aria-label="Good response">G</button></div>' +
+        `<span data-screenshot-volatile="true">${timeText}</span>` +
+        "</div>";
+      toolbar.__reactFiber$fixture = {
+        memoizedProps: { isLatest: turnIdx === 74 },
+        dependencies: {
+          firstContext: { memoizedValue: { turns, total: 75 }, next: null },
+        },
+        return: null,
+      };
+      wrap.append(userMsg, toolbar);
+      return wrap;
+    };
+
+    vp.append(buildTurn(73, "2m ago"), buildTurn(74, "just now"));
+    globalThis.__AGContextBudget.hydrateFromTranscript(
+      "/c/turn-badge-fixture",
+      { maxChars: 24000, maxTurns: 75, apiTokens: 180000 },
+    );
+    globalThis.__AGContextBudget.refresh();
+  });
+
+  const badges = page.locator("[data-agpa-turn-badge]");
+  await expect(badges).toHaveCount(2);
+  await expect(badges.nth(0)).toHaveText("#74");
+  await expect(badges.nth(1)).toHaveText("#75");
+
+  // Placed directly after the native "just now" timestamp span
+  const placedAfterTimestamp = await badges
+    .nth(1)
+    .evaluate(
+      (el) =>
+        el.previousElementSibling?.getAttribute("data-screenshot-volatile") ===
+        "true",
+    );
+  expect(placedAfterTimestamp).toBe(true);
+
+  // Stays visible even when native context indicator override is turned off
+  await page.evaluate(() => {
+    const nativeBtn = document.createElement("button");
+    nativeBtn.dataset.testid = "context-usage-indicator";
+    document
+      .querySelector("[data-testid=model-selector-trigger]")
+      .before(nativeBtn);
+    globalThis.__AGContextBudget.setOverrideNative(false);
+  });
+  await expect(badges).toHaveCount(2);
+  await expect(badges.nth(1)).toHaveText("#75");
+
+  // Cleans up cleanly on destroy
+  await page.evaluate(() => globalThis.__AGContextBudget.destroy());
+  await expect(badges).toHaveCount(0);
 });

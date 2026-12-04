@@ -1,7 +1,7 @@
 /* Safe, reversible zh/zh-TW localization for native Antigravity UI chrome. */
 (() => {
   "use strict";
-  const VERSION = "1.2.6";
+  const VERSION = "1.2.9";
   let catalogs = globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   delete globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   if (globalThis.__AGPANativeI18n?.version === VERSION) {
@@ -50,6 +50,8 @@
     "[data-agpa-app-icon-setting]",
     "[data-agpa-language-setting]",
     "[data-agpa-startup-setting]",
+    "[data-agpa-battery-power-setting]",
+    "[data-agpa-context-override-setting]",
     "[data-agpa-shortcut-setting]",
     "[data-agpa-sidebar-setting]",
     "[data-agpa-plugin-updates]",
@@ -568,10 +570,130 @@
       return isTw ? `你尚未消耗${scope}。` : `你尚未消耗${scope}。`;
     }
 
+    const pctUsed = /^(\d+(?:\.\d+)?)%\s+used$/i.exec(trimmed);
+    if (pctUsed) {
+      return isTw ? `已用${pctUsed[1]}%` : `已用${pctUsed[1]}%`;
+    }
+    const pctLeft = /^(\d+(?:\.\d+)?)%\s+left$/i.exec(trimmed);
+    if (pctLeft) {
+      return isTw ? `剩餘${pctLeft[1]}%` : `剩余${pctLeft[1]}%`;
+    }
+    const tokensOf = /^([\d.,]+[kKmM]?)\s+of\s+([\d.,]+[kKmM]?)\s+tokens$/i.exec(
+      trimmed,
+    );
+    if (tokensOf) {
+      return isTw
+        ? `已使用${tokensOf[1]}/${tokensOf[2]}個Token`
+        : `已使用${tokensOf[1]}/${tokensOf[2]}个Token`;
+    }
+    const resetsInShort = /^Resets in\s+(.+)$/i.exec(trimmed);
+    if (resetsInShort) {
+      const dur = resetsInShort[1]
+        .replace(/,\s*/g, " ")
+        .replace(/\b(\d+)\s*(?:days?|d)\b/gi, "$1天")
+        .replace(/\b(\d+)\s*(?:hours?|hr|h)\b/gi, isTw ? "$1小時" : "$1小时")
+        .replace(/\b(\d+)\s*(?:minutes?|mins?|m)\b/gi, isTw ? "$1分鐘" : "$1分钟")
+        .replace(/\b(\d+)\s*(?:seconds?|secs?|s)\b/gi, "$1秒")
+        .replace(/\s+/g, "");
+      return isTw ? `將於${dur}後重設` : `将于${dur}后重置`;
+    }
+
+    const seasonalThrough =
+      /^Small holiday details through ([A-Za-z]{3,9})\s+(\d{1,2})\.?$/i.exec(
+        trimmed,
+      );
+    if (seasonalThrough) {
+      const monthMap = {
+        jan: 1,
+        january: 1,
+        feb: 2,
+        february: 2,
+        mar: 3,
+        march: 3,
+        apr: 4,
+        april: 4,
+        may: 5,
+        jun: 6,
+        june: 6,
+        jul: 7,
+        july: 7,
+        aug: 8,
+        august: 8,
+        sep: 9,
+        sept: 9,
+        september: 9,
+        oct: 10,
+        october: 10,
+        nov: 11,
+        november: 11,
+        dec: 12,
+        december: 12,
+      };
+      const month = monthMap[seasonalThrough[1].toLowerCase()];
+      const day = seasonalThrough[2];
+      if (month) {
+        return isTw
+          ? `至${month}月${day}日的節日細節裝飾`
+          : `至${month}月${day}日的节日细节装饰`;
+      }
+    }
+
     if (trimmed.startsWith("(Preview & Quota Heavy) Run a swarm:")) {
       return isTw
         ? "（預覽且高配額消耗）啟動Swarm：多個Agent在各自對話中並行協作完成同一任務。"
         : "（预览且高配额消耗）启动Swarm：多个Agent在各自对话中并行协作完成同一任务。";
+    }
+
+    const restartEffect =
+      /^Changes take effect after restarting\s+(.+)\.$/i.exec(trimmed);
+    if (restartEffect) {
+      return isTw
+        ? `變更將在重新啟動${restartEffect[1]}後生效。`
+        : `更改将在重启${restartEffect[1]}后生效。`;
+    }
+    const savedApiKeyEnding = /^Saved Gemini API key ending in\s+(.+)$/i.exec(
+      trimmed,
+    );
+    if (savedApiKeyEnding) {
+      return isTw
+        ? `已儲存尾碼為${savedApiKeyEnding[1]}的Gemini API金鑰`
+        : `已保存尾号为${savedApiKeyEnding[1]}的Gemini API密钥`;
+    }
+    const credTitle =
+      /^(Replace|Add)\s+(environment variable|network secret|secret):\s*(.+)$/i.exec(
+        trimmed,
+      );
+    if (credTitle) {
+      const verb =
+        credTitle[1].toLowerCase() === "replace"
+          ? isTw
+            ? "取代"
+            : "替换"
+          : isTw
+            ? "新增"
+            : "添加";
+      const kindKey = credTitle[2].toLowerCase();
+      const noun =
+        kindKey === "environment variable"
+          ? isTw
+            ? "環境變數"
+            : "环境变量"
+          : kindKey === "network secret"
+            ? isTw
+              ? "網路金鑰"
+              : "网络密钥"
+            : isTw
+              ? "金鑰"
+              : "密钥";
+      return `${verb}${noun}：${credTitle[3]}`;
+    }
+    const projectScope = /^Project:\s*(.+)$/.exec(trimmed);
+    if (projectScope) {
+      return `${isTw ? "專案" : "项目"}：${projectScope[1]}`;
+    }
+    const pluginPill = /^Plugin:\s*(.+)$/.exec(trimmed);
+    if (pluginPill) {
+      return `${isTw ? "外掛" : "插件"}：${pluginPill[1]}`;
     }
 
     const summary = translateActivitySummary(trimmed, isTw);

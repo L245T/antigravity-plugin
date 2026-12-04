@@ -273,14 +273,36 @@ test("planning-language global rule updates and cleans up without touching user 
   await fs.mkdir(path.dirname(geminiFile), { recursive: true });
   await fs.writeFile(geminiFile, "# User Custom Rules\nKeep code clean.\n");
 
+  // Default: planning/status language only (zero extra tool calls / zero first-turn latency)
   const zhRes = await rule.sync({ enabled: true, language: "zh", home });
   assert.equal(zhRes.changed, true);
   let text = await fs.readFile(geminiFile, "utf8");
   assert.ok(text.includes("# User Custom Rules"));
   assert.ok(text.includes("Simplified Chinese (简体中文)"));
-  assert.ok(text.includes("ConversationService/UpdateConversation"));
+  assert.ok(!text.includes("ConversationService/UpdateConversation"));
+  assert.ok(!text.includes("conversations` skill"));
 
-  const twRes = await rule.sync({ enabled: true, language: "zh-TW", home });
+  // Opt-in title sync: inlines direct curl call, skips trivial/short Q&A, never mentions conversations skill
+  const zhTitleRes = await rule.sync({
+    enabled: true,
+    syncTitle: true,
+    language: "zh",
+    home,
+  });
+  assert.equal(zhTitleRes.changed, true);
+  text = await fs.readFile(geminiFile, "utf8");
+  assert.ok(text.includes("Simplified Chinese (简体中文)"));
+  assert.ok(text.includes("ConversationService/UpdateConversation"));
+  assert.ok(text.includes("$ANTIGRAVITY_CONVERSATION_ID"));
+  assert.ok(text.includes("skip trivial greetings"));
+  assert.ok(!text.includes("conversations` skill"));
+
+  const twRes = await rule.sync({
+    enabled: true,
+    syncTitle: true,
+    language: "zh-TW",
+    home,
+  });
   assert.equal(twRes.changed, true);
   text = await fs.readFile(geminiFile, "utf8");
   assert.ok(text.includes("# User Custom Rules"));
@@ -288,7 +310,24 @@ test("planning-language global rule updates and cleans up without touching user 
   assert.ok(text.includes("ConversationService/UpdateConversation"));
   assert.ok(!text.includes("Simplified Chinese"));
 
-  const offRes = await rule.sync({ enabled: false, language: "zh-TW", home });
+  // Independent title-only mode works even when planning sync is disabled
+  const titleOnlyRes = await rule.sync({
+    enabled: false,
+    syncTitle: true,
+    language: "zh",
+    home,
+  });
+  assert.equal(titleOnlyRes.changed, true);
+  text = await fs.readFile(geminiFile, "utf8");
+  assert.ok(!text.includes("update_steps"));
+  assert.ok(text.includes("ConversationService/UpdateConversation"));
+
+  const offRes = await rule.sync({
+    enabled: false,
+    syncTitle: false,
+    language: "zh-TW",
+    home,
+  });
   assert.equal(offRes.changed, true);
   text = await fs.readFile(geminiFile, "utf8");
   assert.equal(text, "# User Custom Rules\nKeep code clean.\n");

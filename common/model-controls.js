@@ -1,8 +1,17 @@
 /* Unified model/effort controls embedded inside the native model selector panel. */
 (() => {
   "use strict";
-  const VERSION = "1.6.15";
-  if (globalThis.__AGModelControls?.version === VERSION) return;
+  const VERSION = "1.6.16";
+  let powerSaveEnabled = globalThis.__AGPA_BATTERY_POWER_SAVE__ !== false;
+  let powerOnBattery = globalThis.__AGPA_POWER_STATE__?.onBattery === true;
+  const isBatteryPowerSave = () => powerSaveEnabled && powerOnBattery;
+  if (globalThis.__AGModelControls?.version === VERSION) {
+    globalThis.__AGModelControls.setPowerSaveEnabled?.(powerSaveEnabled);
+    globalThis.__AGModelControls.setPowerState?.(
+      globalThis.__AGPA_POWER_STATE__,
+    );
+    return;
+  }
   globalThis.__AGModelControls?.destroy();
   const rules = globalThis.__AGPA_MODEL_CONTROLS__;
   const teamworkIcon = globalThis.__AGPA_TEAMWORK_ICON__;
@@ -1578,12 +1587,17 @@
         }
       }
       paintThumb();
+      const saving = isBatteryPowerSave();
+      const settlePos = saving ? 0.25 : 0.08;
+      const settleVel = saving ? 1.8 : 0.5;
+      const settleLift = saving ? 0.008 : 0.002;
+      const settleVLift = saving ? 0.06 : 0.02;
       const settled =
         !spring.dragging &&
-        Math.abs(spring.x - spring.targetX) < 0.08 &&
-        Math.abs(spring.vx) < 0.5 &&
-        Math.abs(spring.lift - spring.targetLift) < 0.002 &&
-        Math.abs(spring.vLift) < 0.02;
+        Math.abs(spring.x - spring.targetX) < settlePos &&
+        Math.abs(spring.vx) < settleVel &&
+        Math.abs(spring.lift - spring.targetLift) < settleLift &&
+        Math.abs(spring.vLift) < settleVLift;
       if (settled) {
         spring.x = spring.targetX;
         spring.vx = 0;
@@ -2434,7 +2448,7 @@
     push(footer.querySelector(".agpa-multi-agent"));
     push(
       footer.querySelector(
-        ".agpa-context-pill, [data-testid=context-usage-indicator]",
+        ".agpa-context-pill, [data-testid=context-usage-indicator]:not([data-agpa-native-context-hidden])",
       ),
     );
     push(footer.querySelector(".agpa-speed-pill"));
@@ -2478,7 +2492,7 @@
           { transform: "translate3d(0,0,0)" },
         ],
         {
-          duration: 210,
+          duration: isBatteryPowerSave() ? 140 : 210,
           easing: "cubic-bezier(0.22, 1, 0.36, 1)",
           fill: "none",
         },
@@ -2664,7 +2678,7 @@
     if (multiAgent && !multiAgent.hidden && multiAgent.getClientRects().length)
       leftNodes.push(multiAgent);
     const ctxPill = footer.querySelector(
-      ".agpa-context-pill, [data-testid=context-usage-indicator]",
+      ".agpa-context-pill, [data-testid=context-usage-indicator]:not([data-agpa-native-context-hidden])",
     );
     if (ctxPill && !ctxPill.hidden && ctxPill.getClientRects().length)
       leftNodes.push(ctxPill);
@@ -3512,8 +3526,8 @@
   [data-agpa-composer-footer][data-agpa-speed-compact] .agpa-speed-pill{width:26px!important;padding:0!important;gap:0!important}
   [data-agpa-composer-footer][data-agpa-speed-compact] .agpa-speed-pill-val{display:none!important}
   [data-agpa-composer-footer][data-agpa-footer-two-row] .agpa-context-pill,
-  [data-agpa-composer-footer][data-agpa-footer-two-row] [data-testid=context-usage-indicator]{margin-inline-start:auto!important}
-  [data-agpa-composer-footer][data-agpa-footer-two-row]:not(:has(.agpa-context-pill,[data-testid=context-usage-indicator])) .agpa-speed-pill{margin-inline-start:auto!important}
+  [data-agpa-composer-footer][data-agpa-footer-two-row] [data-testid=context-usage-indicator]:not([data-agpa-native-context-hidden]){margin-inline-start:auto!important}
+  [data-agpa-composer-footer][data-agpa-footer-two-row]:not(:has(.agpa-context-pill,[data-testid=context-usage-indicator]:not([data-agpa-native-context-hidden]))) .agpa-speed-pill{margin-inline-start:auto!important}
   [data-agpa-composer-footer][data-agpa-footer-two-row] [data-agpa-footer-break]{display:block!important;flex:0 0 100%!important;height:0!important;margin-block:-2px!important;order:18!important;pointer-events:none!important}
   [data-agpa-composer-footer][data-agpa-footer-two-row] [data-agpa-footer-model]{margin-inline-start:0!important;max-width:calc(100% - var(--agpa-row2-reserve,110px))!important;min-width:0!important}
   [data-agpa-composer-footer][data-agpa-footer-two-row]:has([data-agpa-footer-permission]) [data-agpa-footer-model]{max-width:calc(100% - var(--agpa-row2-reserve,178px))!important}
@@ -3703,11 +3717,21 @@
 
   globalThis.__AGModelControls = {
     version: VERSION,
+    setPowerSaveEnabled(next) {
+      powerSaveEnabled = next !== false;
+    },
+    setPowerState(next) {
+      if (next && typeof next === "object") {
+        powerOnBattery = next.onBattery === true;
+      }
+    },
     status: () => ({
       open: !!panelSession?.section?.isConnected,
       unsupported: [...unsupported],
       modeBusy,
       orchestratorSettings,
+      powerSaveEnabled,
+      onBattery: powerOnBattery,
     }),
     destroy() {
       stopped = true;

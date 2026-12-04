@@ -17,14 +17,19 @@ See the [README](../../README.en.md), [macOS guide](../../macos/README.en.md), [
 Open **Settings → Appearance** for visual and language options:
 
 - **Application icon:** fixed Antigravity, fixed Gemini, or Dynamic.
-- **Language:** native dropdown to choose **System**, **English**, **简体中文**, or **繁體中文** (prioritizing system display language), plus **Sync agent planning & title language** (maintains a marked rule in `~/.gemini/GEMINI.md` and removes it cleanly when disabled).
+- **Language:** native dropdown to choose **System**, **English**, **简体中文**, or **繁體中文** (prioritizing system display language), plus two independent toggles backed by an isolated marked block in `~/.gemini/GEMINI.md` (removed cleanly when disabled):
+  - **Sync agent planning language** (default ON): keeps step checklists, live status summaries, and task planning summaries in your chosen language with zero extra first-turn latency.
+  - **Auto-sync new conversation titles** (default OFF): optionally renames new multi-step conversation titles into this language via a direct local API call while skipping greetings and short Q&A.
+- **Optimize animations on battery:** injected directly under **Appearance → Seasonal touches** (default ON); detects battery power via native OS APIs (`pmset`, `/sys/class/power_supply`, `PowerStatus`) to cap snow at 30 FPS on battery and pause when unfocused.
+- **Override native context indicator:** injected directly under **Appearance → Advanced → Conversation layout → Context and quota indicator** (default ON, auto-expanding Advanced); powers the plugin's context ring and breakdown popup from live native context data and per-model/effort limits while hiding the duplicate native icon.
 
 Open **Settings → Application → Startup** for launch behavior:
 
 - **Start in:** Antigravity, Gemini, or **Remember last view**. The last view is shared across app windows and survives helper/app restarts. With no saved view, Antigravity is used.
 - **Launch at desktop sign-in:** whether the desktop should launch the app after you sign in.
 - **Preload Gemini in background:** enabled by default; silently prewarms the embedded Gemini webview after startup so the first switch is instant.
-- **Fix known native UI issues:** enabled by default; fixes macOS media-lightbox top-bar dragging, blank-viewport scroll shifts after confirmation cards, and sidebar conversation/project-folder right-click menus.
+- **Fix known native UI bugs:** enabled by default; fixes macOS media-lightbox top-bar dragging, blank-viewport scroll shifts after confirmation cards, legacy sidebar right-click fallback (auto-yielding to native menus on 2.38+), and suppressing the hover "Hide snow" button. See [Upstream Bug Workarounds Tracker & Sunset Policy](NATIVE_WORKAROUNDS.md).
+- **Fix known native functional bugs:** enabled by default; preserves active `ask_question` prompts and keeps follow-up messages queued when Queued messages is set to Queue. See [Upstream Bug Workarounds Tracker & Sunset Policy](NATIVE_WORKAROUNDS.md).
 - **Home usage overview card:** enabled by default; displays a minimalist local usage KPI card and square-cell activity heatmap centered above the new-chat composer (automatically hides in short windows `< 550px` so the composer always stays visible). Clicking sidebar **View Usage** opens the full 53-week Usage Dashboard; hovering opens the Quota popover.
 
 These choices are independent. For example, you can start in Gemini, use a fixed Antigravity icon, and keep autostart disabled.

@@ -10,7 +10,7 @@ const session=require('../common/session-state.cjs').createSessionStore(path.joi
 const preferences=path.join(paths.configDir,'app.json');
 const requestFile=path.join(paths.configDir,'windows-icon-request.json');
 const statusFile=path.join(paths.configDir,'windows-native-status.json');
-let state={version:2,taskbarIcon:'antigravity',startupView:'antigravity',autostart:false,language:'system',syncPlanningLanguage:true,geminiPrewarm:true,nativeWorkarounds:true,toggleShortcut:'Ctrl+Alt+G'};
+let state={version:2,taskbarIcon:'antigravity',startupView:'antigravity',autostart:false,language:'system',syncPlanningLanguage:true,syncTitleLanguage:false,geminiPrewarm:true,nativeWorkarounds:true,nativeFunctionalWorkarounds:true,batteryPowerSave:true,contextIndicatorOverride:true,toggleShortcut:'Ctrl+Alt+G'};
 let currentView='antigravity',lastView='antigravity',effectiveIcon=null,nativeAvailable=false,trayAvailable=false,paused=false;
 async function atomic(file,value){
  await fs.mkdir(path.dirname(file),{recursive:true});const temp=file+'.'+process.pid+'.tmp';
@@ -52,13 +52,17 @@ async function setToggleShortcut(value){return save({toggleShortcut:require('../
 async function setAutostart(value){if(typeof value!=='boolean')throw Error('Invalid autostart value.');return save({autostart:value});}
 async function setLanguage(value){if(!['system','zh','zh-TW','en'].includes(value))throw Error('Unsupported language preference.');return save({language:value});}
 async function setSyncPlanningLanguage(value){if(typeof value!=='boolean')throw Error('Invalid planning language sync preference.');return save({syncPlanningLanguage:value});}
+async function setSyncTitleLanguage(value){if(typeof value!=='boolean')throw Error('Invalid title language sync preference.');return save({syncTitleLanguage:value});}
 async function setGeminiPrewarm(value){if(typeof value!=='boolean')throw Error('Invalid Gemini prewarm preference.');return save({geminiPrewarm:value});}
 async function setNativeWorkarounds(value){if(typeof value!=='boolean')throw Error('Invalid native workarounds preference.');return save({nativeWorkarounds:value});}
+async function setNativeFunctionalWorkarounds(value){if(typeof value!=='boolean')throw Error('Invalid native functional workarounds preference.');return save({nativeFunctionalWorkarounds:value});}
+async function setBatteryPowerSave(value){if(typeof value!=='boolean')throw Error('Invalid battery power save preference.');return save({batteryPowerSave:value});}
+async function setContextIndicatorOverride(value){if(typeof value!=='boolean')throw Error('Invalid context indicator override preference.');return save({contextIndicatorOverride:value});}
 async function setView(view){if(!['antigravity','gemini'].includes(view))throw Error('Unknown view.');lastView=await session.record(view);currentView=view;return renderIcon();}
 async function ensureTray(){await readNative();return getState();}
 async function pause(){paused=true;return renderIcon();}
 async function resume(){paused=false;return renderIcon();}
 async function restoreIntegration(){await initialize();await apply('antigravity');await setAutostart(false);await atomic(requestFile,{version:1,choice:'antigravity',restore:true});return getState();}
-return {pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setGeminiPrewarm,setNativeWorkarounds,setToggleShortcut,setView,ensureTray,getState,validate,restoreIntegration};
+return {pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setGeminiPrewarm,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setContextIndicatorOverride,setToggleShortcut,setView,ensureTray,getState,validate,restoreIntegration};
 }
 module.exports={...createController(),createController};
