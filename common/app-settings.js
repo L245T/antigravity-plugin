@@ -1,7 +1,7 @@
 /* Local application appearance and startup preferences in native Settings. */
 (() => {
   "use strict";
-  const VERSION = "1.1.14";
+  const VERSION = "1.1.18";
   const i18n = globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_APP_SETTINGS__ || {
     version: 2,
@@ -91,6 +91,13 @@
   .agpa-native-select:hover:not(:disabled) {background-color:color-mix(in srgb,var(--foreground,#0a0a0c) 11%,transparent)}
   .agpa-native-select:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
   .agpa-native-select:disabled {opacity:.5;cursor:wait}
+  .agpa-stepper {display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.06));flex-shrink:0}
+  .agpa-stepper button {width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:999px;background:transparent;color:var(--foreground,#0a0a0c);font:600 14px/1 system-ui,-apple-system,sans-serif;cursor:pointer;transition:background .15s}
+  .agpa-stepper button:hover:not(:disabled) {background:color-mix(in srgb,var(--foreground,#0a0a0c) 10%,transparent)}
+  .agpa-stepper button:disabled {opacity:.35;cursor:default}
+  .agpa-stepper input {width:40px;height:26px;padding:0;border:0;border-radius:999px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font:500 12.5px/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px var(--border,rgba(10,10,12,.06));-moz-appearance:textfield}
+  .agpa-stepper input::-webkit-inner-spin-button,.agpa-stepper input::-webkit-outer-spin-button {-webkit-appearance:none;margin:0}
+  .agpa-stepper input:focus-visible,.agpa-stepper button:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
  `,
   });
   document.head.append(styles);
@@ -129,6 +136,30 @@
     if (prewarm) {
       prewarm.checked = state.geminiPrewarm !== false;
       prewarm.disabled = busy;
+    }
+    const sidebarLimitSelect = startupSection?.querySelector(
+      "[data-agpa-gemini-sidebar-limit]",
+    );
+    if (sidebarLimitSelect) {
+      const limitVal = Number.isInteger(state.geminiSidebarLimit)
+        ? state.geminiSidebarLimit
+        : -1;
+      const valStr = String(limitVal);
+      if (
+        ![...sidebarLimitSelect.options].some((opt) => opt.value === valStr)
+      ) {
+        const customOpt = document.createElement("option");
+        customOpt.value = valStr;
+        i18n.set(customOpt, "Top {n} chats", { n: limitVal });
+        sidebarLimitSelect.append(customOpt);
+      }
+      sidebarLimitSelect.value = valStr;
+      sidebarLimitSelect.disabled = busy;
+    }
+    const restyle = startupSection?.querySelector("[data-agpa-gemini-restyle]");
+    if (restyle) {
+      restyle.checked = state.geminiRestyle !== false;
+      restyle.disabled = busy;
     }
     const workarounds = startupSection?.querySelector(
       "[data-agpa-native-workarounds]",
@@ -978,6 +1009,63 @@
             "div",
             { class: "agpa-native-row" },
             node(
+              "div",
+              { class: "agpa-native-row-copy" },
+              node("span", {
+                class: "agpa-native-row-title",
+                text: "Gemini sidebar conversations",
+              }),
+              node("p", {
+                class: "agpa-app-icon-description",
+                text: "Sync Gemini web chats into the left sidebar with docked split view. Dynamic mode loads older chats as you scroll.",
+              }),
+            ),
+            node(
+              "select",
+              {
+                class: "agpa-native-select",
+                "data-agpa-gemini-sidebar-limit": "",
+                "aria-label": "Gemini sidebar conversations",
+              },
+              node("option", { value: "-1", text: "Dynamic (unlimited)" }),
+              ...[5, 10, 20, 30].map((n) => {
+                const opt = document.createElement("option");
+                opt.value = String(n);
+                i18n.set(opt, "Top {n} chats", { n });
+                return opt;
+              }),
+              node("option", { value: "0", text: "Disabled" }),
+            ),
+          ),
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "label",
+              { class: "agpa-autostart-row" },
+              node(
+                "div",
+                { class: "agpa-native-row-copy" },
+                node("span", {
+                  class: "agpa-native-row-title",
+                  text: "Match Gemini workspace style",
+                }),
+                node("p", {
+                  class: "agpa-app-icon-description",
+                  text: "Auto-collapse Gemini’s duplicate sidebar and align its background, font, and scrollbars with Antigravity while keeping all web features.",
+                }),
+              ),
+              node("input", {
+                type: "checkbox",
+                "data-agpa-gemini-restyle": "",
+                "aria-label": "Match Gemini workspace style",
+              }),
+            ),
+          ),
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
               "label",
               { class: "agpa-autostart-row" },
               node(
@@ -989,7 +1077,7 @@
                 }),
                 node("p", {
                   class: "agpa-app-icon-description",
-                  text: "Fixed: 1) macOS media viewer top buttons blocked by titlebar drag; 2) blank chat viewport after confirmation cards collapse; 3) sidebar right-click menu fallback on older builds without native sidebar context menus; 4) hiding Hide snow on hover (right-click top snow zone to reveal). If issues occur, update to the latest Antigravity or turn this off.",
+                  text: "Fixed: 1) macOS media viewer top buttons blocked by titlebar drag; 2) blank chat viewport after confirmation cards collapse; 3) sidebar right-click opening the localized DOM row/project menu (preserving i18n and custom project Edit); 4) hiding Hide snow on hover (right-click top snow zone to reveal). If issues occur, update to the latest Antigravity or turn this off.",
                 }),
               ),
               node("input", {
@@ -1065,6 +1153,17 @@
         .querySelector("[data-agpa-gemini-prewarm]")
         .addEventListener("change", (e) =>
           choose("setGeminiPrewarm", e.target.checked),
+        );
+      startupSection
+        .querySelector("[data-agpa-gemini-sidebar-limit]")
+        .addEventListener("change", (e) => {
+          const parsed = Number.parseInt(String(e.target.value), 10);
+          if (Number.isInteger(parsed)) choose("setGeminiSidebarLimit", parsed);
+        });
+      startupSection
+        .querySelector("[data-agpa-gemini-restyle]")
+        .addEventListener("change", (e) =>
+          choose("setGeminiRestyle", e.target.checked),
         );
       startupSection
         .querySelector("[data-agpa-native-workarounds]")
@@ -1304,9 +1403,8 @@
   }
   function reportView(force = false) {
     if (destroyed || !startup()) return;
-    const view = globalThis.__AGGeminiSwitch?.status().visible
-      ? "gemini"
-      : "antigravity";
+    const sw = globalThis.__AGGeminiSwitch?.status();
+    const view = sw?.visible && !sw?.docked ? "gemini" : "antigravity";
     if (!force && view === lastView) return;
     lastView = view;
     try {
@@ -1335,7 +1433,7 @@
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ["open"],
+    attributeFilter: ["open", "data-agpa-docked"],
   });
   window.addEventListener("focus", focus);
   let lastReportedLanguage = null;

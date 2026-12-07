@@ -80,7 +80,7 @@
   <rect x="806" y="218" width="74" height="19" rx="5" fill="#ffffff" stroke="#93c5fd" stroke-width="0.9"/>
   <text x="843" y="231" text-anchor="middle" font-size="10" font-weight="600" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">Renderer</text>
   <text x="604" y="254" font-size="11" fill="#334155">DevToolsActivePort · top-frame evaluate</text>
-  <text x="604" y="272" font-size="11" fill="#475569">8 allowlisted addBinding JSON channels</text>
+  <text x="604" y="272" font-size="11" fill="#475569">9 allowlisted addBinding JSON channels</text>
   <line x1="562" y1="337" x2="592" y2="337" stroke="#d97706" stroke-width="1.6" stroke-dasharray="none"/>
   <line x1="890" y1="337" x2="920" y2="337" stroke="#d97706" stroke-width="1.6" stroke-dasharray="none"/>
   <rect x="592" y="298" width="298" height="78" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.2"/>

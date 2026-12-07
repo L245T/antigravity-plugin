@@ -9,12 +9,15 @@ function validate(data){
  if(data.syncPlanningLanguage!==undefined&&typeof data.syncPlanningLanguage!=='boolean')throw Error('Invalid planning language sync preference.');
  if(data.syncTitleLanguage!==undefined&&typeof data.syncTitleLanguage!=='boolean')throw Error('Invalid title language sync preference.');
  if(data.geminiPrewarm!==undefined&&typeof data.geminiPrewarm!=='boolean')throw Error('Invalid Gemini prewarm preference.');
+ const geminiSidebarLimit=data.geminiSidebarLimit===undefined?-1:data.geminiSidebarLimit;
+ if(!Number.isInteger(geminiSidebarLimit)||geminiSidebarLimit<-1||geminiSidebarLimit>100)throw Error('Invalid Gemini sidebar limit preference.');
+ if(data.geminiRestyle!==undefined&&typeof data.geminiRestyle!=='boolean')throw Error('Invalid Gemini restyle preference.');
  if(data.nativeWorkarounds!==undefined&&typeof data.nativeWorkarounds!=='boolean')throw Error('Invalid native workarounds preference.');
  if(data.nativeFunctionalWorkarounds!==undefined&&typeof data.nativeFunctionalWorkarounds!=='boolean')throw Error('Invalid native functional workarounds preference.');
  if(data.batteryPowerSave!==undefined&&typeof data.batteryPowerSave!=='boolean')throw Error('Invalid battery power save preference.');
  if(data.contextIndicatorOverride!==undefined&&typeof data.contextIndicatorOverride!=='boolean')throw Error('Invalid context indicator override preference.');
  const language=data.language===undefined?'system':data.language;
  if(!LANGUAGES.includes(language))throw Error('Unsupported language preference.');
- return {version:2,taskbarIcon:data.taskbarIcon,startupView,autostart:data.autostart??false,language,syncPlanningLanguage:data.syncPlanningLanguage??true,syncTitleLanguage:data.syncTitleLanguage??false,geminiPrewarm:data.geminiPrewarm??true,nativeWorkarounds:data.nativeWorkarounds??true,nativeFunctionalWorkarounds:data.nativeFunctionalWorkarounds??true,batteryPowerSave:data.batteryPowerSave??true,contextIndicatorOverride:data.contextIndicatorOverride??true,toggleShortcut:shortcuts.normalize(data.toggleShortcut===undefined?shortcuts.defaultShortcut:data.toggleShortcut)};
+ return {version:2,taskbarIcon:data.taskbarIcon,startupView,autostart:data.autostart??false,language,syncPlanningLanguage:data.syncPlanningLanguage??true,syncTitleLanguage:data.syncTitleLanguage??false,geminiPrewarm:data.geminiPrewarm??true,geminiSidebarLimit,geminiRestyle:data.geminiRestyle??true,nativeWorkarounds:data.nativeWorkarounds??true,nativeFunctionalWorkarounds:data.nativeFunctionalWorkarounds??true,batteryPowerSave:data.batteryPowerSave??true,contextIndicatorOverride:data.contextIndicatorOverride??true,toggleShortcut:shortcuts.normalize(data.toggleShortcut===undefined?shortcuts.defaultShortcut:data.toggleShortcut)};
 }
 module.exports={validate,LANGUAGES};

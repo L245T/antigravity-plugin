@@ -1,19 +1,34 @@
 /* Layout extension for the existing Gemini guest; no session or native API bridge. */
 (() => {
   'use strict';
-  const VERSION='1.2.2';
+  const VERSION='1.2.15';
   const i18n=globalThis.__AGPAI18n;
   const externalURL=globalThis.__AGPA_EXTERNAL_URL__;delete globalThis.__AGPA_EXTERNAL_URL__;
   const icon=globalThis.__AGPA_INLINE_ICON__;
   delete globalThis.__AGPA_INLINE_ICON__;
-  if(globalThis.__AGGeminiInline?.version===VERSION)return;
+  const initialLimit=globalThis.__AGPA_GEMINI_SIDEBAR_LIMIT__;
+  const initialRestyle=globalThis.__AGPA_GEMINI_RESTYLE__;
+  delete globalThis.__AGPA_GEMINI_SIDEBAR_LIMIT__;
+  delete globalThis.__AGPA_GEMINI_RESTYLE__;
+  if(globalThis.__AGGeminiInline?.version===VERSION){
+    if(typeof initialLimit==='number')globalThis.__AGGeminiInline.setSidebarLimit?.(initialLimit);
+    if(typeof initialRestyle==='boolean')globalThis.__AGGeminiInline.setRestyle?.(initialRestyle);
+    return;
+  }
   globalThis.__AGGeminiInline?.destroy();
   if(!icon||!globalThis.__AGGeminiSwitch)return;
   const WORLD=6731;
   const shortcutFactory=globalThis.__AGPACreateShortcutRules;
   let toggleShortcut=globalThis.__AGPA_TOGGLE_SHORTCUT__;
+  const normalizeLimit=v=>v===-1?-1:(Number.isInteger(v)?Math.max(0,Math.min(100,v)):-1);
+  let sidebarLimit=normalizeLimit(initialLimit);
+  let restyleEnabled=initialRestyle!==false;
+  let showFullSidebar=false;
+  let lastSnapshot={signedOut:false,activeId:'',items:[],ready:false};
   const signal='agpa-return-antigravity:'+crypto.randomUUID();
-  let destroyed=false,tracked=null,installed=false,busy=false,rerun=false;
+  let destroyed=false,tracked=null,installed=false,busy=false,rerun=false,themeTimer=null,refreshTimer=null,lastRefreshAt=Date.now(),refreshInFlight=false,preloadedFirstChat=false;
+  const AUTO_REFRESH_MIN_GAP_MS=90000;
+  const AUTO_REFRESH_INTERVAL_MS=180000;
   const unbind=[];
   const css=document.createElement('style');css.id='agpa-gemini-inline-styles';
   css.textContent=`
@@ -29,13 +44,53 @@
   const label=document.createElement('span');label.textContent='Antigravity';fallback.append(image,label);
   function returnToApp(){document.querySelector('[data-agpa-return-antigravity]')?.click();}
   fallback.addEventListener('click',returnToApp);
+  function parseRgb(color){
+    const m=String(color||'').match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+    if(!m)return null;
+    return [Number(m[1]),Number(m[2]),Number(m[3])];
+  }
+  function isDarkRgb(rgb){
+    if(!rgb)return false;
+    return (0.2126*rgb[0]+0.7152*rgb[1]+0.0722*rgb[2])/255<0.5;
+  }
+  function readHostTheme(){
+    const root=document.documentElement;
+    const body=document.body;
+    const rootStyle=getComputedStyle(root);
+    const bodyStyle=getComputedStyle(body);
+    const bg=bodyStyle.backgroundColor||rootStyle.getPropertyValue('--background').trim()||'';
+    const fg=bodyStyle.color||rootStyle.getPropertyValue('--foreground').trim()||'';
+    const border=rootStyle.getPropertyValue('--border').trim()||'';
+    const font=bodyStyle.fontFamily||'';
+    const bgRgb=parseRgb(bg);
+    let isDark;
+    if(body?.classList?.contains('theme-dark')||root?.classList?.contains('dark'))isDark=true;
+    else if(body?.classList?.contains('theme-light')||root?.classList?.contains('light'))isDark=false;
+    else if(rootStyle.colorScheme==='dark'||rootStyle.colorScheme==='light')isDark=rootStyle.colorScheme==='dark';
+    else if(bgRgb)isDark=isDarkRgb(bgRgb);
+    else isDark=!!globalThis.matchMedia?.('(prefers-color-scheme: dark)')?.matches;
+    return {bg,fg,border,font,isDark};
+  }
+  function currentSwitchState(){
+    const st=globalThis.__AGGeminiSwitch?.status?.();
+    const visible=!!st?.visible;
+    const docked=!!st?.docked;
+    const prewarmed=!visible&&!!st?.prewarmed;
+    return {visible,docked,prewarmed};
+  }
   function installInGuest(settings,createRules,validateExternal){
     const rules=createRules();
-    const VERSION='1.2.2';
+    const VERSION='1.2.15';
     const old=globalThis.__agpaInlineReturn;
     if(old?.version===VERSION){old.configure(settings);return old.status();}
     old?.destroy();
-    let current=settings,stopped=false,queued=false;
+    const origTheme={
+      dark:!!document.body?.classList?.contains('dark-theme'),
+      light:!!document.body?.classList?.contains('light-theme'),
+      scheme:document.documentElement?.style?.colorScheme||''
+    };
+    let themeApplied=false;
+    let current=settings,stopped=false,queued=false,lastReportedTitle='',lastReportedChats=null,chatsTimer=null,hydrateAttempts=0,hydrateTimer=null,dockedModeSwitcher=null,modeSpacer=null,modeResizeObserver=null,observedComposer=null;
     const style=document.createElement('style');style.id='agpa-inline-return-styles';
     style.textContent=`
       #agpa-inline-return {display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;height:32px;padding:0 12px;margin-inline-end:8px;border:1px solid transparent;border-radius:999px;background:var(--gem-sys-color--surface-container,#242424);color:var(--gem-sys-color--on-surface,#e9eef6);font:500 13px/1.2 'Google Sans',system-ui,sans-serif;cursor:pointer;white-space:nowrap;box-sizing:border-box}
@@ -44,9 +99,12 @@
       #agpa-inline-return:focus-visible {outline:2px solid #8ab4f8;outline-offset:2px}
       #agpa-inline-return img {width:20px;height:20px;object-fit:contain;pointer-events:none}
       #agpa-inline-return[data-floating] {position:fixed;top:16px;right:16px;z-index:2147483000;margin:0}
+      desktop-get-app-button,[data-test-id="desktop-get-app-button"],[data-test-id="get-app-button"] {display:none!important}
       @media(max-width:500px){#agpa-inline-return{padding:0 9px;gap:4px}#agpa-inline-return>span{display:none}}
     `;
     document.head.append(style);
+    const restyleStyle=document.createElement('style');restyleStyle.id='agpa-gemini-restyle';
+    document.head.append(restyleStyle);
     const button=document.createElement('button');button.id='agpa-inline-return';button.type='button';
     button.setAttribute('aria-label',current.returnLabel);button.title=current.returnLabel;
     const image=document.createElement('img');image.src=current.icon;image.alt='';image.width=20;image.height=20;
@@ -68,8 +126,218 @@
       console.info(current.signal+':external:'+JSON.stringify(url));
     }
     document.addEventListener('click',externalLink,true);document.addEventListener('auxclick',externalLink,true);
+    function parseGuestRgb(color){
+      const m=String(color||'').match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+      return m?[Number(m[1]),Number(m[2]),Number(m[3])]:null;
+    }
+    function isGuestDark(){
+      if(document.body?.classList?.contains('dark-theme'))return true;
+      if(document.body?.classList?.contains('light-theme'))return false;
+      const bg=parseGuestRgb(getComputedStyle(document.body).backgroundColor);
+      if(bg)return (0.2126*bg[0]+0.7152*bg[1]+0.0722*bg[2])/255<0.5;
+      return document.documentElement?.classList?.contains('dark-theme')||false;
+    }
+    function restoreGuestTheme(){
+      if(!themeApplied)return;
+      themeApplied=false;
+      if(document.body?.classList){
+        document.body.classList.toggle('dark-theme',origTheme.dark);
+        document.body.classList.toggle('light-theme',origTheme.light);
+      }
+      if(document.documentElement?.style){
+        document.documentElement.style.colorScheme=origTheme.scheme;
+      }
+    }
+    function syncGuestThemePolarity(){
+      if(stopped||!document.body?.classList)return;
+      if(!current.syncTheme||typeof current.theme?.isDark!=='boolean'){
+        restoreGuestTheme();
+        return;
+      }
+      const wantDark=current.theme.isDark;
+      themeApplied=true;
+      if(wantDark){
+        if(document.body.classList.contains('light-theme'))document.body.classList.remove('light-theme');
+        if(!document.body.classList.contains('dark-theme'))document.body.classList.add('dark-theme');
+        if(document.documentElement?.style&&document.documentElement.style.colorScheme!=='dark'){
+          document.documentElement.style.colorScheme='dark';
+        }
+      }else{
+        if(document.body.classList.contains('dark-theme'))document.body.classList.remove('dark-theme');
+        if(!document.body.classList.contains('light-theme'))document.body.classList.add('light-theme');
+        if(document.documentElement?.style&&document.documentElement.style.colorScheme!=='light'){
+          document.documentElement.style.colorScheme='light';
+        }
+      }
+    }
+    function applyRestyle(){
+      if(stopped||!document.documentElement?.dataset)return;
+      syncGuestThemePolarity();
+      const active=!!current.restyle&&Number(current.sidebarLimit)!==0;
+      const hideNav=active&&!current.showFullSidebar;
+      document.documentElement.dataset.agpaGeminiRestyle=active?'true':'false';
+      document.documentElement.dataset.agpaHideGeminiNav=hideNav?'true':'false';
+      if(!active){restyleStyle.textContent='';return;}
+      const theme=current.theme||{};
+      const guestDark=typeof getComputedStyle==='function'?isGuestDark():false;
+      const samePolarity=typeof theme.isDark==='boolean'?theme.isDark===guestDark:false;
+      const thumb=guestDark?'rgba(255,255,255,0.18)':'rgba(15,23,42,0.18)';
+      const thumbHover=guestDark?'rgba(255,255,255,0.32)':'rgba(15,23,42,0.32)';
+      // Only style body (root canvas) so Gemini's negative-z-index New Chat radial glow (.lm-glow) stays visible.
+      const bgRule=samePolarity&&theme.bg?`
+        html[data-agpa-gemini-restyle="true"] body {
+          background-color: ${theme.bg} !important;
+        }`:'';
+      const fontRule=theme.font?`
+        html[data-agpa-gemini-restyle="true"] body {
+          font-family: ${theme.font} !important;
+        }`:'';
+      // Keep mat-sidenav / bard-sidenav at real 320px width off-screen so Angular's
+      // lazy/virtualized <gem-nav-list-item> stays hydrated for live sidebar sync!
+      restyleStyle.textContent=`
+        ${bgRule}
+        ${fontRule}
+        html[data-agpa-gemini-restyle="true"] *::-webkit-scrollbar { width: 6px; height: 6px; }
+        html[data-agpa-gemini-restyle="true"] *::-webkit-scrollbar-track { background: transparent; }
+        html[data-agpa-gemini-restyle="true"] *::-webkit-scrollbar-thumb { background: ${thumb}; border-radius: 999px; }
+        html[data-agpa-gemini-restyle="true"] *::-webkit-scrollbar-thumb:hover { background: ${thumbHover}; }
+        html[data-agpa-hide-gemini-nav="true"] bard-sidenav,
+        html[data-agpa-hide-gemini-nav="true"] mat-sidenav {
+          position: fixed !important;
+          left: -9999px !important;
+          top: 0 !important;
+          width: 320px !important;
+          max-width: 320px !important;
+          height: 100vh !important;
+          visibility: hidden !important;
+          pointer-events: none !important;
+          transform: none !important;
+          box-shadow: none !important;
+          border: 0 !important;
+        }
+        html[data-agpa-hide-gemini-nav="true"] .mat-drawer-backdrop {
+          display: none !important;
+          opacity: 0 !important;
+          pointer-events: none !important;
+        }
+        html[data-agpa-hide-gemini-nav="true"] side-nav-menu-button,
+        html[data-agpa-hide-gemini-nav="true"] [data-test-id="side-nav-menu-button"],
+        html[data-agpa-hide-gemini-nav="true"] chat-app-side-nav-menu-button side-nav-sparkle-button {
+          display: none !important;
+        }
+        html[data-agpa-hide-gemini-nav="true"] bard-sidenav-container .mat-drawer-content,
+        html[data-agpa-hide-gemini-nav="true"] mat-sidenav-container .mat-drawer-content,
+        html[data-agpa-hide-gemini-nav="true"] mat-sidenav-content,
+        html[data-agpa-hide-gemini-nav="true"] bard-sidenav-content,
+        html[data-agpa-hide-gemini-nav="true"] .sidenav-with-history-container > .content-wrapper {
+          margin-left: 0 !important;
+          padding-left: 0 !important;
+          pointer-events: auto !important;
+        }
+        html[data-agpa-hide-gemini-nav="true"] .side-nav-menu-button:has(bard-mode-switcher[data-agpa-in-composer="true"]) {
+          z-index: 50 !important;
+        }
+        bard-mode-switcher[data-agpa-in-composer="true"] {
+          position: fixed !important;
+          display: inline-flex !important;
+          align-items: center !important;
+          height: 32px !important;
+          margin: 0 !important;
+          z-index: 50 !important;
+        }
+        bard-mode-switcher[data-agpa-in-composer="true"] .pill-ui-logo-container {
+          margin: 0 !important;
+          padding: 0 !important;
+        }
+        [data-agpa-mode-spacer] {
+          display: inline-block;
+          flex-shrink: 0;
+          height: 32px;
+          margin-inline-end: 4px;
+          pointer-events: none;
+        }
+      `;
+    }
+    function restoreModeSwitcher(){
+      if(modeResizeObserver){try{modeResizeObserver.disconnect();}catch{}modeResizeObserver=null;observedComposer=null;}
+      if(modeSpacer){try{modeSpacer.remove();}catch{}modeSpacer=null;}
+      if(dockedModeSwitcher){
+        try{
+          dockedModeSwitcher.removeAttribute('data-agpa-in-composer');
+          dockedModeSwitcher.style.removeProperty('left');
+          dockedModeSwitcher.style.removeProperty('top');
+        }catch{}
+        dockedModeSwitcher=null;
+      }
+    }
+    function positionDockedModeSwitcher(){
+      if(!dockedModeSwitcher||!modeSpacer||!dockedModeSwitcher.isConnected||!modeSpacer.isConnected)return;
+      const w=Math.max(64,Math.ceil(dockedModeSwitcher.getBoundingClientRect().width||96));
+      if(modeSpacer.style.width!==w+'px')modeSpacer.style.width=w+'px';
+      const sr=modeSpacer.getBoundingClientRect();
+      if(sr.width>0&&sr.height>0){
+        dockedModeSwitcher.style.left=Math.round(sr.left)+'px';
+        dockedModeSwitcher.style.top=Math.round(sr.top+(sr.height-32)/2)+'px';
+      }
+    }
+    function syncModeSwitcherPlacement(){
+      if(stopped)return;
+      const shouldDockInComposer=document.documentElement?.dataset?.agpaHideGeminiNav==='true';
+      if(!shouldDockInComposer){
+        restoreModeSwitcher();
+        return;
+      }
+      const composerButtons=document.querySelector('.input-buttons-wrapper-bottom');
+      if(!composerButtons){
+        restoreModeSwitcher();
+        return;
+      }
+      // Desktop layout (>=960px) natively renders bard-mode-switcher inside composerButtons.
+      if(composerButtons.querySelector('bard-mode-switcher')){
+        restoreModeSwitcher();
+        return;
+      }
+      // Never reparent bard-mode-switcher out of its persistent Angular host (chat-app-side-nav-menu-button),
+      // otherwise clicking New Chat unmounts <chat-window> and destroys the moved node!
+      // Instead, reserve space via an inert spacer inside composerButtons and float the real switcher over it.
+      const headerSwitcher=document.querySelector('chat-app-side-nav-menu-button bard-mode-switcher, .side-nav-menu-button bard-mode-switcher');
+      if(!headerSwitcher){
+        restoreModeSwitcher();
+        return;
+      }
+      if(dockedModeSwitcher&&dockedModeSwitcher!==headerSwitcher){
+        restoreModeSwitcher();
+      }
+      dockedModeSwitcher=headerSwitcher;
+      headerSwitcher.setAttribute('data-agpa-in-composer','true');
+      if(!modeSpacer){
+        modeSpacer=document.createElement('span');
+        modeSpacer.setAttribute('data-agpa-mode-spacer','');
+        modeSpacer.setAttribute('aria-hidden','true');
+      }
+      const anchorTarget=composerButtons.querySelector('.mic-button-container, speech-dictation-mic-button')||composerButtons.lastElementChild;
+      if(modeSpacer.parentNode!==composerButtons||modeSpacer.nextSibling!==anchorTarget){
+        if(anchorTarget&&anchorTarget.parentNode===composerButtons){
+          composerButtons.insertBefore(modeSpacer,anchorTarget);
+        }else{
+          composerButtons.append(modeSpacer);
+        }
+      }
+      if(typeof ResizeObserver==='function'){
+        if(!modeResizeObserver)modeResizeObserver=new ResizeObserver(positionDockedModeSwitcher);
+        if(observedComposer!==composerButtons){
+          if(observedComposer)modeResizeObserver.disconnect();
+          observedComposer=composerButtons;
+          modeResizeObserver.observe(composerButtons);
+          modeResizeObserver.observe(headerSwitcher);
+          const inputHost=composerButtons.closest('input-area-v2,input-container');
+          if(inputHost)modeResizeObserver.observe(inputHost);
+        }
+      }
+      positionDockedModeSwitcher();
+      if(typeof requestAnimationFrame==='function')requestAnimationFrame(positionDockedModeSwitcher);
+    }
     function anchor(){
-      // The conversation header swaps Temporary Chat for Share as a chat opens.
       const header=document.querySelector('.top-bar-actions');
       const share=header?.querySelector('.persistent-share-button')
         || header?.querySelector('button[aria-label="Share conversation"]');
@@ -78,14 +346,415 @@
       if(element)return element;
       const b=[...document.querySelectorAll('button[aria-label]')].find(n=>/temporary chat|chat temporane/i.test(n.getAttribute('aria-label')||''));
       if(b)return b.closest('gem-icon-button')||b;
-      // Signed-out Gemini has links, Get App and Sign in instead of temporary chat.
-      // Join that flex row so native actions retain their own layout space.
       const signedOut=document.querySelector('.signed-out-buttons');
       return signedOut?.querySelector(':scope > gem-button')||signedOut?.lastElementChild;
-
+    }
+    function cleanTitle(raw){
+      if(typeof raw!=='string')return '';
+      const s=raw.replace(/\s+/g,' ').trim()
+        .replace(/^(?:Google\s+)?Gemini\s*[-–—|·:]\s*/i,'')
+        .replace(/\s*[-–—|·:]\s*(?:Google\s+)?Gemini$/i,'')
+        .trim();
+      if(!s||/^(?:Google\s+)?Gemini$/i.test(s))return '';
+      return s.length>160?s.slice(0,159)+'…':s;
+    }
+    function extractRowTitle(el){
+      const titleNode=el.querySelector?.('.conversation-title,.gds-label-l,.mdc-list-item__primary-text,[data-test-id="conversation-title"]');
+      if(titleNode){
+        const t=cleanTitle(titleNode.textContent);
+        if(t)return t;
+      }
+      const link=el.tagName==='A'?el:el.querySelector?.('a[href*="/app/"]');
+      const target=link||el;
+      const clone=target.cloneNode(true);
+      for(const skip of clone.querySelectorAll('mat-icon,gem-icon,button,[aria-hidden="true"],.conversation-actions-container,[data-test-id="actions-menu-button"],svg'))skip.remove();
+      return cleanTitle(clone.textContent);
+    }
+    function extractChatId(el,idx){
+      const link=el.tagName==='A'?el:el.querySelector?.('a[href*="/app/"]');
+      const href=link?.getAttribute('href')||'';
+      const hrefMatch=href.match(/\/app\/([a-zA-Z0-9_-]{4,})/);
+      if(hrefMatch)return {id:hrefMatch[1],href:'https://gemini.google.com/app/'+hrefMatch[1]};
+      const jslog=el.getAttribute?.('jslog')||el.closest?.('[jslog]')?.getAttribute?.('jslog')||'';
+      const jsMatch=jslog.match(/c_([a-zA-Z0-9_-]{6,})/);
+      if(jsMatch)return {id:jsMatch[1],href:'https://gemini.google.com/app/'+jsMatch[1]};
+      const dataId=el.getAttribute?.('data-conversation-id')||el.getAttribute?.('data-id')||'';
+      if(dataId)return {id:dataId,href:null};
+      return {id:'dom:'+idx,href:null};
+    }
+    function findConversationRows(){
+      const navRoot=document.querySelector('conversations-list,mat-sidenav,bard-sidenav,side-navigation-content,[data-test-id="side-nav"],aside')||document;
+      const selectorGroups=[
+        '[data-test-id="conversation"]',
+        'conversations-list a[href*="/app/"]',
+        'conversations-list .conversation',
+        'conversations-list [role="listitem"]',
+        'a.conversation[href*="/app/"]',
+        'a[href*="/app/"]'
+      ];
+      for(const sel of selectorGroups){
+        const found=[...navRoot.querySelectorAll(sel)].filter(el=>{
+          if(el.closest('[role="dialog"],.cdk-overlay-container'))return false;
+          if(sel.includes('a[href*="/app/"]')){
+            const href=el.getAttribute('href')||'';
+            if(!/\/app\/[a-zA-Z0-9_-]{4,}/.test(href))return false;
+            if(href.includes('#'))return false;
+          }
+          return true;
+        });
+        // Skip selector groups whose elements are empty unhydrated shells when a later group has hydrated items
+        if(found.length&&found.some(el=>extractRowTitle(el)))return found;
+      }
+      return [];
+    }
+    function currentRouteChatId(){
+      const m=String(location.pathname||'').match(/\/app\/([a-zA-Z0-9_-]{4,})/);
+      return m?m[1]:'';
+    }
+    function readConversations(){
+      const rawLimit=Number(current.sidebarLimit);
+      const limit=rawLimit<0?2000:Math.max(0,Math.min(100,rawLimit||0));
+      const routeId=typeof location!=='undefined'?currentRouteChatId():'';
+      const rows=limit>0?findConversationRows():[];
+      const seen=new Set();
+      const items=[];
+      let activeId=routeId;
+      for(let i=0;i<rows.length&&items.length<limit;i++){
+        const el=rows[i];
+        const title=extractRowTitle(el);
+        if(!title)continue;
+        const {id,href}=extractChatId(el,i);
+        const dedupKey=id.startsWith('dom:')?title+'#'+i:id;
+        if(seen.has(dedupKey))continue;
+        seen.add(dedupKey);
+        const pinned=!!(
+          el.closest?.('[data-test-id="pinned-conversations"],.pinned-conversations')||
+          el.querySelector?.('[data-test-id="pin-icon"],[fonticon="push_pin"],[fonticon="keep"],mat-icon[data-mat-icon-name="push_pin"],mat-icon[data-mat-icon-name="keep"]')||
+          el.hasAttribute?.('data-pinned')||
+          /\bpinned\b/i.test(el.className||'')
+        );
+        const selected=!!(
+          el.classList?.contains('selected')||
+          el.getAttribute?.('aria-current')==='page'||
+          el.getAttribute?.('aria-selected')==='true'||
+          el.querySelector?.('.selected,[aria-current="page"],.mdc-list-item--activated')||
+          (routeId&&id===routeId)
+        );
+        if(selected&&!activeId)activeId=id;
+        items.push({id,href,title,pinned,index:i});
+      }
+      const signedOut=!items.length&&!!document.querySelector('.signed-out-buttons,a[href*="accounts.google.com/ServiceLogin"]');
+      const hasNavContainer=!!document.querySelector('conversations-list,mat-sidenav,bard-sidenav,side-navigation-content,[data-test-id="side-nav"]');
+      const navLoading=!!document.querySelector('bard-sidenav mat-progress-spinner,mat-sidenav mat-progress-spinner,conversations-list [role="progressbar"],conversations-list .shimmer,conversations-list .loading');
+      const ready=items.length>0||signedOut||(hasNavContainer&&!isSidenavCollapsed()&&!navLoading&&hydrateAttempts>=20);
+      return {signedOut,activeId,items,ready};
+    }
+    function isSidenavCollapsed(){
+      const matSidenav=document.querySelector('mat-sidenav');
+      const bardSidenav=document.querySelector('bard-sidenav');
+      const sideNavContent=document.querySelector('side-navigation-content');
+      const isMatClosed=!!(matSidenav&&!matSidenav.classList.contains('mat-drawer-opened'));
+      const isBardCollapsed=!!((bardSidenav&&bardSidenav.classList.contains('collapsed'))||(sideNavContent&&sideNavContent.classList.contains('rail')));
+      return isMatClosed||isBardCollapsed;
+    }
+    function tryHydrateSidenav(){
+      if(stopped||hydrateAttempts>=20)return;
+      // Only auto-open the sidenav drawer when it is visually hidden (docked restyle, background prewarm, or dialog closed)
+      const safeToHydrate=document.documentElement?.dataset?.agpaHideGeminiNav==='true'||!!current.prewarmed||current.visible===false;
+      if(!safeToHydrate)return;
+      const retryDelay=hydrateAttempts<5?800:hydrateAttempts<10?1500:3000;
+      if(!isSidenavCollapsed()){
+        if(typeof setTimeout==='function'&&!hydrateTimer){
+          hydrateAttempts++;
+          hydrateTimer=setTimeout(()=>{hydrateTimer=null;syncConversations();},retryDelay);
+        }
+        return;
+      }
+      const expandBtn=
+        document.querySelector('button[data-test-id="side-nav-sparkle-button"]')||
+        document.querySelector('side-nav-sparkle-button button')||
+        document.querySelector('button[aria-label*="打开边栏"],button[aria-label*="開啟側欄"],button[aria-label*="Open sidebar" i],button[aria-label*="Expand menu" i]')||
+        document.querySelector('[data-test-id="side-nav-menu-button"] button,[data-test-id="side-nav-menu-button"],button[aria-label*="Main menu" i],button[aria-label*="主菜单"],button[aria-label*="主選單"]');
+      if(expandBtn){
+        hydrateAttempts++;
+        try{expandBtn.click();}catch{}
+        if(typeof setTimeout==='function'&&!hydrateTimer){
+          hydrateTimer=setTimeout(()=>{hydrateTimer=null;syncConversations();},retryDelay);
+        }
+      }else if(typeof setTimeout==='function'&&!hydrateTimer){
+        hydrateAttempts++;
+        hydrateTimer=setTimeout(()=>{hydrateTimer=null;syncConversations();},retryDelay);
+      }
+    }
+    function isSafeToReload(){
+      if(stopped)return false;
+      for(const el of document.querySelectorAll('rich-textarea [contenteditable="true"],.ql-editor[contenteditable="true"],[role="textbox"][contenteditable="true"],textarea:not([disabled]):not([readonly])')){
+        if(el.closest('[hidden],[aria-hidden="true"]'))continue;
+        const val=el.tagName==='TEXTAREA'?el.value:el.textContent;
+        if((val||'').replace(/\u200b/g,'').trim().length>0)return false;
+      }
+      for(const stopBtn of document.querySelectorAll('[data-test-id="stop-button"],button[aria-label*="Stop" i],button[aria-label*="停止"]')){
+        if(stopBtn.getClientRects?.().length&&!stopBtn.disabled)return false;
+      }
+      if(document.querySelector('.cdk-overlay-container [role="dialog"]'))return false;
+      return true;
+    }
+    function syncNow(){
+      hydrateAttempts=0;
+      lastReportedChats=null;
+      tryHydrateSidenav();
+      syncConversations();
+      return readConversations();
+    }
+    function syncConversations(){
+      if(stopped)return;
+      const rawLimit=Number(current.sidebarLimit);
+      if(!Number.isFinite(rawLimit)||rawLimit===0)return;
+      const snapshot=readConversations();
+      if(!snapshot.items.length&&!snapshot.signedOut){
+        tryHydrateSidenav();
+      }
+      const serialized=JSON.stringify(snapshot);
+      if(serialized===lastReportedChats)return;
+      lastReportedChats=serialized;
+      console.info(current.signal+':chats:'+serialized);
+    }
+    function loadMoreConversations(){
+      if(stopped)return {ok:false};
+      const scrollers=[...document.querySelectorAll('infinite-scroller,[data-test-id="overflow-container"]')];
+      const scroller=scrollers.find(el=>el.querySelector('[data-test-id="conversation"],a[href*="/app/"]')&&typeof getComputedStyle==='function'&&getComputedStyle(el).overflowY!=='hidden')
+        || document.querySelector('mat-sidenav infinite-scroller,bard-sidenav infinite-scroller,conversations-list')?.closest?.('infinite-scroller');
+      if(!scroller){
+        tryHydrateSidenav();
+        return {ok:false};
+      }
+      const before=findConversationRows().length;
+      scroller.scrollTop=scroller.scrollHeight;
+      scroller.dispatchEvent(new Event('scroll',{bubbles:true}));
+      if(typeof setTimeout==='function'){
+        setTimeout(syncConversations,350);
+        setTimeout(syncConversations,900);
+      }
+      return {ok:true,before,scrollHeight:scroller.scrollHeight};
+    }
+    function scheduleSyncConversations(){
+      if(stopped||chatsTimer)return;
+      if(typeof setTimeout==='function'){chatsTimer=setTimeout(()=>{chatsTimer=null;syncConversations();},120);}
+      else syncConversations();
+    }
+    function findRowBySpec(spec){
+      const rows=findConversationRows();
+      if(!rows.length)return null;
+      if(spec?.id&&!String(spec.id).startsWith('dom:')){
+        for(let i=0;i<rows.length;i++){
+          if(extractChatId(rows[i],i).id===spec.id)return rows[i];
+        }
+      }
+      if(Number.isInteger(spec?.index)&&rows[spec.index]){
+        const row=rows[spec.index];
+        if(!spec.title||extractRowTitle(row)===spec.title)return row;
+      }
+      if(spec?.title){
+        for(const row of rows){
+          if(extractRowTitle(row)===spec.title)return row;
+        }
+      }
+      return null;
+    }
+    function openConversation(spec){
+      if(stopped)return false;
+      const row=findRowBySpec(spec);
+      if(row){
+        const clickable=row.matches('a,button')?row:row.querySelector('a[href*="/app/"],.conversation-title')||row;
+        clickable.click();
+        if(typeof setTimeout==='function')setTimeout(()=>{syncTitle();syncConversations();focusInput();},120);
+        return true;
+      }
+      if(typeof spec?.href==='string'&&/^https:\/\/gemini\.google\.com\/app\/[a-zA-Z0-9_-]+/.test(spec.href)){
+        location.assign(spec.href);
+        return true;
+      }
+      return false;
+    }
+    function newChat(){
+      if(stopped)return false;
+      const selectors=[
+        '[data-test-id="new-chat-button"] button',
+        '[data-test-id="new-chat-button"] a',
+        '[data-test-id="new-chat-button"]',
+        'a[href="/app"]',
+        'button[aria-label*="New chat" i]',
+        'button[aria-label*="发起新对话"]',
+        'button[aria-label*="發起新對話"]',
+        'button[aria-label*="新对话"]',
+        'button[aria-label*="新對話"]'
+      ];
+      for(const sel of selectors){
+        const el=document.querySelector(sel);
+        if(el){el.click();if(typeof setTimeout==='function')setTimeout(()=>{syncTitle();syncConversations();focusInput();},120);return true;}
+      }
+      location.assign('https://gemini.google.com/app');
+      return true;
+    }
+    function clickNavBySelectorsAndText(selectors,textRegex,fallbackUrl){
+      for(const sel of selectors){
+        const el=document.querySelector(sel);
+        if(el){el.click();return true;}
+      }
+      const navRoot=document.querySelector('mat-sidenav,bard-sidenav,side-navigation-content,[data-test-id="side-nav"],aside')||document;
+      for(const el of navRoot.querySelectorAll('a,button,[role="button"],[role="menuitem"],gem-nav-list-item')){
+        const labelText=(el.getAttribute('aria-label')||el.textContent||'').replace(/\s+/g,' ').trim();
+        if(textRegex.test(labelText)){el.click();return true;}
+      }
+      if(fallbackUrl){location.assign(fallbackUrl);return true;}
+      return false;
+    }
+    function openQuickLink(kind){
+      if(stopped)return false;
+      if(kind==='library'){
+        return clickNavBySelectorsAndText(
+          ['[data-test-id="library-side-nav-entry-button"] a','[data-test-id="library-side-nav-entry-button"] button','[data-test-id="library-side-nav-entry-button"]','[data-test-id*="my-stuff"]','a[href*="/mystuff"]'],
+          /^(my stuff|library|库|庫|ライブラリ)$/i,
+          'https://gemini.google.com/mystuff'
+        );
+      }
+      if(kind==='scheduled'){
+        return clickNavBySelectorsAndText(
+          ['[data-test-id*="scheduled"] a','[data-test-id*="scheduled"] button','[data-test-id*="scheduled"]','a[href*="/scheduled"]'],
+          /^(scheduled|scheduled actions|已安排|已排程|スケジュール)$/i,
+          'https://gemini.google.com/scheduled'
+        );
+      }
+      if(kind==='gems'){
+        return clickNavBySelectorsAndText(
+          ['[data-test-id*="gems"] a','[data-test-id*="gems"] button','[data-test-id*="gems"]','a[href*="/gems"]'],
+          /^(gems|explore gems|gem 管理器|探索 gem)$/i,
+          'https://gemini.google.com/gems/view'
+        );
+      }
+      if(kind==='notebooks'){
+        return clickNavBySelectorsAndText(
+          ['[data-test-id="new-notebook-button"]','project-sidenav-list a','project-sidenav-list button','[data-test-id*="notebook"]','a[href*="/notebooks"]'],
+          /^(notebooks|新建笔记本|新增筆記本|笔记本|筆記本|ノートブック)$/i,
+          null
+        );
+      }
+      return false;
+    }
+    async function conversationAction(spec){
+      if(stopped||!spec?.action)return {ok:false,reason:'invalid'};
+      const row=findRowBySpec(spec);
+      if(!row)return {ok:false,reason:'not_found'};
+      const rowContainer=row.closest('[data-test-id="conversation"],gem-nav-list-item')||row;
+      rowContainer.dispatchEvent(new MouseEvent('mouseenter',{bubbles:true}));
+      rowContainer.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+      rowContainer.dispatchEvent(new PointerEvent('pointerenter',{bubbles:true}));
+      const findTrigger=()=>
+        rowContainer.querySelector('[data-test-id="actions-menu-button"] button,[data-test-id="actions-menu-button"],.conversation-actions-menu-button,button[aria-haspopup="menu"],button[aria-label*="More" i],button[aria-label*="更多"],button[aria-label*="选项"],button[aria-label*="選項"]')||
+        rowContainer.parentElement?.querySelector?.('[data-test-id="actions-menu-button"] button,[data-test-id="actions-menu-button"],.conversation-actions-menu-button,button[aria-haspopup="menu"]');
+      let trigger=findTrigger();
+      if(!trigger){
+        await new Promise(r=>setTimeout(r,80));
+        trigger=findTrigger();
+      }
+      if(!trigger)return {ok:false,reason:'menu_button_missing'};
+      trigger.click();
+      const matchers={
+        pin:{
+          testIds:['pin-button','unpin-button'],
+          icons:['push_pin','keep','keep_off'],
+          text:/^(pin|unpin|置顶|取消置顶|置頂|取消置頂|ピン留め|固定|anheften|fijar|épingler|fissa)/i
+        },
+        rename:{
+          testIds:['rename-button'],
+          icons:['edit','drive_file_rename_outline'],
+          text:/^(rename|重命名|重新命名|名前を変更|umbenennen|renombrar|renommer|rinomina)/i
+        },
+        delete:{
+          testIds:['delete-button'],
+          icons:['delete','delete_outline'],
+          text:/^(delete|删除|刪除|削除|löschen|eliminar|supprimer|elimina)/i
+        }
+      }[spec.action];
+      if(!matchers)return {ok:false,reason:'unsupported'};
+      const findMenuItem=()=>{
+        const candidates=[...document.querySelectorAll('.cdk-overlay-container [role="menuitem"],.mat-mdc-menu-content button,[role="menu"] [role="menuitem"],[role="menu"] button')];
+        for(const tid of matchers.testIds){
+          const hit=candidates.find(n=>n.getAttribute('data-test-id')===tid||n.querySelector(`[data-test-id="${tid}"]`));
+          if(hit)return hit;
+        }
+        for(const iconName of matchers.icons){
+          const hit=candidates.find(n=>n.querySelector(`[fonticon="${iconName}"],[data-mat-icon-name="${iconName}"]`)||(n.querySelector('mat-icon')?.textContent||'').trim()===iconName);
+          if(hit)return hit;
+        }
+        return candidates.find(n=>{
+          const clone=n.cloneNode(true);
+          for(const ic of clone.querySelectorAll('mat-icon,gem-icon,svg'))ic.remove();
+          return matchers.text.test((clone.textContent||'').replace(/\s+/g,' ').trim());
+        })||null;
+      };
+      let menuItem=null;
+      for(let attempt=0;attempt<14;attempt++){
+        menuItem=findMenuItem();
+        if(menuItem)break;
+        await new Promise(r=>setTimeout(r,60));
+      }
+      if(!menuItem)return {ok:false,reason:'menu_item_missing'};
+      menuItem.click();
+      if(spec.action==='rename'){
+        setTimeout(()=>{
+          const input=document.querySelector('.cdk-overlay-container input:not([type="hidden"]),[role="dialog"] input:not([type="hidden"])');
+          if(input&&typeof input.focus==='function'){input.focus();input.select?.();}
+        },140);
+      }
+      setTimeout(()=>{syncTitle();syncConversations();},220);
+      return {ok:true};
+    }
+    function readConversationTitle(){
+      const inSidebar=el=>!!el?.closest?.('bard-sidenav,side-navigation-content,mat-sidenav,[data-test-id="side-nav"],aside');
+      const headerSelectors=[
+        '.conversation-title-container .conversation-title',
+        'conversation-actions-menu .conversation-title',
+        '[data-test-id="conversation-title"]'
+      ];
+      for(const sel of headerSelectors){
+        for(const el of document.querySelectorAll(sel)){
+          if(inSidebar(el)||!el.getClientRects().length)continue;
+          const t=cleanTitle(el.textContent);
+          if(t)return t;
+        }
+      }
+      const selectedSelectors=[
+        '[data-test-id="conversation"].selected .conversation-title',
+        '.conversation.selected .conversation-title',
+        'conversations-list .selected .conversation-title',
+        '[aria-current="page"] .conversation-title',
+        '[aria-selected="true"] .conversation-title',
+        '[data-test-id="conversation"].selected',
+        'a.conversation.selected',
+        'conversations-list .mdc-list-item--activated'
+      ];
+      for(const sel of selectedSelectors){
+        const el=document.querySelector(sel);
+        if(!el)continue;
+        const t=extractRowTitle(el);
+        if(t)return t;
+      }
+      return cleanTitle(document.title);
+    }
+    function syncTitle(){
+      if(stopped)return;
+      const next=readConversationTitle();
+      if(next===lastReportedTitle)return;
+      lastReportedTitle=next;
+      console.info(current.signal+':title:'+JSON.stringify(next));
     }
     function place(){
       if(stopped)return;
+      applyRestyle();
+      syncModeSwitcherPlacement();
+      syncTitle();
+      scheduleSyncConversations();
       button.hidden=!!current.hideButton;
       if(button.hidden){button.remove();return;}
       const target=anchor();
@@ -141,19 +810,64 @@
     }
     window.addEventListener('resize',place);
     const observer=new MutationObserver(()=>{if(queued||stopped)return;queued=true;queueMicrotask(()=>{queued=false;place();});});
-    observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label','hidden']});
+    observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-label','aria-current','aria-selected','class','hidden']});
     globalThis.__agpaInlineReturn={
       version:VERSION,
       focusInput,
-      configure(next){current=next;if(!style.isConnected)document.head.append(style);if(image.src!==next.icon)image.src=next.icon;if(button.getAttribute('aria-label')!==next.returnLabel)button.setAttribute('aria-label',next.returnLabel);if(button.title!==next.returnLabel)button.title=next.returnLabel;place();},
-      status(){return{installed:button.isConnected,anchored:!button.hasAttribute('data-floating'),label:button.textContent};},
-      destroy(){stopped=true;observer.disconnect();window.removeEventListener('resize',place);button.removeEventListener('click',activate);window.removeEventListener('keydown',shortcut,true);button.remove();style.remove();delete globalThis.__agpaInlineReturn;}
+      openConversation,
+      newChat,
+      openQuickLink,
+      conversationAction,
+      loadMoreConversations,
+      isSafeToReload,
+      syncNow,
+      getConversations:readConversations,
+      configure(next){
+        current=next;
+        if(!style.isConnected)document.head.append(style);
+        if(!restyleStyle.isConnected)document.head.append(restyleStyle);
+        if(image.src!==next.icon)image.src=next.icon;
+        if(button.getAttribute('aria-label')!==next.returnLabel)button.setAttribute('aria-label',next.returnLabel);
+        if(button.title!==next.returnLabel)button.title=next.returnLabel;
+        hydrateAttempts=0;
+        lastReportedChats=null;
+        place();
+      },
+      status(){return{installed:button.isConnected,anchored:!button.hasAttribute('data-floating'),label:button.textContent,restyle:!!current.restyle,hideNativeSidebar:document.documentElement?.dataset?.agpaHideGeminiNav==='true'};},
+      destroy(){
+        stopped=true;
+        if(chatsTimer&&typeof clearTimeout==='function'){clearTimeout(chatsTimer);chatsTimer=null;}
+        if(hydrateTimer&&typeof clearTimeout==='function'){clearTimeout(hydrateTimer);hydrateTimer=null;}
+        observer.disconnect();
+        window.removeEventListener('resize',place);
+        button.removeEventListener('click',activate);
+        window.removeEventListener('keydown',shortcut,true);
+        document.removeEventListener('click',externalLink,true);
+        document.removeEventListener('auxclick',externalLink,true);
+        button.remove();
+        restoreModeSwitcher();
+        restoreGuestTheme();
+        style.remove();
+        restyleStyle.remove();
+        if(document.documentElement?.dataset){
+          delete document.documentElement.dataset.agpaGeminiRestyle;
+          delete document.documentElement.dataset.agpaHideGeminiNav;
+        }
+        delete globalThis.__agpaInlineReturn;
+      }
     };
-    place();return globalThis.__agpaInlineReturn.status();
+    place();
+    syncConversations();
+    return globalThis.__agpaInlineReturn.status();
   }
   async function isolated(code){
     if(!tracked)return null;
     return globalThis.electronNative.executeJavaScriptInIsolatedWorld(tracked.getWebContentsId(),WORLD,code);
+  }
+  function isTrustedGeminiGuest(){
+    if(!tracked)return false;
+    try{return new URL(tracked.getURL()).origin==='https://gemini.google.com';}
+    catch{return false;}
   }
   async function inject(){
     if(destroyed||!tracked)return;
@@ -161,9 +875,33 @@
     try{
       const url=new URL(tracked.getURL());
       const hasTopToggle=!!document.querySelector('[data-agpa-open-gemini]');
-      if(url.origin!=='https://gemini.google.com'){installed=false;fallback.hidden=hasTopToggle;return;}
+      if(url.origin!=='https://gemini.google.com'){
+        installed=false;
+        fallback.hidden=hasTopToggle;
+        globalThis.__AGGeminiOrigin?.setConversationTitle?.('');
+        return;
+      }
       const wasInstalled=installed;
-      const result=await isolated(`(${installInGuest.toString()})(${JSON.stringify({icon,signal,returnLabel:i18n.t('Return to Antigravity'),toggleShortcut,hideButton:hasTopToggle})},${shortcutFactory.toString()},${externalURL.toString()})`);
+      const sw=currentSwitchState();
+      // Only apply visual restyle & hide Gemini's native sidebar in docked split mode
+      // (or while prewarming off-screen). Opening via the top-right Gemini button restores
+      // the full-screen native Gemini experience!
+      const applyRestyleNow=restyleEnabled&&sidebarLimit!==0&&(sw.docked||sw.prewarmed);
+      const guestConfig={
+        icon,
+        signal,
+        returnLabel:i18n.t('Return to Antigravity'),
+        toggleShortcut,
+        hideButton:hasTopToggle,
+        restyle:applyRestyleNow,
+        syncTheme:restyleEnabled,
+        sidebarLimit,
+        showFullSidebar:sw.visible&&!sw.docked?true:showFullSidebar,
+        prewarmed:sw.prewarmed,
+        visible:sw.visible,
+        theme:readHostTheme()
+      };
+      const result=await isolated(`(${installInGuest.toString()})(${JSON.stringify(guestConfig)},${shortcutFactory.toString()},${externalURL.toString()})`);
       installed=!!result?.installed||hasTopToggle;fallback.hidden=hasTopToggle||installed;
       if(!wasInstalled&&document.querySelector('[data-agpa-gemini][open]')){
         tracked?.focus?.();
@@ -182,9 +920,67 @@
     for(const remove of unbind)remove();unbind.length=0;
     tracked=guest;installed=false;fallback.hidden=false;
     const listen=(type,fn)=>{guest.addEventListener(type,fn);unbind.push(()=>guest.removeEventListener(type,fn));};
-    listen('dom-ready',inject);listen('did-navigate',inject);listen('did-navigate-in-page',inject);
+    listen('dom-ready',()=>{lastRefreshAt=Date.now();inject();});listen('did-navigate',inject);listen('did-navigate-in-page',inject);
+    listen('did-fail-load',event=>{
+      // Ignore normal redirect aborts (-3 ERR_ABORTED) and subframe failures so the spinner stays active while Gemini loads.
+      if(event?.isMainFrame===false||event?.errorCode===-3)return;
+      globalThis.__AGGeminiSidebar?.setSyncing?.(false);
+    });
     listen('console-message',event=>{
       if(event.message===signal){returnToApp();return;}
+      if(event.message.startsWith(signal+':title:')){
+        try{if(new URL(guest.getURL()).origin!=='https://gemini.google.com')return;
+          const nextTitle=JSON.parse(event.message.slice((signal+':title:').length));
+          if(typeof nextTitle==='string')globalThis.__AGGeminiOrigin?.setConversationTitle?.(nextTitle);
+        }catch{}
+        return;
+      }
+      if(event.message.startsWith(signal+':chats:')){
+        try{if(new URL(guest.getURL()).origin!=='https://gemini.google.com')return;
+          const parsed=JSON.parse(event.message.slice((signal+':chats:').length));
+          if(parsed&&Array.isArray(parsed.items)){
+            const cleanItems=parsed.items.slice(0,2000).filter(it=>it&&typeof it.title==='string').map(it=>({
+              id:typeof it.id==='string'?it.id:'',
+              href:typeof it.href==='string'&&it.href.startsWith('https://gemini.google.com/')?it.href:null,
+              title:it.title.slice(0,160),
+              pinned:!!it.pinned,
+              index:Number.isInteger(it.index)?it.index:0
+            }));
+            // Keep previously synced non-empty items if Gemini's drawer temporarily unhydrates
+            // (e.g. during window resize or initial boot), unless the user is signed out.
+            const isReady=!!parsed.ready||cleanItems.length>0||!!parsed.signedOut;
+            const keepPrevious=!cleanItems.length&&!parsed.signedOut&&(!isReady||lastSnapshot.items.length>0);
+            if(isReady){
+              lastRefreshAt=Date.now();
+              globalThis.__AGGeminiSwitch?.markFirstLoadReady?.();
+            }
+            lastSnapshot={
+              signedOut:!!parsed.signedOut,
+              activeId:typeof parsed.activeId==='string'?parsed.activeId:'',
+              items:keepPrevious?lastSnapshot.items:cleanItems,
+              ready:isReady
+            };
+            globalThis.__AGGeminiSidebar?.setSnapshot?.(lastSnapshot);
+            // Silently preload the first live conversation while hidden so opening it is instant.
+            if(!preloadedFirstChat&&cleanItems.length>0&&sidebarLimit!==0){
+              const sw=currentSwitchState();
+              if(!sw.visible){
+                preloadedFirstChat=true;
+                const first=cleanItems[0];
+                const curUrl=(()=>{try{return guest.getURL()||'';}catch{return '';}})();
+                const alreadyOnFirst=!!(first.id&&!first.id.startsWith('dom:')&&(parsed.activeId===first.id||curUrl.endsWith('/'+first.id)));
+                if(!alreadyOnFirst){
+                  isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').then(safe=>{
+                    if(!safe||destroyed||currentSwitchState().visible)return;
+                    return isolated(`globalThis.__agpaInlineReturn?.openConversation?.(${JSON.stringify(first)})`);
+                  }).catch(()=>{});
+                }
+              }
+            }
+          }
+        }catch{}
+        return;
+      }
       if(!event.message.startsWith(signal+':external:'))return;
       try{if(new URL(guest.getURL()).origin!=='https://gemini.google.com')return;
         const url=externalURL(JSON.parse(event.message.slice((signal+':external:').length)));
@@ -193,21 +989,196 @@
     });
     inject();
   }
+  async function refreshConversations({force=false}={}){
+    if(destroyed||sidebarLimit===0||refreshInFlight)return {ok:false,reloaded:false};
+    track();
+    if(!isTrustedGeminiGuest()){
+      if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(false);
+      return {ok:false,reloaded:false};
+    }
+    const sw=currentSwitchState();
+    if(!force){
+      if(sw.visible||document.visibilityState==='hidden')return {ok:false,reloaded:false};
+      if(Date.now()-lastRefreshAt<AUTO_REFRESH_MIN_GAP_MS)return {ok:false,reloaded:false};
+    }
+    refreshInFlight=true;
+    let reloaded=false;
+    try{
+      if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(true,{minDuration:550,safetyMs:90000});
+      await isolated('globalThis.__agpaInlineReturn?.syncNow?.()').catch(()=>{});
+      const safe=!!(await isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').catch(()=>false));
+      if(!safe)return {ok:true,reloaded:false,reason:'busy'};
+      lastRefreshAt=Date.now();
+      if(typeof tracked.reload==='function'){
+        globalThis.__AGGeminiSidebar?.setSyncing?.(true,{minDuration:force?550:0,safetyMs:90000});
+        tracked.reload();
+        reloaded=true;
+        return {ok:true,reloaded:true};
+      }
+      return {ok:true,reloaded:false};
+    }finally{
+      refreshInFlight=false;
+      if(!reloaded&&force)globalThis.__AGGeminiSidebar?.setSyncing?.(false);
+    }
+  }
+  const onViewChange=()=>{
+    if(destroyed)return;
+    inject();
+    const sw=currentSwitchState();
+    if(!sw.visible&&isTrustedGeminiGuest()){
+      isolated('globalThis.__agpaInlineReturn?.syncNow?.()').catch(()=>{});
+    }
+  };
+  const onWindowFocus=()=>{
+    if(destroyed)return;
+    refreshConversations({force:false}).catch(()=>{});
+  };
+  document.addEventListener('agpa:gemini-view-change',onViewChange);
+  window.addEventListener('focus',onWindowFocus);
+  refreshTimer=setInterval(()=>{
+    if(!destroyed)refreshConversations({force:false}).catch(()=>{});
+  },AUTO_REFRESH_INTERVAL_MS);
   const observer=new MutationObserver(track);observer.observe(document.body,{subtree:true,childList:true});
+  const scheduleThemeSync=()=>{
+    if(destroyed||themeTimer)return;
+    themeTimer=setTimeout(()=>{themeTimer=null;inject();},120);
+  };
+  const themeObserver=new MutationObserver(scheduleThemeSync);
+  themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['class','style','data-theme']});
+  themeObserver.observe(document.body,{attributes:true,attributeFilter:['class','style','data-theme']});
+  const colorSchemeMedia=typeof globalThis.matchMedia==='function'?globalThis.matchMedia('(prefers-color-scheme: dark)'):null;
+  colorSchemeMedia?.addEventListener?.('change',scheduleThemeSync);
   const untranslate=i18n.subscribe(inject);
   const api=globalThis.__AGGeminiInline={
     version:VERSION,
     async focusInput(){
-      if(destroyed||!tracked)return false;
-      try{
-        if(new URL(tracked.getURL()).origin!=='https://gemini.google.com')return false;
-        return !!(await isolated('globalThis.__agpaInlineReturn?.focusInput?.()'));
-      }catch{return false;}
+      if(destroyed||!isTrustedGeminiGuest())return false;
+      try{return !!(await isolated('globalThis.__agpaInlineReturn?.focusInput?.()'));}
+      catch{return false;}
     },
+    async openConversation(spec){
+      if(destroyed)return false;
+      preloadedFirstChat=true;
+      globalThis.__AGLibrary?.close?.();
+      globalThis.__AGGeminiSwitch?.open?.({mode:'docked'});
+      track();
+      const targetHref=typeof spec?.href==='string'&&spec.href.startsWith('https://gemini.google.com/')?spec.href:null;
+      const targetId=typeof spec?.id==='string'&&spec.id&&!spec.id.startsWith('dom:')?spec.id:'';
+      if(!isTrustedGeminiGuest()){
+        if(tracked&&targetHref){
+          const currentSrc=tracked.getAttribute?.('src')||tracked.src||'';
+          if(currentSrc!==targetHref)tracked.src=targetHref;
+          return true;
+        }
+        return false;
+      }
+      try{
+        const curUrl=tracked.getURL?.()||'';
+        if(targetId&&(curUrl.endsWith('/app/'+targetId)||curUrl.includes('/app/'+targetId+'?')||curUrl.includes('/app/'+targetId+'#'))){
+          return true;
+        }
+      }catch{}
+      try{return !!(await isolated(`globalThis.__agpaInlineReturn?.openConversation?.(${JSON.stringify(spec||{})})`));}
+      catch{return false;}
+    },
+    async newChat(){
+      if(destroyed)return false;
+      preloadedFirstChat=true;
+      globalThis.__AGLibrary?.close?.();
+      globalThis.__AGGeminiSwitch?.open?.({mode:'docked'});
+      track();
+      if(!isTrustedGeminiGuest()){
+        if(tracked){tracked.src='https://gemini.google.com/app';return true;}
+        return false;
+      }
+      try{return !!(await isolated('globalThis.__agpaInlineReturn?.newChat?.()'));}
+      catch{return false;}
+    },
+    async openQuickLink(kind){
+      if(destroyed)return false;
+      globalThis.__AGLibrary?.close?.();
+      globalThis.__AGGeminiSwitch?.open?.({mode:'docked'});
+      track();
+      if(kind==='notebooks'){
+        if(!showFullSidebar){showFullSidebar=true;await inject();globalThis.__AGGeminiSidebar?.setFullSidebarShown?.(true);}
+      }
+      if(!isTrustedGeminiGuest()){
+        const urls={library:'https://gemini.google.com/mystuff',scheduled:'https://gemini.google.com/scheduled',gems:'https://gemini.google.com/gems/view',notebooks:'https://gemini.google.com/app'};
+        if(tracked&&urls[kind]){tracked.src=urls[kind];return true;}
+        return false;
+      }
+      try{return !!(await isolated(`globalThis.__agpaInlineReturn?.openQuickLink?.(${JSON.stringify(kind)})`));}
+      catch{return false;}
+    },
+    async conversationAction(spec){
+      if(destroyed||!spec?.action)return {ok:false,reason:'invalid'};
+      if(spec.action==='rename'||spec.action==='delete'){
+        globalThis.__AGLibrary?.close?.();
+        globalThis.__AGGeminiSwitch?.open?.({mode:'docked'});
+      }
+      track();
+      if(!isTrustedGeminiGuest())return {ok:false,reason:'not_ready'};
+      try{
+        const res=await isolated(`globalThis.__agpaInlineReturn?.conversationAction?.(${JSON.stringify(spec)})`);
+        return res&&typeof res==='object'?res:{ok:false,reason:'failed'};
+      }catch{return {ok:false,reason:'failed'};}
+    },
+    async loadMoreConversations(){
+      if(destroyed||!isTrustedGeminiGuest())return {ok:false};
+      try{
+        const res=await isolated('globalThis.__agpaInlineReturn?.loadMoreConversations?.()');
+        return res&&typeof res==='object'?res:{ok:false};
+      }catch{return {ok:false};}
+    },
+    refreshConversations,
     async setShortcut(value){if(toggleShortcut===value)return;toggleShortcut=value;await inject();},
+    async setSidebarLimit(limit){
+      const next=normalizeLimit(limit);
+      if(sidebarLimit===next)return;
+      sidebarLimit=next;
+      if(sidebarLimit===0)showFullSidebar=false;
+      await inject();
+    },
+    async setRestyle(enabled){
+      const next=enabled!==false;
+      if(restyleEnabled===next)return;
+      restyleEnabled=next;
+      await inject();
+    },
+    async setShowFullSidebar(show){
+      const next=!!show;
+      if(showFullSidebar===next)return;
+      showFullSidebar=next;
+      globalThis.__AGGeminiSidebar?.setFullSidebarShown?.(showFullSidebar);
+      await inject();
+    },
+    async toggleFullSidebar(){
+      globalThis.__AGLibrary?.close?.();
+      globalThis.__AGGeminiSwitch?.open?.({mode:'docked'});
+      await api.setShowFullSidebar(!showFullSidebar);
+      return showFullSidebar;
+    },
+    isFullSidebarShown(){return showFullSidebar;},
+    getSnapshot(){return lastSnapshot;},
     async reapply(){if(!css.isConnected)document.head.append(css);track();await inject();},
-    status(){return{version:VERSION,toolbarRemoved:!!css.isConnected,guestButtonInstalled:installed,guestTracked:!!tracked};},
-    async destroy(){destroyed=true;untranslate();observer.disconnect();for(const remove of unbind)remove();try{await isolated('globalThis.__agpaInlineReturn?.destroy()');}catch{}fallback.removeEventListener('click',returnToApp);fallback.remove();css.remove();if(globalThis.__AGGeminiInline===api)delete globalThis.__AGGeminiInline;}
+    status(){return{version:VERSION,toolbarRemoved:!!css.isConnected,guestButtonInstalled:installed,guestTracked:!!tracked,sidebarLimit,restyleEnabled,showFullSidebar};},
+    async destroy(){
+      destroyed=true;
+      if(themeTimer){clearTimeout(themeTimer);themeTimer=null;}
+      if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null;}
+      document.removeEventListener('agpa:gemini-view-change',onViewChange);
+      window.removeEventListener('focus',onWindowFocus);
+      untranslate();
+      observer.disconnect();
+      themeObserver.disconnect();
+      colorSchemeMedia?.removeEventListener?.('change',scheduleThemeSync);
+      for(const remove of unbind)remove();
+      try{await isolated('globalThis.__agpaInlineReturn?.destroy()');}catch{}
+      fallback.removeEventListener('click',returnToApp);
+      fallback.remove();
+      css.remove();
+      if(globalThis.__AGGeminiInline===api)delete globalThis.__AGGeminiInline;
+    }
   };
   track();
 })();

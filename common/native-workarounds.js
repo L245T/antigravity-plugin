@@ -1,7 +1,7 @@
 /* Optional, reversible workarounds for known upstream Antigravity UI bugs. */
 (() => {
   "use strict";
-  const VERSION = "1.1.3";
+  const VERSION = "1.1.4";
   const initialEnabled = globalThis.__AGPA_NATIVE_WORKAROUNDS__ !== false;
   delete globalThis.__AGPA_NATIVE_WORKAROUNDS__;
   const initialFunctionalEnabled =
@@ -1416,32 +1416,6 @@
     dismissSnowButton();
   }
 
-  function hasNativeSidebarContextMenu(el) {
-    const showContextMenu =
-      globalThis.window?.electronNative?.showContextMenu ??
-      globalThis.electronNative?.showContextMenu;
-    if (typeof showContextMenu !== "function") return false;
-    // Antigravity 2.38+ wraps sidebar conversation rows and project headers in
-    // its native context-menu provider (FI) with an onContextMenu React handler.
-    // When React props exist on the chain, require an actual handler so older
-    // builds without native sidebar context menus still keep the fallback.
-    let cur = el;
-    let sawReactProps = false;
-    for (let depth = 0; depth < 4 && cur && cur !== document.body; depth++) {
-      const propsKey = Object.keys(cur).find((k) =>
-        k.startsWith("__reactProps$"),
-      );
-      if (propsKey) {
-        sawReactProps = true;
-        if (typeof cur[propsKey]?.onContextMenu === "function") {
-          return true;
-        }
-      }
-      cur = cur.parentElement;
-    }
-    return !sawReactProps;
-  }
-
   function handleContextMenu(event) {
     if (!enabled || destroyed) return;
     const target =
@@ -1452,19 +1426,15 @@
     let trigger = null;
     const convoRow = target.closest?.("[data-testid=conversation-row-sidebar]");
     if (convoRow) {
-      if (!hasNativeSidebarContextMenu(convoRow)) {
-        trigger = findRowMenuTrigger(convoRow, null);
-      }
+      trigger = findRowMenuTrigger(convoRow, null);
     } else {
       const projectHeader = target.closest?.("[data-testid=project-header]");
       if (projectHeader) {
-        if (!hasNativeSidebarContextMenu(projectHeader)) {
-          trigger = findProjectMenuTrigger(projectHeader, target);
-        }
+        trigger = findProjectMenuTrigger(projectHeader, target);
       } else {
         const section = target.closest?.("[data-sidebar-section-drop-id]");
         const header = section?.querySelector?.("[data-testid=project-header]");
-        if (header && !hasNativeSidebarContextMenu(header)) {
+        if (header) {
           trigger = findProjectMenuTrigger(header, target);
         }
       }
@@ -1476,20 +1446,30 @@
       return;
     }
 
-    // Right-click inside the top snow animation area above the composer reveals "Hide snow"
+    // Right-click inside the top snow animation area (or 2.38+ snow ridge hit target)
+    // above the composer reveals the localized "Hide snow" button instead of an English NSMenu.
+    const snowRidgeHit = target.closest?.(
+      "[data-testid=holiday-snow-ridge-hit]",
+    );
     if (
-      target.closest?.(
+      !snowRidgeHit &&
+      (target.closest?.(
         "button,[role=button],[data-testid=project-selector-trigger],a,code,pre,img,video",
       ) ||
-      isTargetInComposerHeaderBar(target) ||
-      globalThis.getSelection?.()?.toString?.().trim()
+        isTargetInComposerHeaderBar(target) ||
+        globalThis.getSelection?.()?.toString?.().trim())
     ) {
       return;
     }
     const snowButtons = scanSnowButtons();
-    const matchedSnow = snowButtons.find((btn) =>
-      isInSnowAnimationZone(event, btn),
+    const overlay = snowRidgeHit?.closest?.(
+      "[data-testid=holiday-snow-overlay]",
     );
+    const matchedSnow = snowRidgeHit
+      ? snowButtons.find((btn) => overlay?.contains?.(btn)) ||
+        snowButtons[0] ||
+        null
+      : snowButtons.find((btn) => isInSnowAnimationZone(event, btn));
     if (!matchedSnow) return;
     event.preventDefault();
     event.stopImmediatePropagation();

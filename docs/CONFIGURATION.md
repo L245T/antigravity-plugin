@@ -31,8 +31,10 @@
 - **启动(Startup)**：
   - **启动视图(Start in)**：可选择Antigravity、Gemini或**记住上次视图**（跨窗口共享并在重启后保留）。
   - **登录时启动(Launch at desktop sign-in)**：配置开机/登录桌面时是否自动启动应用（macOS通过`~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`管理；Linux通过`~/.config/autostart/`管理；Windows通过用户启动文件夹快捷方式管理）。
-  - **后台预热Gemini(Preload Gemini in background)**：默认开启。应用启动后在后台静默加载内嵌Gemini页面，首次点击顶部Gemini按钮时无需等待5–10秒冷启动。
-  - **修复原版已知界面问题**：默认开启，修复macOS大图预览顶栏拖动、内联确认卡卸载后视口错位、旧版侧边栏右击菜单兜底及悬停「隐藏飘雪」浮窗；详见[原版已知问题追踪与退场策略](NATIVE_WORKAROUNDS.md)。
+  - **后台预热Gemini(Preload Gemini in background)**：默认开启。应用启动后在后台静默预热内嵌Gemini页面（有缓存时直接静默预加载第一条对话，冷启动尚未完成时在右侧浮出「首次加载可能比较久…」提示），首次点击时显著缩短等待。
+  - **侧边栏Gemini对话(Gemini sidebar conversations)**：默认选择**动态（不限数量）**，也可按需设为前5/10/20/30条或禁用。在Antigravity左侧栏`项目`上方独立挂载可折叠的**Gemini对话**区块（默认展示3条高度，底部支持拖拽分隔线调节并双击重置），支持滚动动态加载、悬停手动刷新`↻`与安全后台自动刷新（避开草稿输入与生成中状态），右键或`⋯`可执行打开、置顶、重命名与删除；本地以`0o600`权限持久化最近50条标题/链接缓存（`gemini-sidebar-cache.json`，退出登录自动清空），启动秒显缓存并通过`↻`转圈提示后台同步中。
+  - **匹配Gemini工作区风格(Match Gemini workspace style)**：默认开启。点击左侧栏Gemini对话进入**融合双栏模式**（保留Antigravity左侧栏与顶部`Gemini`按钮，隐藏右侧重复内嵌边栏与「下载应用」按钮、保留新建对话渐变光晕与输入框模型选择器）；同时在融合双栏与原生全屏两种模式下实时同步Antigravity的浅色/深色/跟随系统主题（不刷新页面、不丢失草稿）。
+  - **修复原版已知界面问题**：默认开启，修复macOS大图预览顶栏拖动、内联确认卡卸载后视口错位、侧边栏右击菜单兜底（在Antigravity 2.38.0上仍保持启用）及雪脊区域右击才显露「隐藏飘雪」；详见[原版已知问题追踪与退场策略](NATIVE_WORKAROUNDS.md)。
   - **修复原版已知功能问题**：默认开启，修复排队模式下遇到模型提问时发消息误取消提问并绕过排队的问题；详见[原版已知问题追踪与退场策略](NATIVE_WORKAROUNDS.md)。
   - **新建页本地用量概览卡片**：默认开启，在新建对话页居中展示6项本地KPI、正方形活跃热力图与名著换算（窗口高度不足`550px`时自动隐藏以始终保留输入框）；点击侧边栏**查看用量**可进入完整53周用量仪表盘，悬停弹出实时配额浮卡。
 - **插件更新(Plugin updates)**：控制是否自动检查/安装更新、立即检查更新，以及一键启用/暂停插件。
@@ -60,9 +62,9 @@
 
 Gemini运行在独立的持久化WebView会话中。用户点击的外部链接会在系统默认浏览器打开，而Google登录跳转保留在嵌入式会话内，不会导入浏览器Cookie或密码，也不复用原生Antigravity凭据。
 
-顶部栏提供与原生按钮风格一致的**Gemini / Antigravity**切换按钮：
-- 在Antigravity视图下显示**Gemini**，点击后切入内嵌Gemini视图；
-- 切入Gemini视图后，顶部按钮自动变为**Antigravity**，点击即可返回（同时自动隐藏页面内多余的悬浮返回按钮），双方视图均保持挂载状态，未发送草稿不会丢失。
+顶部栏提供与原生按钮风格一致的**Gemini / Antigravity**切换按钮，并与左侧栏**Gemini对话**区分两种互补视图模式：
+- **融合双栏模式**：从左侧栏点击任意Gemini对话或`+`新建按钮时，Antigravity左侧栏保持可见，右侧以隔离`<webview>`承载真实Gemini页面，顶部面包屑同步显示`Gemini / 当前对话标题`，右上角按钮仍保持**Gemini**（任务栏图标保持Antigravity）；
+- **原生全屏Gemini模式**：点击右上角**Gemini**按钮（无论是从Antigravity还是融合双栏模式）均切入100%全屏原生Gemini视图（展示Gemini原生侧栏并同步客户端深/浅色主题），右上角按钮变为**Antigravity**，点击即可返回；双方视图均保持挂载状态，未发送草稿不会丢失。
 
 网页安全策略、上下文隔离与沙盒均保持启用，Gemini页面无法访问Node.js、Antigravity预加载API或本地设置桥接接口。
 

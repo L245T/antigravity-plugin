@@ -279,8 +279,9 @@ test("native-workarounds redirects sidebar row right-click to the row's three-do
   assert.equal(projPrevented, true);
   assert.equal(projClicked, 1);
 
-  // Antigravity 2.38+ provides electronNative.showContextMenu + FI wrapper onContextMenu:
-  // sidebar right-click must yield to the native OS context menu instead of hijacking it.
+  // Even on Antigravity 2.38+ where electronNative.showContextMenu + FI wrapper exist,
+  // enabled nativeWorkarounds redirects sidebar right-click to the localized DOM three-dots menu
+  // (preserving Chinese i18n and custom project Edit), while disabling restores the OS NSMenu.
   f.context.electronNative = { showContextMenu: () => Promise.resolve(null) };
   let nativeMenuClicked = 0;
   const nativeMoreBtn = {
@@ -300,40 +301,34 @@ test("native-workarounds redirects sidebar row right-click to the row's three-do
     __reactProps$test: { onContextMenuCapture: () => {} },
     querySelector: (sel) => (sel.includes('aria-haspopup="menu"') ? nativeMoreBtn : null),
   };
-  let yieldedPrevented = false;
+  let redirectedOn238 = false;
   onContextMenu({
     target: {
       nodeType: 1,
       closest: (sel) => (sel.includes("conversation-row-sidebar") ? nativeRow : null),
     },
     preventDefault() {
-      yieldedPrevented = true;
+      redirectedOn238 = true;
     },
     stopImmediatePropagation() {},
   });
-  assert.equal(yieldedPrevented, false);
-  assert.equal(nativeMenuClicked, 0);
+  assert.equal(redirectedOn238, true);
+  assert.equal(nativeMenuClicked, 1);
 
-  // Older Antigravity Electron builds with React props but NO native onContextMenu on the row
-  // still receive the three-dots fallback.
-  const legacyRow = {
-    nodeType: 1,
-    parentElement: f.context.document.body,
-    __reactProps$test: { onMouseEnter: () => {} },
-    querySelector: (sel) => (sel.includes('aria-haspopup="menu"') ? nativeMoreBtn : null),
-  };
-  let legacyPrevented = false;
+  // Turning off nativeWorkarounds lets Antigravity 2.38+'s native OS NSMenu open untouched.
+  f.api.setEnabled(false);
+  let offOn238 = false;
   onContextMenu({
     target: {
       nodeType: 1,
-      closest: (sel) => (sel.includes("conversation-row-sidebar") ? legacyRow : null),
+      closest: (sel) => (sel.includes("conversation-row-sidebar") ? nativeRow : null),
     },
     preventDefault() {
-      legacyPrevented = true;
+      offOn238 = true;
     },
     stopImmediatePropagation() {},
   });
-  assert.equal(legacyPrevented, true);
+  assert.equal(offOn238, false);
   assert.equal(nativeMenuClicked, 1);
   f.api.destroy();
 });

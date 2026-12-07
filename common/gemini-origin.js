@@ -4,7 +4,7 @@
  */
 (() => {
   "use strict";
-  const VERSION = "1.1.2";
+  const VERSION = "1.1.3";
   if (globalThis.__AGGeminiOrigin?.version === VERSION) return;
   globalThis.__AGGeminiOrigin?.destroy();
   const classify = globalThis.__AGPAClassifyGuestURL;
@@ -15,6 +15,23 @@
     removers = [],
     stopped = false;
   let identity = classify(null);
+  let pageTitle = "";
+  let conversationTitle = "";
+  function cleanGeminiTitle(raw) {
+    if (typeof raw !== "string") return "";
+    let s = raw.replace(/\s+/g, " ").trim();
+    if (!s || /^https?:\/\//i.test(s)) return "";
+    s = s
+      .replace(/^(?:Google\s+)?Gemini\s*[-–—|·:]\s*/i, "")
+      .replace(/\s*[-–—|·:]\s*(?:Google\s+)?Gemini$/i, "")
+      .trim();
+    if (!s || /^(?:Google\s+)?Gemini$/i.test(s)) return "";
+    return s.length > 160 ? `${s.slice(0, 159)}…` : s;
+  }
+  function activeConversationTitle() {
+    if (!identity.trusted) return "";
+    return conversationTitle || pageTitle || "";
+  }
   const strip = document.createElement("div");
   strip.className = "agpa-guest-identity";
   strip.setAttribute("role", "status");
@@ -160,7 +177,16 @@
     } catch {
       /* Guest may not be attached yet. */
     }
-    identity = classify(url);
+    const nextIdentity = classify(url);
+    if (!nextIdentity.trusted) {
+      pageTitle = "";
+      conversationTitle = "";
+    } else {
+      try {
+        pageTitle = cleanGeminiTitle(guest.getTitle?.());
+      } catch {}
+    }
+    identity = nextIdentity;
     paint();
   }
   function detach() {
@@ -172,6 +198,8 @@
     dialog = null;
     strip.remove();
     identity = classify(null);
+    pageTitle = "";
+    conversationTitle = "";
   }
   function adopt() {
     if (stopped) return;
@@ -204,7 +232,17 @@
       closeEditMenu();
       identity = classify(event.url);
       if (identity.trusted) identity = classify(null);
+      pageTitle = "";
+      conversationTitle = "";
       paint();
+    });
+    on("page-title-updated", (event) => {
+      if (!identity.trusted) return;
+      const next = cleanGeminiTitle(event?.title);
+      if (next !== pageTitle) {
+        pageTitle = next;
+        paint();
+      }
     });
     for (const name of [
       "did-navigate",
@@ -233,12 +271,29 @@
   const unsubscribe = i18n.subscribe(paint);
   globalThis.__AGGeminiOrigin = {
     version: VERSION,
-    status: () => ({
-      ...identity,
-      title: identity.trusted
-        ? "Google Gemini"
-        : `${i18n.t(identity.label)}${identity.origin ? ` — ${identity.origin}` : ""}`,
-    }),
+    setConversationTitle(raw) {
+      if (!identity.trusted) {
+        conversationTitle = "";
+        return;
+      }
+      const next = cleanGeminiTitle(raw);
+      if (next !== conversationTitle) {
+        conversationTitle = next;
+        paint();
+      }
+    },
+    status: () => {
+      const chatTitle = activeConversationTitle();
+      return {
+        ...identity,
+        conversationTitle: chatTitle,
+        title: identity.trusted
+          ? chatTitle
+            ? `Gemini / ${chatTitle}`
+            : "Google Gemini"
+          : `${i18n.t(identity.label)}${identity.origin ? ` — ${identity.origin}` : ""}`,
+      };
+    },
     destroy() {
       stopped = true;
       observer.disconnect();

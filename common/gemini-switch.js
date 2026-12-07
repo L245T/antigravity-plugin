@@ -1,16 +1,28 @@
 /* Same-window Gemini guest. The native Antigravity page stays mounted. */
 (() => {
   "use strict";
-  const VERSION = "1.2.4";
+  const VERSION = "1.2.9";
   const i18n = globalThis.__AGPAI18n;
   const icons = globalThis.__AGPA_SWITCH_ASSETS__;
   const css = globalThis.__AGPA_GEMINI_CSS__;
   let prewarmEnabled = globalThis.__AGPA_GEMINI_PREWARM__ !== false;
+  let dockedAllowed = globalThis.__AGPA_GEMINI_DOCKED__ !== false;
+  const rawInitialURL = globalThis.__AGPA_GEMINI_INITIAL_URL__;
+  let viewMode = "native";
   delete globalThis.__AGPA_GEMINI_CSS__;
   delete globalThis.__AGPA_SWITCH_ASSETS__;
   delete globalThis.__AGPA_GEMINI_PREWARM__;
+  delete globalThis.__AGPA_GEMINI_DOCKED__;
+  delete globalThis.__AGPA_GEMINI_INITIAL_URL__;
+  const GEMINI_APP_URL =
+    /^https:\/\/gemini\.google\.com\/(?:u\/\d+\/)?app\/[a-zA-Z0-9_-]{4,}$/;
+  const initialURL =
+    typeof rawInitialURL === "string" && GEMINI_APP_URL.test(rawInitialURL)
+      ? rawInitialURL
+      : null;
   if (globalThis.__AGGeminiSwitch?.version === VERSION) {
     globalThis.__AGGeminiSwitch.setPrewarm?.(prewarmEnabled);
+    globalThis.__AGGeminiSwitch.setDocked?.(dockedAllowed);
     return;
   }
   globalThis.__AGGeminiSwitch?.destroy();
@@ -24,12 +36,19 @@
     dialog = null,
     guest = null,
     ready = false,
+    guestLoading = false,
+    firstLoadComplete = false,
+    firstLoadHint = null,
+    firstLoadTimer = null,
     opener = null,
     prewarmTimer = null,
     focusTimer = null,
     focusRaf = null,
     lastURL = GEMINI,
-    lastError = null;
+    lastError = null,
+    lastZoom = 1,
+    observedSidebar = null,
+    observedRail = null;
   let statusText = null,
     originText = null,
     back = null,
@@ -63,19 +82,22 @@
   document.head.append(styles);
   function syncButton() {
     if (!button || !buttonIcon || !buttonLabel) return;
-    const inGemini = !!dialog?.open;
-    button.setAttribute("data-agpa-view", inGemini ? "gemini" : "antigravity");
-    buttonIcon.src = inGemini ? icons.antigravity : icons.gemini;
-    buttonLabel.textContent = inGemini ? "Antigravity" : "Gemini";
+    const inFullGemini = !!dialog?.open && !isDockedActive();
+    button.setAttribute(
+      "data-agpa-view",
+      inFullGemini ? "gemini" : "antigravity",
+    );
+    buttonIcon.src = inFullGemini ? icons.antigravity : icons.gemini;
+    buttonLabel.textContent = inFullGemini ? "Antigravity" : "Gemini";
     i18n.set(
       button,
-      inGemini ? "Return to Antigravity" : "Open Gemini in this window",
+      inFullGemini ? "Return to Antigravity" : "Open Gemini in this window",
       {},
       "aria-label",
     );
     i18n.set(
       button,
-      inGemini ? "Return to Antigravity" : "Gemini",
+      inFullGemini ? "Return to Antigravity" : "Gemini",
       {},
       "title",
     );
@@ -106,14 +128,126 @@
     }
     return bottom >= 28 && bottom <= 64 ? bottom : 0;
   }
-  function syncTopOffset() {
+  function isDockedActive() {
+    return dockedAllowed && viewMode === "docked";
+  }
+  function measureSidebarLeft() {
+    if (!isDockedActive()) return 0;
+    const layout =
+      typeof globalThis.__AGPAPrimaryLayout === "function"
+        ? globalThis.__AGPAPrimaryLayout(document)
+        : null;
+    const sidebar = layout?.panel || null;
+    const rail = document.querySelector("[data-agpa-rail]");
+    const railRect = rail?.getBoundingClientRect?.();
+    const railRight =
+      railRect && railRect.width > 1 && railRect.height > 1
+        ? railRect.right
+        : 0;
+    if (sidebar?.hasAttribute?.("data-agpa-hover-pane")) {
+      return Math.max(0, Math.round(railRight));
+    }
+    const sideRect = sidebar?.getBoundingClientRect?.();
+    const sideRight =
+      sideRect && sideRect.width > 1 && sideRect.height > 1
+        ? sideRect.right
+        : 0;
+    const measured = Math.max(sideRight, railRight);
+    if (measured > 0) return Math.round(measured);
+    const cssVar =
+      typeof getComputedStyle === "function" && document.documentElement
+        ? parseFloat(
+            getComputedStyle(document.documentElement).getPropertyValue(
+              "--sidebar-width",
+            ),
+          )
+        : NaN;
+    const toggleExpanded =
+      document
+        .querySelector('[data-testid="sidebar-toggle"]')
+        ?.getAttribute("aria-expanded") === "true";
+    if (toggleExpanded && Number.isFinite(cssVar) && cssVar > 0)
+      return Math.round(cssVar);
+    return 0;
+  }
+  const layoutResizeObserver =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver(() => syncBounds())
+      : null;
+  function observeSidebarLayout() {
+    if (!layoutResizeObserver || destroyed) return;
+    const layout =
+      typeof globalThis.__AGPAPrimaryLayout === "function"
+        ? globalThis.__AGPAPrimaryLayout(document)
+        : null;
+    const nextSidebar = layout?.panel || null;
+    const nextRail = document.querySelector("[data-agpa-rail]");
+    if (nextSidebar !== observedSidebar) {
+      if (observedSidebar) layoutResizeObserver.unobserve(observedSidebar);
+      observedSidebar = nextSidebar;
+      if (observedSidebar) layoutResizeObserver.observe(observedSidebar);
+    }
+    if (nextRail !== observedRail) {
+      if (observedRail) layoutResizeObserver.unobserve(observedRail);
+      observedRail = nextRail;
+      if (observedRail) layoutResizeObserver.observe(observedRail);
+    }
+  }
+  const DESKTOP_MIN_WIDTH = 980;
+  function syncGuestZoom() {
+    if (!guest || !ready || typeof guest.setZoomFactor !== "function") return;
+    if (!isDockedActive()) {
+      if (lastZoom !== 1) {
+        lastZoom = 1;
+        try {
+          guest.setZoomFactor(1);
+        } catch {}
+      }
+      return;
+    }
+    const rectW = guest.getBoundingClientRect?.().width || 0;
+    const width =
+      rectW > 1
+        ? rectW
+        : Math.max(0, (window.innerWidth || 0) - measureSidebarLeft());
+    const target =
+      width > 0 && width < DESKTOP_MIN_WIDTH
+        ? Math.max(
+            0.8,
+            Math.min(1, Number((width / DESKTOP_MIN_WIDTH).toFixed(3))),
+          )
+        : 1;
+    if (Math.abs(target - lastZoom) >= 0.005) {
+      lastZoom = target;
+      try {
+        guest.setZoomFactor(target);
+      } catch {}
+    }
+  }
+  function syncBounds() {
     if (!dialog) return;
+    observeSidebarLayout();
     const height = measureTitlebarHeight();
     if (height) {
       dialog.style.setProperty("--agpa-titlebar-height", `${height}px`);
     } else {
       dialog.style.removeProperty("--agpa-titlebar-height");
     }
+    if (isDockedActive()) {
+      dialog.setAttribute("data-agpa-docked", "");
+      const left = measureSidebarLeft();
+      dialog.style.setProperty("--agpa-gemini-left", `${left}px`);
+      if (left > 0) dialog.setAttribute("data-agpa-has-left", "");
+      else dialog.removeAttribute("data-agpa-has-left");
+    } else {
+      dialog.removeAttribute("data-agpa-docked");
+      dialog.removeAttribute("data-agpa-has-left");
+      dialog.style.removeProperty("--agpa-gemini-left");
+    }
+    syncGuestZoom();
+  }
+  function syncTopOffset() {
+    syncBounds();
   }
   function applyButton() {
     if (destroyed) return;
@@ -140,8 +274,8 @@
         buttonLabel,
       );
       listen(button, "click", () => {
-        if (dialog?.open) hide();
-        else open();
+        if (dialog?.open && !isDockedActive()) hide();
+        else open({ mode: "native" });
       });
       syncButton();
     }
@@ -327,13 +461,50 @@
       run();
     }, 80);
   }
+  function notifyViewChange() {
+    if (
+      typeof document.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"
+    ) {
+      document.dispatchEvent(
+        new CustomEvent("agpa:gemini-view-change", {
+          detail: {
+            visible: !!dialog?.open,
+            docked: isDockedActive(),
+            mode: viewMode,
+          },
+        }),
+      );
+    }
+  }
+  function syncFirstLoadHint() {
+    if (!firstLoadHint) return;
+    const show =
+      !destroyed &&
+      !firstLoadComplete &&
+      !!dialog?.open &&
+      (!ready || guestLoading);
+    firstLoadHint.hidden = !show;
+    if (show && !firstLoadTimer && typeof setTimeout === "function") {
+      firstLoadTimer = setTimeout(() => {
+        firstLoadTimer = null;
+        firstLoadComplete = true;
+        if (firstLoadHint) firstLoadHint.hidden = true;
+      }, 45000);
+    } else if (!show && firstLoadTimer) {
+      clearTimeout(firstLoadTimer);
+      firstLoadTimer = null;
+    }
+  }
   function hide() {
     if (!dialog?.open) return;
     try {
       guest?.blur?.();
     } catch {}
     dialog.close();
+    syncFirstLoadHint();
     syncButton();
+    notifyViewChange();
     // Do not remove the guest: its page, draft, and session survive switching.
     scheduleFocusNative();
   }
@@ -412,23 +583,50 @@
       "aria-label": "Google Gemini website",
     });
     // No preload, Node integration, popups, browser profile import, or page injection.
+    const firstLoadText = el("span", {});
+    i18n.set(firstLoadText, "First load may take a moment…");
+    firstLoadHint = el(
+      "div",
+      {
+        class: "agpa-gemini-first-load",
+        role: "status",
+        "aria-live": "polite",
+        "data-agpa-first-load-hint": "",
+        hidden: "",
+      },
+      el("span", {
+        class: "agpa-gemini-first-load-spinner",
+        "aria-hidden": "true",
+      }),
+      firstLoadText,
+    );
     listen(guest, "dom-ready", () => {
       ready = true;
       lastError = null;
+      syncGuestZoom();
       update();
+      syncFirstLoadHint();
       if (dialog?.open) scheduleFocusGemini();
     });
     listen(guest, "did-start-loading", () => {
+      guestLoading = true;
       i18n.set(statusText, "Loading…");
+      syncFirstLoadHint();
     });
     listen(guest, "did-stop-loading", () => {
+      guestLoading = false;
+      if (ready && !lastError) firstLoadComplete = true;
       if (!lastError) i18n.set(statusText, "");
       update();
+      syncFirstLoadHint();
     });
     listen(guest, "did-navigate", update);
     listen(guest, "did-navigate-in-page", update);
     listen(guest, "did-fail-load", (event) => {
       if (!event.isMainFrame || event.errorCode === -3) return;
+      guestLoading = false;
+      firstLoadComplete = true;
+      syncFirstLoadHint();
       lastError = `Could not load Gemini (${event.errorCode}). Try Reload or open in browser.`;
       i18n.set(
         statusText,
@@ -438,6 +636,9 @@
     });
     listen(guest, "render-process-gone", () => {
       ready = false;
+      guestLoading = false;
+      firstLoadComplete = false;
+      syncFirstLoadHint();
       i18n.set(
         statusText,
         "Gemini stopped. Return to Antigravity and reopen Gemini.",
@@ -467,10 +668,13 @@
       e.preventDefault();
       hide();
     });
-    dialog.append(bar, guest);
+    dialog.append(bar, guest, firstLoadHint);
     document.body.append(dialog);
     syncTopOffset();
-    guest.src = GEMINI;
+    guestLoading = true;
+    const startURL = dockedAllowed && initialURL ? initialURL : GEMINI;
+    lastURL = startURL;
+    guest.src = startURL;
   }
   function prewarm() {
     if (destroyed || !prewarmEnabled || dialog || guest) return;
@@ -482,27 +686,71 @@
     prewarmTimer = setTimeout(() => {
       prewarmTimer = null;
       prewarm();
-    }, 1200);
+    }, 300);
   }
-  function open() {
+  function open(options = {}) {
     if (destroyed) return;
+    const requested = options?.mode === "docked" ? "docked" : "native";
+    viewMode = requested === "docked" && dockedAllowed ? "docked" : "native";
     opener = document.activeElement;
     if (!dialog || !guest) {
       dialog?.remove();
       create();
     }
     dialog.removeAttribute("data-agpa-prewarm");
-    syncTopOffset();
+    syncBounds();
     if (!dialog.open) dialog.show();
+    syncFirstLoadHint();
     syncButton();
+    notifyViewChange();
     update();
     scheduleFocusGemini();
   }
-  listen(window, "resize", syncTopOffset);
-  const observer = new MutationObserver(applyButton);
-  observer.observe(document.body, { subtree: true, childList: true });
+  listen(window, "resize", syncBounds);
+  const onNativeSidebarClick = (event) => {
+    if (!dialog?.open || !isDockedActive() || event.button !== 0) return;
+    const target = event.target;
+    if (!target || typeof target.closest !== "function") return;
+    if (
+      target.closest("[data-agpa-gemini]") ||
+      target.closest("[data-agpa-gemini-sidebar]") ||
+      target.closest("[data-agpa-open-gemini]")
+    )
+      return;
+    if (
+      target.closest(
+        '[data-testid="sidebar-new-conversation-button"],[data-testid="automations-button"],[data-testid="plugins-button"],[data-testid="agpa-library-button"],[data-testid="settings-button"],[data-sidebar-row-id],[data-agpa-usage-trigger]',
+      )
+    ) {
+      hide();
+    }
+  };
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("click", onNativeSidebarClick, true);
+    listeners.push(() =>
+      document.removeEventListener("click", onNativeSidebarClick, true),
+    );
+  }
+  const observer = new MutationObserver(() => {
+    applyButton();
+    syncBounds();
+  });
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["aria-expanded", "data-agpa-hover-pane"],
+  });
   globalThis.__AGGeminiSwitch = {
     version: VERSION,
+    open,
+    hide,
+    setDocked(enabled) {
+      dockedAllowed = enabled !== false;
+      if (!dockedAllowed) viewMode = "native";
+      syncBounds();
+      notifyViewChange();
+    },
     setPrewarm(enabled) {
       prewarmEnabled = enabled !== false;
       if (prewarmEnabled) schedulePrewarm();
@@ -511,15 +759,24 @@
         prewarmTimer = null;
       }
     },
+    markFirstLoadReady() {
+      firstLoadComplete = true;
+      syncFirstLoadHint();
+    },
     status() {
       return {
         version: VERSION,
         buttonInstalled: !!button?.isConnected,
         visible: !!dialog?.open,
+        docked: isDockedActive(),
+        dockedAllowed,
+        mode: viewMode,
         guestCreated: !!guest,
         prewarmed: !!dialog?.hasAttribute("data-agpa-prewarm"),
         prewarmEnabled,
         ready,
+        firstLoadComplete,
+        initialURL,
         origin: (() => {
           try {
             return new URL(lastURL).origin;
@@ -538,6 +795,11 @@
         clearTimeout(prewarmTimer);
         prewarmTimer = null;
       }
+      if (firstLoadTimer) {
+        clearTimeout(firstLoadTimer);
+        firstLoadTimer = null;
+      }
+      layoutResizeObserver?.disconnect();
       observer.disconnect();
       for (const remove of listeners) remove();
       hide();

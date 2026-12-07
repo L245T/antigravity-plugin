@@ -9,6 +9,8 @@
     "common/daemon.cjs",
     "common/desktop-icon.cjs",
     "common/gemini-inline.js",
+    "common/gemini-sidebar-cache.cjs",
+    "common/gemini-sidebar.js",
     "common/gemini-switch.css",
     "common/gemini-switch.js",
     "common/i18n.js",

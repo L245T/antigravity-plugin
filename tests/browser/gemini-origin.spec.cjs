@@ -304,3 +304,91 @@ test("guest context menu delegates editing to the webview", async ({
   await expect(menu).toBeHidden();
   await expect(page.locator("dialog")).toBeVisible();
 });
+
+test("pane titlebar hides Antigravity title and syncs Gemini conversation title safely", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const titlebar = document.createElement("div");
+    titlebar.className = "flex w-full min-w-0 items-center justify-between";
+    const leftSlot = document.createElement("div");
+    leftSlot.className = "agy-layout-vars flex items-center gap-1 min-w-0 pl-2";
+    const navCluster = document.createElement("div");
+    navCluster.className = "flex items-center";
+    const searchBtn = document.createElement("button");
+    searchBtn.dataset.testid = "sidebar-search-button";
+    searchBtn.textContent = "Search";
+    navCluster.append(searchBtn);
+    const nativeBreadcrumb = document.createElement("div");
+    nativeBreadcrumb.className = "flex items-center min-w-0";
+    nativeBreadcrumb.dataset.testNativeBreadcrumb = "";
+    nativeBreadcrumb.textContent =
+      "subc-new-git / PHP Subscription Conversion Project Maintenance";
+    leftSlot.append(navCluster, nativeBreadcrumb);
+    const rightToolbar = document.createElement("div");
+    rightToolbar.dataset.testid = "pane-titlebar-toolbar";
+    const switchBtn = document.createElement("button");
+    switchBtn.setAttribute("data-agpa-open-gemini", "");
+    switchBtn.textContent = "Antigravity";
+    rightToolbar.append(switchBtn);
+    titlebar.append(leftSlot, rightToolbar);
+    document.body.prepend(titlebar);
+    window.__AGPA_WORKSPACE__ = { sidebarMode: null };
+    window.__AGPAPrimaryLayout = () => ({});
+    window.__AGPACreateHoverIntent = () => ({ hide() {}, destroy() {} });
+  });
+  await page.evaluate(
+    fs.readFileSync(
+      path.join(__dirname, "../../common/workspace-ui.js"),
+      "utf8",
+    ),
+  );
+
+  const nativeBreadcrumb = page.locator("[data-test-native-breadcrumb]");
+  const geminiPaneTitle = page.locator("[data-agpa-gemini-pane-title]");
+  const searchBtn = page.locator("[data-testid=sidebar-search-button]");
+
+  await expect(nativeBreadcrumb).toBeHidden();
+  await expect(searchBtn).toBeVisible();
+  await expect(geminiPaneTitle).toBeVisible();
+  await expect(geminiPaneTitle).toHaveText("Gemini");
+  await expect(page).toHaveTitle("Google Gemini");
+
+  // Sync active Gemini conversation title from isolated world helper
+  await page.evaluate(() => {
+    window.__AGGeminiOrigin.setConversationTitle("Colab 跑 Qwen 模型指南");
+  });
+  await expect(geminiPaneTitle).toContainText("Gemini");
+  await expect(geminiPaneTitle).toContainText("Colab 跑 Qwen 模型指南");
+  await expect(page).toHaveTitle("Gemini / Colab 跑 Qwen 模型指南");
+
+  // Fallback to webview page-title-updated when conversation title clears
+  await page.evaluate(() => {
+    window.__AGGeminiOrigin.setConversationTitle("");
+    const ev = new Event("page-title-updated");
+    ev.title = "Gemini - 大闸蟹卡兑换指南";
+    testGuest.dispatchEvent(ev);
+  });
+  await expect(geminiPaneTitle).toContainText("大闸蟹卡兑换指南");
+  await expect(page).toHaveTitle("Gemini / 大闸蟹卡兑换指南");
+
+  // Untrusted origin must ignore remote page titles and show host-owned origin
+  await page.evaluate(() => {
+    navigate("https://sso.example/login");
+    const ev = new Event("page-title-updated");
+    ev.title = "Spoofed Gemini Title";
+    testGuest.dispatchEvent(ev);
+    window.__AGGeminiOrigin.setConversationTitle("Spoofed Chat");
+  });
+  await expect(geminiPaneTitle).toHaveText(
+    "External website — https://sso.example",
+  );
+  await expect(page).toHaveTitle("External website — https://sso.example");
+
+  // Closing Gemini restores native Antigravity titlebar and window title
+  await page.evaluate(() => document.querySelector("dialog").close());
+  await expect(geminiPaneTitle).toBeHidden();
+  await expect(nativeBreadcrumb).toBeVisible();
+  await expect(page).toHaveTitle("Native conversation");
+});

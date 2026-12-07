@@ -21,7 +21,7 @@ const ORIGINALS=path.join(DIRECTORY,'icon-originals');
 const SIZES=[16,24,32,48,64,128,256,512];
 const AUTOSTART=path.join(os.homedir(),'.config','autostart','antigravity-plugin.desktop');
 const ICON_ROOT=path.join(os.homedir(),'.local','share','icons','hicolor');
-let state={version:2,taskbarIcon:'antigravity',startupView:'antigravity',autostart:false,language:'system',syncPlanningLanguage:true,syncTitleLanguage:false,geminiPrewarm:true,nativeWorkarounds:true,nativeFunctionalWorkarounds:true,batteryPowerSave:true,contextIndicatorOverride:true,toggleShortcut:'Ctrl+Alt+G'};
+let state={version:2,taskbarIcon:'antigravity',startupView:'antigravity',autostart:false,language:'system',syncPlanningLanguage:true,syncTitleLanguage:false,geminiPrewarm:true,geminiSidebarLimit:-1,geminiRestyle:true,nativeWorkarounds:true,nativeFunctionalWorkarounds:true,batteryPowerSave:true,contextIndicatorOverride:true,toggleShortcut:'Ctrl+Alt+G'};
 let currentView='antigravity',effectiveIcon=null,trayAvailable=false,paused=false;
 const {validate}=require('../common/app-preferences.cjs');
 
@@ -153,6 +153,8 @@ async function setLanguage(value){if(!['system','zh','zh-TW','en'].includes(valu
 async function setSyncPlanningLanguage(value){if(typeof value!=='boolean')throw Error('Invalid planning language sync preference.');return savePreferences({syncPlanningLanguage:value});}
 async function setSyncTitleLanguage(value){if(typeof value!=='boolean')throw Error('Invalid title language sync preference.');return savePreferences({syncTitleLanguage:value});}
 async function setGeminiPrewarm(value){if(typeof value!=='boolean')throw Error('Invalid Gemini prewarm preference.');return savePreferences({geminiPrewarm:value});}
+async function setGeminiSidebarLimit(value){if(!Number.isInteger(value)||value<-1||value>100)throw Error('Invalid Gemini sidebar limit preference.');return savePreferences({geminiSidebarLimit:value});}
+async function setGeminiRestyle(value){if(typeof value!=='boolean')throw Error('Invalid Gemini restyle preference.');return savePreferences({geminiRestyle:value});}
 async function setNativeWorkarounds(value){if(typeof value!=='boolean')throw Error('Invalid native workarounds preference.');return savePreferences({nativeWorkarounds:value});}
 async function setNativeFunctionalWorkarounds(value){if(typeof value!=='boolean')throw Error('Invalid native functional workarounds preference.');return savePreferences({nativeFunctionalWorkarounds:value});}
 async function setBatteryPowerSave(value){if(typeof value!=='boolean')throw Error('Invalid battery power save preference.');return savePreferences({batteryPowerSave:value});}
@@ -232,4 +234,4 @@ async function restoreIntegration(){
  await run('/usr/bin/python3',[path.join(__dirname,'sync-tray-icon.py'),'--restore'],{timeout:8000});
  await refresh();return getState();
 }
-module.exports={pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setGeminiPrewarm,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setContextIndicatorOverride,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,windowOpened,getState,validate,restoreIntegration};
+module.exports={pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setGeminiPrewarm,setGeminiSidebarLimit,setGeminiRestyle,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setContextIndicatorOverride,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,windowOpened,getState,validate,restoreIntegration};

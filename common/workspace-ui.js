@@ -1,7 +1,7 @@
 /* Branding, title and optional hover sidebar. Native documents stay mounted. */
 (() => {
   "use strict";
-  const VERSION = "1.2.4";
+  const VERSION = "1.2.6";
   globalThis.__AGWorkspace?.destroy();
   const i18n = globalThis.__AGPAI18n,
     icon = globalThis.__AGPA_BRAND_ICON__,
@@ -15,10 +15,13 @@
     peek = false,
     panel = null,
     menuTitle = null,
+    paneTitle = null,
+    paneTitleSig = "",
     nativeTitle = document.title,
     displayedTitle = null;
   const listeners = [],
     marks = new Set(),
+    nativePaneTitles = new Set(),
     pending = new Map();
   const style = document.createElement("style");
   style.id = "agpa-workspace-styles";
@@ -47,6 +50,12 @@
  .agpa-library-switch-row input:checked{background:var(--agpa-switch-on-bg,var(--color-primary,var(--primary,#2f71e3)))}
  .agpa-library-switch-row input:checked::after{transform:translate(var(--agpa-switch-on-x,calc(var(--agpa-switch-w,calc(var(--spacing,.25rem) * 11)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4)) - (var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4))) / 2)),-50%)}
  .agpa-library-switch-row input:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
+ [data-agpa-gemini-pane-title]{display:none}
+ body:has([data-agpa-gemini][open]) [data-agpa-native-pane-title],body:has([data-agpa-gemini][open]) [data-testid="titlebar-service-announcement-slot"]{display:none!important}
+ body:has([data-agpa-gemini][open]) [data-agpa-gemini-pane-title]{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;font:500 13px/20px system-ui,-apple-system,sans-serif;color:var(--foreground,#0a0a0c);white-space:nowrap;overflow:hidden;pointer-events:none;user-select:none}
+ [data-agpa-gemini-pane-title] .agpa-gemini-title-brand{color:var(--muted-foreground,#71717a);font-weight:400;flex-shrink:0}
+ [data-agpa-gemini-pane-title] .agpa-gemini-title-sep{color:var(--muted-foreground,#71717a);opacity:.55;font-weight:400;flex-shrink:0}
+ [data-agpa-gemini-pane-title] .agpa-gemini-title-chat{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
  `;
   document.head.append(style);
   const on = (n, e, f, o) => {
@@ -61,6 +70,47 @@
   const toggle = () => globalThis.__AGPAPrimaryLayout(document).toggle;
   const currentPanel = () => globalThis.__AGPAPrimaryLayout(document).panel;
   const gemini = () => !!document.querySelector("[data-agpa-gemini][open]");
+  const geminiFullScreen = () =>
+    !!document.querySelector(
+      "[data-agpa-gemini][open]:not([data-agpa-docked])",
+    );
+  function paintPaneTitle() {
+    if (!paneTitle) return;
+    const status = globalThis.__AGGeminiOrigin?.status();
+    const trusted = status ? status.trusted !== false : true;
+    const chatTitle = trusted ? status?.conversationTitle || "" : "";
+    const fallbackTitle = status?.title || "Google Gemini";
+    const sig = JSON.stringify([trusted, chatTitle, fallbackTitle]);
+    if (sig === paneTitleSig) return;
+    paneTitleSig = sig;
+    paneTitle.replaceChildren();
+    if (!trusted) {
+      const span = document.createElement("span");
+      span.className = "agpa-gemini-title-chat";
+      span.textContent = fallbackTitle;
+      paneTitle.append(span);
+      paneTitle.title = fallbackTitle;
+    } else if (chatTitle) {
+      const brand = document.createElement("span");
+      brand.className = "agpa-gemini-title-brand";
+      brand.textContent = "Gemini";
+      const sep = document.createElement("span");
+      sep.className = "agpa-gemini-title-sep";
+      sep.setAttribute("aria-hidden", "true");
+      sep.textContent = "/";
+      const chat = document.createElement("span");
+      chat.className = "agpa-gemini-title-chat";
+      chat.textContent = chatTitle;
+      paneTitle.append(brand, sep, chat);
+      paneTitle.title = chatTitle;
+    } else {
+      const span = document.createElement("span");
+      span.className = "agpa-gemini-title-chat";
+      span.textContent = "Gemini";
+      paneTitle.append(span);
+      paneTitle.title = "Google Gemini";
+    }
+  }
   function title() {
     if (gemini()) {
       const next =
@@ -70,6 +120,7 @@
       if (document.title !== next) document.title = next;
       if (menuTitle && menuTitle.textContent !== next)
         menuTitle.textContent = next;
+      paintPaneTitle();
     } else {
       if (displayedTitle && document.title === displayedTitle)
         document.title = nativeTitle || "Antigravity";
@@ -111,8 +162,10 @@
     if (
       stopped ||
       preferences.sidebarMode !== "hover" ||
-      gemini() ||
-      document.querySelector("dialog[open],[role=dialog]") ||
+      geminiFullScreen() ||
+      document.querySelector(
+        "dialog[open]:not([data-agpa-gemini]),[role=dialog]",
+      ) ||
       toggle()?.getAttribute("aria-expanded") !== "false"
     )
       return false;
@@ -124,7 +177,7 @@
     return true;
   }
   function move(event) {
-    if (preferences.sidebarMode !== "hover" || gemini()) {
+    if (preferences.sidebarMode !== "hover" || geminiFullScreen()) {
       hide();
       return;
     }
@@ -209,7 +262,7 @@
   function apply() {
     if (stopped) return;
     title();
-    if (gemini()) hide();
+    if (geminiFullScreen()) hide();
     const brand = document.querySelector(
       "[data-testid=app-icon-new-conversation-button]",
     );
@@ -233,6 +286,47 @@
         menuTitle.setAttribute("data-agpa-gemini-menu-title", "");
       }
       if (menuTitle.parentElement !== bar) bar.append(menuTitle);
+    }
+    const toolbars = [
+      ...document.querySelectorAll("[data-testid=pane-titlebar-toolbar]"),
+    ];
+    if (toolbars.length) {
+      const primaryToolbar =
+        document
+          .querySelector("[data-agpa-open-gemini]")
+          ?.closest("[data-testid=pane-titlebar-toolbar]") || toolbars[0];
+      for (const tb of toolbars) {
+        const slot = tb.parentElement?.firstElementChild;
+        if (!slot || slot === tb) continue;
+        for (const child of slot.children) {
+          if (child === paneTitle) continue;
+          const isNavCluster =
+            !child.classList?.contains("min-w-0") &&
+            !!child.querySelector?.(
+              "[data-testid=sidebar-toggle],[data-testid=sidebar-search-button],[data-testid*=back],[data-testid*=forward]",
+            );
+          if (!isNavCluster) {
+            if (!child.hasAttribute("data-agpa-native-pane-title")) {
+              child.setAttribute("data-agpa-native-pane-title", "");
+              nativePaneTitles.add(child);
+            }
+          } else if (child.hasAttribute("data-agpa-native-pane-title")) {
+            child.removeAttribute("data-agpa-native-pane-title");
+            nativePaneTitles.delete(child);
+          }
+        }
+      }
+      const primarySlot = primaryToolbar?.parentElement?.firstElementChild;
+      if (primarySlot && primarySlot !== primaryToolbar) {
+        if (!paneTitle) {
+          paneTitle = document.createElement("div");
+          paneTitle.setAttribute("data-agpa-gemini-pane-title", "");
+        }
+        if (paneTitle.parentElement !== primarySlot) {
+          primarySlot.append(paneTitle);
+        }
+        paintPaneTitle();
+      }
     }
     const nav = document.querySelector(
         "[data-testid=settings-nav-item-Appearance]",
@@ -436,6 +530,10 @@
       panel?.removeAttribute("data-agpa-hover-pane");
       panel?.style.removeProperty("--agpa-expanded-width");
       menuTitle?.remove();
+      paneTitle?.remove();
+      for (const el of nativePaneTitles)
+        el.removeAttribute("data-agpa-native-pane-title");
+      nativePaneTitles.clear();
       unsub();
       observer.disconnect();
       titleObserver.disconnect();

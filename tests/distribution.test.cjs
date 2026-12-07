@@ -26,6 +26,12 @@ for (const platform of PLATFORMS) {
         if (['common/desktop-icon.cjs','common/computer-use.cjs','common/computer-use-bridge.cjs','common/companion.cjs','common/migration.cjs'].includes(file) && others.some(other => target.startsWith(`${other}/`))) continue;
         assert.ok(included.has(target), `${file} requires undistributed ${target}`);
       }
+      if (file === 'common/daemon.cjs') {
+        for (const [, asset] of code.matchAll(/path\.join\(\s*BASE\s*,\s*['"]([^'"]+\.(?:cjs|js|css|json))['"]\s*\)/g)) {
+          const target = `common/${asset}`;
+          assert.ok(included.has(target), `${file} loads undistributed ${target}`);
+        }
+      }
     }
   });
 }

@@ -8,3 +8,23 @@ body:has([data-agpa-gemini][open]) [data-agpa-gemini-menu-title] {
   position:absolute;inset:0 auto 0 18px;display:flex;align-items:center;
   color:var(--muted-foreground,#aaa);font:13px system-ui,sans-serif;white-space:nowrap;
 }
+[data-agpa-gemini-pane-title] {display:none}
+body:has([data-agpa-gemini][open]) [data-agpa-native-pane-title],
+body:has([data-agpa-gemini][open]) [data-testid="titlebar-service-announcement-slot"] {
+  display:none!important;
+}
+body:has([data-agpa-gemini][open]) [data-agpa-gemini-pane-title] {
+  display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;
+  font:500 13px/20px system-ui,-apple-system,sans-serif;
+  color:var(--foreground,#0a0a0c);white-space:nowrap;overflow:hidden;
+  pointer-events:none;user-select:none;
+}
+[data-agpa-gemini-pane-title] .agpa-gemini-title-brand {
+  color:var(--muted-foreground,#71717a);font-weight:400;flex-shrink:0;
+}
+[data-agpa-gemini-pane-title] .agpa-gemini-title-sep {
+  color:var(--muted-foreground,#71717a);opacity:.55;font-weight:400;flex-shrink:0;
+}
+[data-agpa-gemini-pane-title] .agpa-gemini-title-chat {
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;
+}

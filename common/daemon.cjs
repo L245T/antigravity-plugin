@@ -34,6 +34,10 @@ const GEMINI_ORIGIN = fs.readFileSync(
   path.join(BASE, "gemini-origin.js"),
   "utf8",
 );
+const GEMINI_SIDEBAR = fs.readFileSync(
+  path.join(BASE, "gemini-sidebar.js"),
+  "utf8",
+);
 const { classifyGuestURL } = require("./gemini-origin.cjs");
 const UPDATE_SETTINGS = fs.readFileSync(
   path.join(BASE, "plugin-update-settings.js"),
@@ -81,6 +85,9 @@ const libraryRules = require("./library.cjs");
 const library = libraryRules.createLibrary();
 const workspacePreferences = require("./workspace-preferences.cjs").createStore(
   path.join(CONFIG_DIR, "workspace.json"),
+);
+const geminiSidebarCache = require("./gemini-sidebar-cache.cjs").createStore(
+  path.join(CONFIG_DIR, "gemini-sidebar-cache.json"),
 );
 const modelRules = require("./model-preferences.cjs");
 const modelPreferences = modelRules.createStore(
@@ -429,6 +436,13 @@ class Client {
           this.onComputerUse(m.params).catch(() =>
             log("computer_use.rejected"),
           );
+        if (
+          m.method === "Runtime.bindingCalled" &&
+          m.params.name === "__agpaGeminiSidebarCache"
+        )
+          this.onGeminiSidebarCache(m.params).catch(() =>
+            log("gemini_sidebar_cache.rejected"),
+          );
       },
       onClose: () => {
         this.contexts.clear();
@@ -450,12 +464,13 @@ class Client {
     await this.call("Runtime.addBinding", { name: "__agpaComputerUse" });
     await this.call("Runtime.addBinding", { name: "__agpaCompanion" });
     await this.call("Runtime.addBinding", { name: "__agpaTranscriptRequest" });
+    await this.call("Runtime.addBinding", { name: "__agpaGeminiSidebarCache" });
     await this.ensure();
     if (pluginControl.enabled) {
       await desktopIcon.ensureTray();
       await desktopIcon.setView(
         await this.evaluate(
-          'globalThis.__AGGeminiSwitch?.status().visible?"gemini":"antigravity"',
+          '(()=>{const s=globalThis.__AGGeminiSwitch?.status();return s?.visible&&!s?.docked?"gemini":"antigravity";})()',
         ),
       );
       // A tray-created window has no launcher startup notification. Refresh its
@@ -577,8 +592,11 @@ class Client {
         (await this.evaluate("globalThis.__AGGeminiSwitch?.version")) !==
         SWITCH_VERSION
       ) {
+        const appState = desktopIcon.getState();
+        const cachedFirstUrl =
+          geminiSidebarCache.current().items[0]?.href || null;
         await this.evaluate(
-          `globalThis.__AGPA_SWITCH_ASSETS__=${JSON.stringify(SWITCH_ASSETS)};globalThis.__AGPA_GEMINI_CSS__=${JSON.stringify(SWITCH_CSS)};globalThis.__AGPA_GEMINI_PREWARM__=${JSON.stringify(desktopIcon.getState().geminiPrewarm !== false)};\n${SWITCH}`,
+          `globalThis.__AGPA_SWITCH_ASSETS__=${JSON.stringify(SWITCH_ASSETS)};globalThis.__AGPA_GEMINI_CSS__=${JSON.stringify(SWITCH_CSS)};globalThis.__AGPA_GEMINI_PREWARM__=${JSON.stringify(appState.geminiPrewarm !== false)};globalThis.__AGPA_GEMINI_DOCKED__=${JSON.stringify((appState.geminiSidebarLimit ?? -1) !== 0)};globalThis.__AGPA_GEMINI_INITIAL_URL__=${JSON.stringify(cachedFirstUrl)};\n${SWITCH}`,
         );
         log("gemini.applied");
       }
@@ -594,9 +612,10 @@ class Client {
         (await this.evaluate("globalThis.__AGGeminiInline?.version")) !==
         INLINE_VERSION
       ) {
+        const appState = desktopIcon.getState();
         await this.evaluate("globalThis.__AGGeminiInline?.destroy()");
         await this.evaluate(
-          `globalThis.__AGPA_EXTERNAL_URL__=${externalURL.toString()};globalThis.__AGPA_INLINE_ICON__=${JSON.stringify(SWITCH_ASSETS.antigravity)};\n${INLINE}`,
+          `globalThis.__AGPA_EXTERNAL_URL__=${externalURL.toString()};globalThis.__AGPA_INLINE_ICON__=${JSON.stringify(SWITCH_ASSETS.antigravity)};globalThis.__AGPA_GEMINI_SIDEBAR_LIMIT__=${JSON.stringify(appState.geminiSidebarLimit ?? -1)};globalThis.__AGPA_GEMINI_RESTYLE__=${JSON.stringify(appState.geminiRestyle !== false)};\n${INLINE}`,
         );
         log("gemini.inline_applied");
       }
@@ -607,6 +626,15 @@ class Client {
         await this.evaluate(
           `globalThis.__AGPAClassifyGuestURL=${classifyGuestURL.toString()};\n${GEMINI_ORIGIN}`,
         );
+      if (
+        (await this.evaluate("globalThis.__AGGeminiSidebar?.version")) !==
+        versions.geminiSidebar
+      ) {
+        const appState = desktopIcon.getState();
+        await this.evaluate(
+          `globalThis.__AGPA_GEMINI_SIDEBAR_LIMIT__=${JSON.stringify(appState.geminiSidebarLimit ?? -1)};globalThis.__AGPA_GEMINI_SIDEBAR_CACHE__=${JSON.stringify(geminiSidebarCache.current())};\n${GEMINI_SIDEBAR}`,
+        );
+      }
       if (!this.geminiLinks)
         this.geminiLinks = createGeminiLinks({
           nativeCall: (method, params) => this.call(method, params),
@@ -757,6 +785,7 @@ class Client {
    globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGComputerUse?.destroy();
    globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGNativeWorkarounds?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();
    await globalThis.__AGGeminiInline?.destroy();
+   globalThis.__AGGeminiSidebar?.destroy();
    globalThis.__AGProjectAppearance?.destroy();globalThis.__AGProjectPresentation?.destroy();
    document.getElementById('agpa-window-chrome-styles')?.remove();
   })()`);
@@ -834,6 +863,7 @@ class Client {
         setSyncPlanningLanguage: [true, false],
         setSyncTitleLanguage: [true, false],
         setGeminiPrewarm: [true, false],
+        setGeminiRestyle: [true, false],
         setNativeWorkarounds: [true, false],
         setNativeFunctionalWorkarounds: [true, false],
         setBatteryPowerSave: [true, false],
@@ -844,7 +874,14 @@ class Client {
       };
       if (payload.action === "setToggleShortcut")
         payload.value = shortcutRules.normalize(payload.value);
-      else if (!actions[payload.action]?.includes(payload.value))
+      else if (payload.action === "setGeminiSidebarLimit") {
+        if (
+          !Number.isInteger(payload.value) ||
+          payload.value < -1 ||
+          payload.value > 100
+        )
+          throw Error("Invalid application preference.");
+      } else if (!actions[payload.action]?.includes(payload.value))
         throw Error("Invalid application preference.");
       const revision = payload.action === "viewChanged" ? ++viewRevision : null;
       const job = writeChain.then(async () => {
@@ -893,6 +930,24 @@ class Client {
             await c
               .evaluate(
                 `globalThis.__AGGeminiSwitch?.setPrewarm?.(${JSON.stringify(payload.value)})`,
+              )
+              .catch(() => {});
+          return next;
+        }
+        if (payload.action === "setGeminiSidebarLimit") {
+          const next = await desktopIcon.setGeminiSidebarLimit(payload.value);
+          const docked = payload.value !== 0;
+          const expr = `globalThis.__AGGeminiSidebar?.setLimit?.(${JSON.stringify(payload.value)});globalThis.__AGGeminiInline?.setSidebarLimit?.(${JSON.stringify(payload.value)});globalThis.__AGGeminiSwitch?.setDocked?.(${JSON.stringify(docked)});`;
+          for (const c of clients.values())
+            await c.evaluate(expr).catch(() => {});
+          return next;
+        }
+        if (payload.action === "setGeminiRestyle") {
+          const next = await desktopIcon.setGeminiRestyle(payload.value);
+          for (const c of clients.values())
+            await c
+              .evaluate(
+                `globalThis.__AGGeminiInline?.setRestyle?.(${JSON.stringify(payload.value)})`,
               )
               .catch(() => {});
           return next;
@@ -1146,6 +1201,25 @@ class Client {
       params.executionContextId,
     ).catch(() => {});
   }
+  async onGeminiSidebarCache(params) {
+    if (!pluginControl.enabled || pluginControl.busy) return;
+    const context = this.contexts.get(params.executionContextId);
+    if (
+      !context?.auxData?.isDefault ||
+      context.auxData.frameId !== this.frameId ||
+      context.origin !== this.origin
+    )
+      return;
+    if (typeof params.payload !== "string" || params.payload.length > 49152)
+      throw Error("Cache update too large.");
+    const patch = JSON.parse(params.payload);
+    const job = writeChain.then(() => geminiSidebarCache.update(patch));
+    writeChain = job.then(
+      () => {},
+      () => {},
+    );
+    await job;
+  }
   async onCompanion(params) {
     if (!pluginControl.enabled || pluginControl.busy) return;
     const context = this.contexts.get(params.executionContextId);
@@ -1341,7 +1415,7 @@ class Client {
     this.geminiLinks = null;
     try {
       await this.evaluate(
-        '(async()=>{document.getElementById("agpa-window-chrome-styles")?.remove();globalThis.__AGLibrary?.destroy();globalThis.__AGUsageDashboard?.destroy();globalThis.__AGWorkspace?.destroy();globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGPluginUpdates?.destroy();globalThis.__AGComputerUse?.destroy();globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGNativeWorkarounds?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();await globalThis.__AGGeminiInline?.destroy();globalThis.__AGHeaderPlacement?.destroy();globalThis.__AGGeminiSwitch?.destroy();if(!globalThis.__AGGeminiSwitch)globalThis.__AGGeminiOrigin?.destroy();if(!globalThis.__AGGeminiSwitch)document.getElementById("agpa-gemini-styles")?.remove();globalThis.__AGProjectAppearance?.destroy();globalThis.__AGProjectPresentation?.destroy();globalThis.__AGPANativeI18n?.destroy();globalThis.__AGPAI18n?.destroy();})()',
+        '(async()=>{document.getElementById("agpa-window-chrome-styles")?.remove();globalThis.__AGLibrary?.destroy();globalThis.__AGUsageDashboard?.destroy();globalThis.__AGWorkspace?.destroy();globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGPluginUpdates?.destroy();globalThis.__AGComputerUse?.destroy();globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGNativeWorkarounds?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();await globalThis.__AGGeminiInline?.destroy();globalThis.__AGGeminiSidebar?.destroy();globalThis.__AGHeaderPlacement?.destroy();globalThis.__AGGeminiSwitch?.destroy();if(!globalThis.__AGGeminiSwitch)globalThis.__AGGeminiOrigin?.destroy();if(!globalThis.__AGGeminiSwitch)document.getElementById("agpa-gemini-styles")?.remove();globalThis.__AGProjectAppearance?.destroy();globalThis.__AGProjectPresentation?.destroy();globalThis.__AGPANativeI18n?.destroy();globalThis.__AGPAI18n?.destroy();})()',
       );
     } catch {}
     this.connection?.close();
@@ -1460,6 +1534,9 @@ let interval;
   config = await readConfig();
   await modelPreferences.load().catch((e) => log("models.load_failed", e));
   await workspacePreferences.load();
+  await geminiSidebarCache
+    .load()
+    .catch((e) => log("gemini_sidebar_cache.load_failed", e));
   await pluginControl.load();
   library.setEnabled(
     pluginControl.enabled && workspacePreferences.current().libraryEnabled,

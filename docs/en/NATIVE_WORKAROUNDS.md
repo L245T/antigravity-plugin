@@ -33,7 +33,7 @@ To prevent stale patches from accumulating or overriding newly shipped native ca
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `UI-01` | UI | macOS media lightbox top buttons blocked by draggable titlebar | Fix known native UI bugs | `≤ 2.38.0` | Not yet fixed | Active | Not started |
 | `UI-02` | UI | Blank chat viewport / scroll jump after inline confirmation cards collapse | Fix known native UI bugs | `≤ 2.37.x` (largely mitigated in `2.38.0`) | `2.38.0` (virtualizer added end-anchoring; observing) | Conditional (symptom-gated) | `0 / 3` (pending live stability confirmation before starting 3-Antigravity-release countdown) |
-| `UI-03` | UI | Sidebar conversation row & project header right-click menu fallback | Fix known native UI bugs | `< 2.38.0` | **`2.38.0`** (native `electronNative.showContextMenu` wired on rows & headers) | **Conditional (auto-yielding)** | **`1 / 3` (Antigravity `2.38.0` counted as #1; keep feature-detected fallback through 2 more Antigravity releases, remove on the 4th)** |
+| `UI-03` | UI | Sidebar conversation row & project header right-click redirects to localized DOM three-dots menu | Fix known native UI bugs | `≤ 2.38.0` (`2.38.0` OS NSMenu is untranslatable & lacks custom project Edit) | Not yet localized/extensible | Active | Not started |
 | `UI-04` | UI | Hide floating "Hide snow" button on hover (reveal on right-click in top snow zone) | Fix known native UI bugs | `≤ 2.38.0` | Floating button still present (`2.38.0` added ridge right-click menu) | Active | Not started |
 | `FN-01` | Functional | In Queue mode, sending a message while `ask_question` is active cancels the question and sends immediately out of order | Fix known native functional bugs | `≤ 2.38.0` | Not yet fixed | Active | Not started |
 
@@ -50,11 +50,9 @@ To prevent stale patches from accumulating or overriding newly shipped native ca
 - **Symptom**: Unmounting inline approval/question cards shrinks virtualized scroll height and could leave the viewport scrolled into blank space.
 - **`2.38.0` audit**: **Largely mitigated, kept as symptom-gated safety net**. `2.38.0` added `anchorTo === "end"` and `pendingScrollAnchor` to the chat virtualizer. The plugin's `recoverScroll` only intervenes when a post-submit check actually detects zero visible messages in the viewport or an abrupt near-bottom height drop.
 
-### `UI-03`: Sidebar right-click menu fallback (in 3+1 sunset window)
-- **Symptom**: Older Antigravity builds did not expose a context menu on sidebar conversation rows or project headers; the plugin intercepted `contextmenu` to open the row's three-dots menu.
-- **`2.38.0` audit**: **Natively supported**. `2.38.0` wraps both `conversation-row-sidebar` and `project-header` in its native context-menu provider backed by `window.electronNative.showContextMenu`.
-- **Conditional detection** (`native-workarounds.js` `1.1.3+`): `hasNativeSidebarContextMenu(el)` checks for `electronNative.showContextMenu` plus a native React `onContextMenu` handler on the row/wrapper chain. On `2.38.0+`, the plugin yields completely so the native OS context menu opens; older builds without native sidebar context menus retain the fallback.
-- **Removal plan**: Keep feature-detected fallback across **3 consecutive official Antigravity releases** (`2.38.0` = `1 / 3`, followed by 2 more Antigravity releases), then **delete completely on the 4th Antigravity release**.
+### `UI-03`: Sidebar right-click redirects to localized DOM three-dots menu
+- **Symptom**: Earlier builds had no sidebar context menu. While `2.38.0` wired `window.electronNative.showContextMenu`, it opens a main-process OS `NSMenu` (outside the DOM, with `electronNative` frozen by `contextBridge`) that always renders in English and omits the plugin's custom project **Edit** (icon/emoji/color) item.
+- **`2.38.0` audit**: **Kept Active**. When **Fix known native UI bugs** is enabled, right-clicking sidebar conversation rows, project headers, or the 2.38+ snow ridge (`holiday-snow-ridge-hit`) opens the localized DOM three-dots menu (preserving i18n and project Edit) or localized "Hide snow" toggle. Disabling the toggle immediately restores the native OS menu.
 
 ### `UI-04`: Suppress hover-triggered "Hide snow" floating button
 - **Symptom**: Hovering above the composer pops up a floating "Hide snow" button (`[data-testid="holiday-frost-dismiss-button"]`).

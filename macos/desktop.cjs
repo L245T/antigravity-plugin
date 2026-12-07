@@ -71,6 +71,8 @@ function createController({
     syncPlanningLanguage: true,
     syncTitleLanguage: false,
     geminiPrewarm: true,
+    geminiSidebarLimit: -1,
+    geminiRestyle: true,
     nativeWorkarounds: true,
     nativeFunctionalWorkarounds: true,
     batteryPowerSave: true,
@@ -250,6 +252,16 @@ function createController({
       throw Error("Invalid Gemini prewarm preference.");
     return save({ geminiPrewarm: value });
   }
+  async function setGeminiSidebarLimit(value) {
+    if (!Number.isInteger(value) || value < -1 || value > 100)
+      throw Error("Invalid Gemini sidebar limit preference.");
+    return save({ geminiSidebarLimit: value });
+  }
+  async function setGeminiRestyle(value) {
+    if (typeof value !== "boolean")
+      throw Error("Invalid Gemini restyle preference.");
+    return save({ geminiRestyle: value });
+  }
   async function setNativeWorkarounds(value) {
     if (typeof value !== "boolean")
       throw Error("Invalid native workarounds preference.");
@@ -311,6 +323,8 @@ function createController({
     setSyncPlanningLanguage,
     setSyncTitleLanguage,
     setGeminiPrewarm,
+    setGeminiSidebarLimit,
+    setGeminiRestyle,
     setNativeWorkarounds,
     setNativeFunctionalWorkarounds,
     setBatteryPowerSave,

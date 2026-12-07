@@ -3,6 +3,8 @@
     .agpa-app-switch img {width:16px;height:16px;object-fit:contain;flex-shrink:0}
     .agpa-app-switch:focus-visible,.agpa-gemini-tool:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
     .agpa-gemini {position:fixed;box-sizing:border-box;inset:var(--agpa-titlebar-height,35px) 0 0;width:100vw;height:calc(100vh - var(--agpa-titlebar-height,35px));max-width:none;max-height:none;margin:0;padding:0;border:0;z-index:9000;background:var(--background,#111);color:var(--foreground,#eee);overflow:hidden;outline:none;font:13px system-ui,sans-serif}
+    .agpa-gemini[data-agpa-docked] {left:var(--agpa-gemini-left,0px);width:calc(100vw - var(--agpa-gemini-left,0px));z-index:38}
+    .agpa-gemini[data-agpa-docked][data-agpa-has-left] {border-left:1px solid var(--border,rgba(10,10,12,.08))}
     .agpa-gemini[open] {display:flex;flex-direction:column}
     .agpa-gemini:not([open]):not([data-agpa-prewarm]) {display:none!important}
     .agpa-gemini[data-agpa-prewarm]:not([open]) {display:flex!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;z-index:-1!important}
@@ -13,5 +15,9 @@
     .agpa-gemini-tool {width:28px;height:28px;display:flex;align-items:center;justify-content:center;flex-shrink:0;border:0;border-radius:7px;background:transparent;color:inherit;cursor:pointer;font:18px system-ui,sans-serif}
     .agpa-gemini-tool:hover {background:var(--secondary,#333)}
     .agpa-gemini-tool:disabled {opacity:.35;cursor:default}
-    .agpa-gemini webview {display:flex;flex:1;min-height:0;width:100%;background:#111}
+    .agpa-gemini webview {display:flex;flex:1;min-height:0;width:100%;background:var(--background,#111)}
+    .agpa-gemini-first-load {position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:20;display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border:1px solid var(--border,rgba(128,128,128,.22));border-radius:999px;background:color-mix(in srgb,var(--card,var(--background,#fff)) 92%,transparent);backdrop-filter:blur(8px);color:var(--foreground,#0a0a0c);font:400 12.5px/1.35 system-ui,-apple-system,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.12);pointer-events:none;white-space:nowrap}
+    .agpa-gemini-first-load[hidden] {display:none!important}
+    .agpa-gemini-first-load-spinner {width:13px;height:13px;border-radius:999px;border:2px solid color-mix(in srgb,var(--primary,#2f75c3) 24%,transparent);border-top-color:var(--primary,#2f75c3);animation:agpa-gemini-fl-spin .75s linear infinite;flex-shrink:0}
+    @keyframes agpa-gemini-fl-spin {to{transform:rotate(360deg)}}
     @media(max-width:650px){.agpa-gemini-state{display:none}.agpa-gemini-origin{flex:1}.agpa-gemini-bar{padding:0 8px;gap:4px}}
