@@ -1,7 +1,7 @@
 /* Synced Gemini conversations section mounted in the native left sidebar. */
 (() => {
   "use strict";
-  const VERSION = "1.0.13";
+  const VERSION = "1.0.15";
   const i18n = globalThis.__AGPAI18n;
   const initialLimit = globalThis.__AGPA_GEMINI_SIDEBAR_LIMIT__;
   const initialCache = globalThis.__AGPA_GEMINI_SIDEBAR_CACHE__;
@@ -114,6 +114,8 @@
   let syncSafetyTimer = null;
   let syncMinUntil = 0;
   let syncEndTimer = null;
+  let pointerDownInList = false;
+  let pendingPaint = false;
   const listeners = [];
 
   const on = (node, event, fn, opts) => {
@@ -552,6 +554,21 @@
     globalThis.__AGGeminiInline?.newChat?.();
   });
 
+  on(list, "pointerdown", () => {
+    pointerDownInList = true;
+  });
+  const endListPointer = () => {
+    if (!pointerDownInList) return;
+    pointerDownInList = false;
+    if (pendingPaint) {
+      pendingPaint = false;
+      paint();
+    }
+  };
+  on(window, "pointerup", endListPointer, true);
+  on(window, "pointercancel", endListPointer, true);
+  on(window, "blur", endListPointer);
+
   on(
     list,
     "scroll",
@@ -582,9 +599,10 @@
     return !!globalThis.__AGGeminiSwitch?.status?.().visible;
   }
 
+  let lastRenderSig = "";
+  let lastItemsSig = "";
   function paint() {
     if (stopped) return;
-    const prevScrollTop = list.scrollTop;
     root.hidden = limit === 0;
     root.setAttribute("data-collapsed", collapsed ? "true" : "false");
     toggleBtn.setAttribute("aria-expanded", String(!collapsed));
@@ -596,18 +614,61 @@
           ? snapshot.items
           : snapshot.items.slice(0, limit);
 
+    if (limit === 0) {
+      lastRenderSig = "";
+      lastItemsSig = "";
+      list.replaceChildren();
+      return;
+    }
+
+    const geminiOpen = isGeminiVisible();
+    const emptyKey = snapshot.signedOut
+      ? "Sign in to Gemini to sync chats"
+      : syncing || !snapshot.ready
+        ? "Syncing Gemini chats…"
+        : "No recent Gemini chats";
+    const itemsSig = JSON.stringify({
+      limit,
+      hasItems: visibleItems.length > 0,
+      emptyKey: visibleItems.length ? "" : emptyKey,
+      loadingMore: loadingMore && limit === -1,
+      items: visibleItems.map((it) => [it.id, it.title, it.pinned ? 1 : 0]),
+    });
+    const renderSig = `${itemsSig}|${geminiOpen ? 1 : 0}|${snapshot.activeId}`;
+    if (renderSig === lastRenderSig && list.childElementCount > 0) {
+      return;
+    }
+    // If only the active row highlight changed, update attributes in place so we never
+    // destroy a <button> mid-click (between mousedown and click)!
+    if (
+      visibleItems.length > 0 &&
+      itemsSig === lastItemsSig &&
+      list.childElementCount > 0
+    ) {
+      lastRenderSig = renderSig;
+      for (const row of list.querySelectorAll(".agpa-gs-row")) {
+        const id = row.getAttribute("data-agpa-gs-id") || "";
+        const isActive =
+          geminiOpen && !!snapshot.activeId && id === snapshot.activeId;
+        if (isActive) row.setAttribute("data-active", "true");
+        else row.removeAttribute("data-active");
+      }
+      return;
+    }
+
+    if (pointerDownInList && list.childElementCount > 0) {
+      pendingPaint = true;
+      return;
+    }
+    const prevScrollTop = list.scrollTop;
+    lastItemsSig = itemsSig;
+    lastRenderSig = renderSig;
     list.replaceChildren();
-    if (limit === 0) return;
 
     if (!visibleItems.length) {
       const emptyBtn = document.createElement("button");
       emptyBtn.type = "button";
       emptyBtn.className = "agpa-gs-empty";
-      const emptyKey = snapshot.signedOut
-        ? "Sign in to Gemini to sync chats"
-        : syncing || !snapshot.ready
-          ? "Syncing Gemini chats…"
-          : "No recent Gemini chats";
       i18n.set(emptyBtn, emptyKey);
       emptyBtn.onclick = () =>
         globalThis.__AGGeminiSwitch?.open?.({ mode: "docked" });
@@ -615,7 +676,6 @@
       return;
     }
 
-    const geminiOpen = isGeminiVisible();
     for (const item of visibleItems) {
       const row = document.createElement("div");
       row.className = "agpa-gs-row";
@@ -744,7 +804,11 @@
   const observer = new MutationObserver(scheduleMount);
   observer.observe(document.body, { childList: true, subtree: true });
   on(document, "agpa:gemini-view-change", paint);
-  const unsubI18n = i18n.subscribe(paint);
+  const unsubI18n = i18n.subscribe(() => {
+    lastRenderSig = "";
+    lastItemsSig = "";
+    paint();
+  });
 
   globalThis.__AGGeminiSidebar = {
     version: VERSION,

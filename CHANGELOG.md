@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.28.1
+
+- **Fix Gemini sidebar single-click reliability, warm guest parking, and docked active-row polish** (`common/gemini-sidebar.js` `1.0.15`, `common/gemini-inline.js` `1.2.20`, `common/gemini-switch.js` `1.2.11`, `common/gemini-switch.css`):
+  - Suppress Antigravity's native selected sidebar conversation / nav-button highlight via `html[data-agpa-gemini-docked="true"]` while viewing a docked Gemini chat (keeping hover states intact and restoring the native highlight immediately on return).
+  - Park hidden Gemini dialogs with `visibility: hidden; opacity: 0; pointer-events: none; z-index: -1` + `inert` instead of `display: none` so Chromium keeps the `<webview>` compositor warm across switches.
+  - Stop triggering full `webview.reload()` on `window.focus` (run zero-cost DOM sync only), relax background silent auto-refresh to 15 minutes (skipping on battery or within 5 minutes of recent Gemini activity), and keep silent auto-refresh spinner-free (only startup sync and manual `↻` spin).
+  - Fix 2026 Gemini UI (`lr26`) `side-navigation-content.rail` false-positive collapse detection when `bard-sidenav` is already `sidenav-open`, preventing `tryHydrateSidenav()` from accidentally clicking `side-nav-sparkle-button` (New Chat `/app`) once conversations are hydrated.
+  - Diff rendered list signatures in `common/gemini-sidebar.js`, update active-row attributes in place, defer `list.replaceChildren()` during active `pointerdown`, and guard `openConversation()` fallback navigation with a cancelable `650ms` sequence timer so clicking any conversation opens cleanly on the first click.
+
 ## 1.28.0
 
 - **Synced Gemini Conversations Sidebar & Docked Dual-Pane Fusion** (`common/gemini-sidebar.js` `1.0.13`, `common/gemini-sidebar-cache.cjs`, `common/gemini-inline.js` `1.2.15`, `common/gemini-switch.js` `1.2.9`, `common/gemini-switch.css`, `common/daemon.cjs`, `common/app-preferences.cjs`, `common/app-settings.js` `1.1.18`, `{macos,linux,windows}/desktop.cjs`):

@@ -1,6 +1,6 @@
 "use strict";
 module.exports = Object.freeze({
-  suite: "1.28.0",
+  suite: "1.28.1",
   library: "1.3.5",
   workspace: "1.2.6",
   sidebarLayout: "1.0.2",
@@ -13,10 +13,10 @@ module.exports = Object.freeze({
   updates: "1.2.7",
   projectPresentation: "1.3.3",
   appearance: "1.11.7",
-  geminiSwitch: "1.2.9",
+  geminiSwitch: "1.2.11",
   geminiOrigin: "1.1.3",
-  geminiSidebar: "1.0.13",
-  inline: "1.2.15",
+  geminiSidebar: "1.0.15",
+  inline: "1.2.20",
   settings: "1.1.18",
   i18n: "1.8.9",
   nativeI18n: "1.2.9",

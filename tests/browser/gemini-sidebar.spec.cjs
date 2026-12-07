@@ -55,7 +55,9 @@ test("Gemini sidebar mounts above Projects, syncs top X chats, docks split view,
         <div class="mt-3 mx-2 h-px shrink-0"></div>
         <div data-sidebar-scroll-container="true">
           <div data-testid="section-header" data-title="Projects">Projects</div>
-          <div data-sidebar-row-id="ag-conv-1">Antigravity Chat 1</div>
+          <div data-sidebar-row-id="ag-conv-1">
+            <div data-testid="conversation-row-sidebar" data-selected="true" style="background: rgb(235, 235, 236); box-shadow: 0 1px 2px rgba(0,0,0,0.08);">Antigravity Chat 1</div>
+          </div>
         </div>
         <button data-testid="settings-button">Settings</button>
       </aside>
@@ -217,6 +219,10 @@ test("Gemini sidebar mounts above Projects, syncs top X chats, docks split view,
   const dockedState = await page.evaluate(() => {
     const dlg = document.querySelector("[data-agpa-gemini]");
     const topBtn = document.querySelector("[data-agpa-open-gemini]");
+    const nativeRow = document.querySelector(
+      '[data-testid="conversation-row-sidebar"]',
+    );
+    const nativeStyle = getComputedStyle(nativeRow);
     return {
       open: !!dlg?.open,
       docked: dlg?.hasAttribute("data-agpa-docked"),
@@ -224,6 +230,9 @@ test("Gemini sidebar mounts above Projects, syncs top X chats, docks split view,
       leftVar: dlg?.style.getPropertyValue("--agpa-gemini-left"),
       topBtnText: topBtn?.textContent?.trim(),
       topBtnView: topBtn?.getAttribute("data-agpa-view"),
+      dockedAttr: document.documentElement.dataset.agpaGeminiDocked,
+      nativeRowBg: nativeStyle.backgroundColor,
+      nativeRowShadow: nativeStyle.boxShadow,
     };
   });
   expect(dockedState).toEqual({
@@ -233,6 +242,9 @@ test("Gemini sidebar mounts above Projects, syncs top X chats, docks split view,
     leftVar: "256px",
     topBtnText: "Gemini",
     topBtnView: "antigravity",
+    dockedAttr: "true",
+    nativeRowBg: "rgba(0, 0, 0, 0)",
+    nativeRowShadow: "none",
   });
   await expect(
     page.locator(
@@ -393,19 +405,23 @@ test("Gemini guest isolated-world extracts chats, triggers native menu actions, 
     </head>
     <body>
       <bard-sidenav-container>
-        <bard-sidenav>
-          <div data-test-id="new-chat-button"><button>New chat</button></div>
-          <a data-test-id="my-stuff" href="/mystuff">库</a>
-          <conversations-list>
-            <div data-test-id="conversation" class="selected" jslog='123;["c_abc123456"]'>
-              <span class="conversation-title">Colab 跑 Qwen 模型指南</span>
-              <button data-test-id="actions-menu-button">More</button>
-            </div>
-            <div data-test-id="conversation" data-pinned="true">
-              <a href="/app/def987654"><span class="conversation-title">大闸蟹卡兑换指南</span></a>
-              <button data-test-id="actions-menu-button">More</button>
-            </div>
-          </conversations-list>
+        <bard-sidenav class="sidenav-open">
+          <side-navigation-content class="ia-redesign lr26 rail">
+            <a data-test-id="side-nav-sparkle-button" aria-label="发起新对话">Gemini</a>
+            <button data-test-id="side-nav-sparkle-button" aria-label="打开边栏"></button>
+            <div data-test-id="new-chat-button"><button>New chat</button></div>
+            <a data-test-id="my-stuff" href="/mystuff">库</a>
+            <conversations-list>
+              <div data-test-id="conversation" class="selected" jslog='123;["c_abc123456"]'>
+                <span class="conversation-title">Colab 跑 Qwen 模型指南</span>
+                <button data-test-id="actions-menu-button">More</button>
+              </div>
+              <div data-test-id="conversation" data-pinned="true">
+                <a href="/app/def987654"><span class="conversation-title">大闸蟹卡兑换指南</span></a>
+                <button data-test-id="actions-menu-button">More</button>
+              </div>
+            </conversations-list>
+          </side-navigation-content>
         </bard-sidenav>
         <div class="mat-drawer-content">
           <div class="side-nav-menu-button">
@@ -586,6 +602,18 @@ test("Gemini guest isolated-world extracts chats, triggers native menu actions, 
       ).textContent = "unsent draft";
       const safeWithDraft = globalThis.__agpaInlineReturn.isSafeToReload();
 
+      // syncNow() must NEVER click side-nav-sparkle-button when bard-sidenav is already sidenav-open
+      // and conversations are already hydrated (even though side-navigation-content has class "rail")!
+      let sparkleClicks = 0;
+      for (const el of document.querySelectorAll(
+        '[data-test-id="side-nav-sparkle-button"]',
+      )) {
+        el.addEventListener("click", () => {
+          sparkleClicks++;
+        });
+      }
+      globalThis.__agpaInlineReturn.syncNow();
+
       return {
         chats,
         pinRes,
@@ -608,6 +636,7 @@ test("Gemini guest isolated-world extracts chats, triggers native menu actions, 
         getAppHidden,
         safeWhenEmpty,
         safeWithDraft,
+        sparkleClicksOnSyncNow: sparkleClicks,
       };
     },
     {
@@ -658,6 +687,7 @@ test("Gemini guest isolated-world extracts chats, triggers native menu actions, 
   expect(result.getAppHidden).toBe(true);
   expect(result.safeWhenEmpty).toBe(true);
   expect(result.safeWithDraft).toBe(false);
+  expect(result.sparkleClicksOnSyncNow).toBe(0);
 });
 
 test("Gemini sidebar hydrates instantly from disk cache with spinning refresh indicator and stops once live sync arrives", async ({
@@ -765,7 +795,17 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
         visible: !!firstLoadHintEl && !firstLoadHintEl.hidden,
         complete: globalThis.__AGGeminiSwitch.status().firstLoadComplete,
       };
-      document.querySelector("[data-agpa-gemini]")?.close?.();
+      globalThis.__AGGeminiSwitch.hide();
+      const parkedAfterHide = (() => {
+        const dlg = document.querySelector("[data-agpa-gemini]");
+        const cs = dlg ? getComputedStyle(dlg) : null;
+        return {
+          open: !!dlg?.open,
+          inert: !!dlg?.inert,
+          display: cs?.display || null,
+          visibility: cs?.visibility || null,
+        };
+      })();
 
       globalThis.__AGPA_EXTERNAL_URL__ = eval(`(${externalSrc})`);
       globalThis.__AGPA_INLINE_ICON__ = icon;
@@ -811,10 +851,13 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
         status: globalThis.__AGGeminiSidebar.status(),
       };
 
-      // Focus window immediately after startup -> must NOT trigger redundant reload
+      // Focus window even 20 minutes later -> must NOT full-reload and nuke the warm page!
+      const origNow = Date.now;
+      Date.now = () => origNow() + 1200000;
       window.dispatchEvent(new Event("focus"));
       await new Promise((r) => setTimeout(r, 30));
       const reloadAfterStartupFocus = reloadCount;
+      Date.now = origNow;
 
       // Aborted redirect (-3) or subframe did-fail-load must NOT kill startup spinner
       const wv = document.querySelector("[data-agpa-gemini] webview");
@@ -877,6 +920,69 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
           (c) => c.includes('"isDark":true') && c.includes('"syncTheme":true'),
         );
 
+      // Re-emitting an identical snapshot (e.g. on window focus) must NOT replace DOM buttons mid-click!
+      const btnBeforeRedundantSync = document.querySelector(".agpa-gs-row-btn");
+      globalThis.__AGGeminiSidebar.setSnapshot({
+        signedOut: false,
+        activeId: "live1",
+        items: [
+          {
+            id: "live1",
+            href: "https://gemini.google.com/app/live1",
+            title: "最新实时对话",
+            pinned: false,
+            index: 0,
+          },
+        ],
+        ready: true,
+      });
+      const sameBtnIdentityAfterRedundantSync =
+        document.querySelector(".agpa-gs-row-btn") === btnBeforeRedundantSync;
+
+      // Even if a BRAND NEW chat arrives mid-click (between pointerdown and pointerup),
+      // paint() must defer DOM replacement until pointerup so click is NEVER swallowed!
+      const listNode = document.querySelector(".agpa-gs-list");
+      listNode.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true }),
+      );
+      globalThis.__AGGeminiSidebar.setSnapshot({
+        signedOut: false,
+        activeId: "live1",
+        items: [
+          {
+            id: "live-brand-new",
+            href: "https://gemini.google.com/app/live-brand-new",
+            title: "点击瞬间新来的对话",
+            pinned: false,
+            index: 0,
+          },
+          {
+            id: "live1",
+            href: "https://gemini.google.com/app/live1",
+            title: "最新实时对话",
+            pinned: false,
+            index: 1,
+          },
+        ],
+        ready: true,
+      });
+      const keptBtnDuringPointerDown =
+        document.querySelector(".agpa-gs-row-btn") === btnBeforeRedundantSync;
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      const flushedAfterPointerUp =
+        document.querySelector(".agpa-gs-row-title")?.textContent ===
+        "点击瞬间新来的对话";
+
+      // Silent background auto-refresh (force: false) after idle interval must NOT spin the refresh button
+      const origNow2 = Date.now;
+      Date.now = () => origNow2() + 1000000;
+      const autoRes = await globalThis.__AGGeminiInline.refreshConversations({
+        force: false,
+      });
+      Date.now = origNow2;
+      const spinningAfterSilentAutoRefresh =
+        refreshBtn.getAttribute("data-spinning") === "true";
+
       // Collapse toggle persists to disk binding
       document.querySelector(".agpa-gs-toggle").click();
       const collapsePatch = persistedPatches[persistedPatches.length - 1];
@@ -884,12 +990,18 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
       return {
         firstLoadDuringBoot,
         firstLoadAfterDone,
+        parkedAfterHide,
         startupState,
         reloadAfterStartupFocus,
         stillSpinningAfterBenignFail,
         afterEmptyHydrating,
         afterLiveSync,
         bodyDarkTriggeredThemeSync: !!darkThemeCall,
+        sameBtnIdentityAfterRedundantSync,
+        keptBtnDuringPointerDown,
+        flushedAfterPointerUp,
+        autoRefreshReloaded: !!autoRes?.reloaded,
+        spinningAfterSilentAutoRefresh,
         collapsePatch,
       };
     },
@@ -913,6 +1025,12 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
   );
   expect(result.firstLoadAfterDone.visible).toBe(false);
   expect(result.firstLoadAfterDone.complete).toBe(true);
+  expect(result.parkedAfterHide).toEqual({
+    open: false,
+    inert: true,
+    display: "flex",
+    visibility: "hidden",
+  });
 
   expect(result.startupState.titles).toEqual(["缓存对话一", "缓存对话二"]);
   expect(result.startupState.spinning).toBe(true);
@@ -948,5 +1066,10 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
     },
   ]);
   expect(result.bodyDarkTriggeredThemeSync).toBe(true);
+  expect(result.sameBtnIdentityAfterRedundantSync).toBe(true);
+  expect(result.keptBtnDuringPointerDown).toBe(true);
+  expect(result.flushedAfterPointerUp).toBe(true);
+  expect(result.autoRefreshReloaded).toBe(true);
+  expect(result.spinningAfterSilentAutoRefresh).toBe(false);
   expect(result.collapsePatch).toEqual({ collapsed: true });
 });

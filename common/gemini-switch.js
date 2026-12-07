@@ -1,7 +1,7 @@
 /* Same-window Gemini guest. The native Antigravity page stays mounted. */
 (() => {
   "use strict";
-  const VERSION = "1.2.9";
+  const VERSION = "1.2.11";
   const i18n = globalThis.__AGPAI18n;
   const icons = globalThis.__AGPA_SWITCH_ASSETS__;
   const css = globalThis.__AGPA_GEMINI_CSS__;
@@ -461,7 +461,16 @@
       run();
     }, 80);
   }
+  function syncDockedDocumentState() {
+    if (!document.documentElement?.dataset) return;
+    if (dialog?.open && isDockedActive()) {
+      document.documentElement.dataset.agpaGeminiDocked = "true";
+    } else {
+      delete document.documentElement.dataset.agpaGeminiDocked;
+    }
+  }
   function notifyViewChange() {
+    syncDockedDocumentState();
     if (
       typeof document.dispatchEvent === "function" &&
       typeof CustomEvent === "function"
@@ -502,10 +511,12 @@
       guest?.blur?.();
     } catch {}
     dialog.close();
+    dialog.inert = true;
     syncFirstLoadHint();
     syncButton();
     notifyViewChange();
-    // Do not remove the guest: its page, draft, and session survive switching.
+    // Keep the guest mounted and parked (visibility:hidden + inert, not display:none)
+    // so its compositor, page, draft, and session stay warm across switches.
     scheduleFocusNative();
   }
   function create() {
@@ -679,6 +690,7 @@
   function prewarm() {
     if (destroyed || !prewarmEnabled || dialog || guest) return;
     create();
+    dialog.inert = true;
     dialog.setAttribute("data-agpa-prewarm", "");
   }
   function schedulePrewarm() {
@@ -697,6 +709,7 @@
       dialog?.remove();
       create();
     }
+    dialog.inert = false;
     dialog.removeAttribute("data-agpa-prewarm");
     syncBounds();
     if (!dialog.open) dialog.show();
@@ -806,6 +819,9 @@
       dialog?.remove();
       button?.remove();
       styles.remove();
+      if (document.documentElement?.dataset) {
+        delete document.documentElement.dataset.agpaGeminiDocked;
+      }
       delete globalThis.__AGGeminiSwitch;
     },
   };

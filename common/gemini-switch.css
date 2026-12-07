@@ -6,8 +6,7 @@
     .agpa-gemini[data-agpa-docked] {left:var(--agpa-gemini-left,0px);width:calc(100vw - var(--agpa-gemini-left,0px));z-index:38}
     .agpa-gemini[data-agpa-docked][data-agpa-has-left] {border-left:1px solid var(--border,rgba(10,10,12,.08))}
     .agpa-gemini[open] {display:flex;flex-direction:column}
-    .agpa-gemini:not([open]):not([data-agpa-prewarm]) {display:none!important}
-    .agpa-gemini[data-agpa-prewarm]:not([open]) {display:flex!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;z-index:-1!important}
+    .agpa-gemini:not([open]) {display:flex!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;z-index:-1!important}
     .agpa-gemini::backdrop {background:transparent}
     .agpa-gemini-bar {height:44px;min-height:44px;display:flex;align-items:center;gap:7px;padding:0 12px;border-bottom:1px solid var(--border,#303030);background:var(--background,#111)}
     .agpa-gemini-origin {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted-foreground,#aaa);margin-left:5px;font-size:12px}
@@ -20,4 +19,6 @@
     .agpa-gemini-first-load[hidden] {display:none!important}
     .agpa-gemini-first-load-spinner {width:13px;height:13px;border-radius:999px;border:2px solid color-mix(in srgb,var(--primary,#2f75c3) 24%,transparent);border-top-color:var(--primary,#2f75c3);animation:agpa-gemini-fl-spin .75s linear infinite;flex-shrink:0}
     @keyframes agpa-gemini-fl-spin {to{transform:rotate(360deg)}}
+    html[data-agpa-gemini-docked="true"] [data-testid="conversation-row-sidebar"][data-selected="true"],html[data-agpa-gemini-docked="true"] :is([data-testid="automations-button"],[data-testid="plugins-button"],[data-testid="settings-button"],[data-testid="agpa-library-button"]):is([aria-current="page"],[data-active="true"]) {background:transparent!important;box-shadow:none!important;--row-bg:var(--sidebar,transparent)!important}
+    html[data-agpa-gemini-docked="true"] [data-testid="conversation-row-sidebar"][data-selected="true"]:hover,html[data-agpa-gemini-docked="true"] :is([data-testid="automations-button"],[data-testid="plugins-button"],[data-testid="settings-button"],[data-testid="agpa-library-button"]):is([aria-current="page"],[data-active="true"]):hover {background:var(--sidebar-muted,color-mix(in srgb,var(--foreground,#0a0a0c) 5.5%,transparent))!important;--row-bg:var(--sidebar-muted,transparent)!important}
     @media(max-width:650px){.agpa-gemini-state{display:none}.agpa-gemini-origin{flex:1}.agpa-gemini-bar{padding:0 8px;gap:4px}}

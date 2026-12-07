@@ -1,7 +1,7 @@
 /* Layout extension for the existing Gemini guest; no session or native API bridge. */
 (() => {
   'use strict';
-  const VERSION='1.2.15';
+  const VERSION='1.2.20';
   const i18n=globalThis.__AGPAI18n;
   const externalURL=globalThis.__AGPA_EXTERNAL_URL__;delete globalThis.__AGPA_EXTERNAL_URL__;
   const icon=globalThis.__AGPA_INLINE_ICON__;
@@ -26,9 +26,10 @@
   let showFullSidebar=false;
   let lastSnapshot={signedOut:false,activeId:'',items:[],ready:false};
   const signal='agpa-return-antigravity:'+crypto.randomUUID();
-  let destroyed=false,tracked=null,installed=false,busy=false,rerun=false,themeTimer=null,refreshTimer=null,lastRefreshAt=Date.now(),refreshInFlight=false,preloadedFirstChat=false;
-  const AUTO_REFRESH_MIN_GAP_MS=90000;
-  const AUTO_REFRESH_INTERVAL_MS=180000;
+  let destroyed=false,tracked=null,installed=false,busy=false,rerun=false,themeTimer=null,refreshTimer=null,lastRefreshAt=Date.now(),lastActiveAt=0,refreshInFlight=false,preloadedFirstChat=false;
+  const AUTO_REFRESH_MIN_GAP_MS=900000;
+  const AUTO_REFRESH_INTERVAL_MS=900000;
+  const AUTO_REFRESH_IDLE_GRACE_MS=300000;
   const unbind=[];
   const css=document.createElement('style');css.id='agpa-gemini-inline-styles';
   css.textContent=`
@@ -80,7 +81,7 @@
   }
   function installInGuest(settings,createRules,validateExternal){
     const rules=createRules();
-    const VERSION='1.2.15';
+    const VERSION='1.2.20';
     const old=globalThis.__agpaInlineReturn;
     if(old?.version===VERSION){old.configure(settings);return old.status();}
     old?.destroy();
@@ -90,7 +91,7 @@
       scheme:document.documentElement?.style?.colorScheme||''
     };
     let themeApplied=false;
-    let current=settings,stopped=false,queued=false,lastReportedTitle='',lastReportedChats=null,chatsTimer=null,hydrateAttempts=0,hydrateTimer=null,dockedModeSwitcher=null,modeSpacer=null,modeResizeObserver=null,observedComposer=null;
+    let current=settings,stopped=false,queued=false,lastReportedTitle='',lastReportedChats=null,chatsTimer=null,hydrateAttempts=0,hydrateTimer=null,openNavSeq=0,openNavTimer=null,dockedModeSwitcher=null,modeSpacer=null,modeResizeObserver=null,observedComposer=null;
     const style=document.createElement('style');style.id='agpa-inline-return-styles';
     style.textContent=`
       #agpa-inline-return {display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;height:32px;padding:0 12px;margin-inline-end:8px;border:1px solid transparent;border-radius:999px;background:var(--gem-sys-color--surface-container,#242424);color:var(--gem-sys-color--on-surface,#e9eef6);font:500 13px/1.2 'Google Sans',system-ui,sans-serif;cursor:pointer;white-space:nowrap;box-sizing:border-box}
@@ -454,11 +455,15 @@
       const bardSidenav=document.querySelector('bard-sidenav');
       const sideNavContent=document.querySelector('side-navigation-content');
       const isMatClosed=!!(matSidenav&&!matSidenav.classList.contains('mat-drawer-opened'));
-      const isBardCollapsed=!!((bardSidenav&&bardSidenav.classList.contains('collapsed'))||(sideNavContent&&sideNavContent.classList.contains('rail')));
+      // In 2026 Gemini UI (lr26), side-navigation-content permanently keeps class "rail"
+      // even when bard-sidenav is already expanded ("sidenav-open"). Never treat it as collapsed!
+      const isBardCollapsed=bardSidenav
+        ? bardSidenav.classList.contains('collapsed')&&!bardSidenav.classList.contains('sidenav-open')
+        : !!(sideNavContent&&sideNavContent.classList.contains('rail')&&!sideNavContent.classList.contains('sidenav-open'));
       return isMatClosed||isBardCollapsed;
     }
     function tryHydrateSidenav(){
-      if(stopped||hydrateAttempts>=20)return;
+      if(stopped||hydrateAttempts>=20||findConversationRows().length>0)return;
       // Only auto-open the sidenav drawer when it is visually hidden (docked restyle, background prewarm, or dialog closed)
       const safeToHydrate=document.documentElement?.dataset?.agpaHideGeminiNav==='true'||!!current.prewarmed||current.visible===false;
       if(!safeToHydrate)return;
@@ -471,7 +476,7 @@
         return;
       }
       const expandBtn=
-        document.querySelector('button[data-test-id="side-nav-sparkle-button"]')||
+        document.querySelector('button[data-test-id="side-nav-sparkle-button"]:not([aria-label*="新对话"]):not([aria-label*="新對話"]):not([aria-label*="New chat" i])')||
         document.querySelector('side-nav-sparkle-button button')||
         document.querySelector('button[aria-label*="打开边栏"],button[aria-label*="開啟側欄"],button[aria-label*="Open sidebar" i],button[aria-label*="Expand menu" i]')||
         document.querySelector('[data-test-id="side-nav-menu-button"] button,[data-test-id="side-nav-menu-button"],button[aria-label*="Main menu" i],button[aria-label*="主菜单"],button[aria-label*="主選單"]');
@@ -499,12 +504,13 @@
       if(document.querySelector('.cdk-overlay-container [role="dialog"]'))return false;
       return true;
     }
-    function syncNow(){
+    function syncNow(forceEmit=false){
       hydrateAttempts=0;
-      lastReportedChats=null;
-      tryHydrateSidenav();
+      if(forceEmit)lastReportedChats=null;
+      const snap=readConversations();
+      if(!snap.items.length&&!snap.signedOut)tryHydrateSidenav();
       syncConversations();
-      return readConversations();
+      return snap;
     }
     function syncConversations(){
       if(stopped)return;
@@ -563,21 +569,37 @@
     }
     function openConversation(spec){
       if(stopped)return false;
+      const seq=++openNavSeq;
+      if(openNavTimer&&typeof clearTimeout==='function'){clearTimeout(openNavTimer);openNavTimer=null;}
+      const targetHref=typeof spec?.href==='string'&&/^https:\/\/gemini\.google\.com\/(?:u\/\d+\/)?app\/[a-zA-Z0-9_-]+/.test(spec.href)?spec.href:null;
+      const targetId=typeof spec?.id==='string'&&spec.id&&!spec.id.startsWith('dom:')?spec.id:'';
       const row=findRowBySpec(spec);
       if(row){
         const clickable=row.matches('a,button')?row:row.querySelector('a[href*="/app/"],.conversation-title')||row;
         clickable.click();
-        if(typeof setTimeout==='function')setTimeout(()=>{syncTitle();syncConversations();focusInput();},120);
+        if(typeof setTimeout==='function'){
+          openNavTimer=setTimeout(()=>{
+            openNavTimer=null;
+            if(stopped||seq!==openNavSeq)return;
+            if(targetId&&targetHref&&currentRouteChatId()!==targetId){
+              location.assign(targetHref);
+              return;
+            }
+            syncTitle();syncConversations();focusInput();
+          },650);
+        }
         return true;
       }
-      if(typeof spec?.href==='string'&&/^https:\/\/gemini\.google\.com\/app\/[a-zA-Z0-9_-]+/.test(spec.href)){
-        location.assign(spec.href);
+      if(targetHref){
+        location.assign(targetHref);
         return true;
       }
       return false;
     }
     function newChat(){
       if(stopped)return false;
+      openNavSeq++;
+      if(openNavTimer&&typeof clearTimeout==='function'){clearTimeout(openNavTimer);openNavTimer=null;}
       const selectors=[
         '[data-test-id="new-chat-button"] button',
         '[data-test-id="new-chat-button"] a',
@@ -838,6 +860,7 @@
         stopped=true;
         if(chatsTimer&&typeof clearTimeout==='function'){clearTimeout(chatsTimer);chatsTimer=null;}
         if(hydrateTimer&&typeof clearTimeout==='function'){clearTimeout(hydrateTimer);hydrateTimer=null;}
+        if(openNavTimer&&typeof clearTimeout==='function'){clearTimeout(openNavTimer);openNavTimer=null;}
         observer.disconnect();
         window.removeEventListener('resize',place);
         button.removeEventListener('click',activate);
@@ -999,18 +1022,21 @@
     const sw=currentSwitchState();
     if(!force){
       if(sw.visible||document.visibilityState==='hidden')return {ok:false,reloaded:false};
-      if(Date.now()-lastRefreshAt<AUTO_REFRESH_MIN_GAP_MS)return {ok:false,reloaded:false};
+      if(globalThis.__AGPA_POWER_STATE__?.onBattery)return {ok:false,reloaded:false};
+      const now=Date.now();
+      if(now-lastRefreshAt<AUTO_REFRESH_MIN_GAP_MS)return {ok:false,reloaded:false};
+      if(lastActiveAt&&now-lastActiveAt<AUTO_REFRESH_IDLE_GRACE_MS)return {ok:false,reloaded:false};
     }
     refreshInFlight=true;
     let reloaded=false;
     try{
       if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(true,{minDuration:550,safetyMs:90000});
-      await isolated('globalThis.__agpaInlineReturn?.syncNow?.()').catch(()=>{});
+      await isolated('globalThis.__agpaInlineReturn?.syncNow?.(true)').catch(()=>{});
       const safe=!!(await isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').catch(()=>false));
       if(!safe)return {ok:true,reloaded:false,reason:'busy'};
       lastRefreshAt=Date.now();
       if(typeof tracked.reload==='function'){
-        globalThis.__AGGeminiSidebar?.setSyncing?.(true,{minDuration:force?550:0,safetyMs:90000});
+        if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(true,{minDuration:550,safetyMs:90000});
         tracked.reload();
         reloaded=true;
         return {ok:true,reloaded:true};
@@ -1023,15 +1049,17 @@
   }
   const onViewChange=()=>{
     if(destroyed)return;
-    inject();
     const sw=currentSwitchState();
+    if(sw.visible)lastActiveAt=Date.now();
+    inject();
     if(!sw.visible&&isTrustedGeminiGuest()){
       isolated('globalThis.__agpaInlineReturn?.syncNow?.()').catch(()=>{});
     }
   };
   const onWindowFocus=()=>{
-    if(destroyed)return;
-    refreshConversations({force:false}).catch(()=>{});
+    if(destroyed||sidebarLimit===0||!isTrustedGeminiGuest())return;
+    // Only do a zero-cost DOM sync on focus; never full-reload right as the user returns to click Gemini!
+    isolated('globalThis.__agpaInlineReturn?.syncNow?.()').catch(()=>{});
   };
   document.addEventListener('agpa:gemini-view-change',onViewChange);
   window.addEventListener('focus',onWindowFocus);
@@ -1078,8 +1106,16 @@
           return true;
         }
       }catch{}
-      try{return !!(await isolated(`globalThis.__agpaInlineReturn?.openConversation?.(${JSON.stringify(spec||{})})`));}
-      catch{return false;}
+      try{
+        const opened=!!(await isolated(`globalThis.__agpaInlineReturn?.openConversation?.(${JSON.stringify(spec||{})})`));
+        if(opened)return true;
+      }catch{}
+      if(tracked&&targetHref){
+        const currentSrc=tracked.getAttribute?.('src')||tracked.src||'';
+        if(currentSrc!==targetHref)tracked.src=targetHref;
+        return true;
+      }
+      return false;
     },
     async newChat(){
       if(destroyed)return false;
