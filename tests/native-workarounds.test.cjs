@@ -1210,3 +1210,182 @@ test("native-workarounds functional guard preserves active ask_question and queu
   assert.equal(desc.value, origCancelQuestion);
   context.__AGNativeWorkarounds.destroy();
 });
+
+test("native-workarounds matches 2.39 holiday-frost-dismiss-button (with Material close icon) and both holiday canvases", () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../common/native-workarounds.js"),
+    "utf8",
+  );
+  const docListeners = new Map();
+
+  const makeEl = (tag, attrs = {}, children = []) => {
+    const map = new Map(Object.entries(attrs));
+    const el = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      isConnected: true,
+      parentElement: null,
+      childNodes: children,
+      classList: {
+        contains: (cls) =>
+          String(map.get("class") || "")
+            .split(/\s+/)
+            .includes(cls),
+      },
+      get textContent() {
+        return children
+          .map((c) => (c.nodeType === 3 ? c.nodeValue : c.textContent))
+          .join("");
+      },
+      getAttribute: (k) => (map.has(k) ? map.get(k) : null),
+      setAttribute: (k, v) => map.set(k, String(v)),
+      removeAttribute: (k) => map.delete(k),
+      hasAttribute: (k) => map.has(k),
+      matches: (sel) =>
+        sel.split(",").some((part) => {
+          const s = part.trim();
+          if (s === "button") return tag === "button";
+          if (s === "canvas") return tag === "canvas";
+          const tm = s.match(/^\[data-testid=["']?([^"'\]]+)["']?\]$/);
+          if (tm) return map.get("data-testid") === tm[1];
+          return false;
+        }),
+      closest(sel) {
+        let cur = this;
+        while (cur) {
+          if (cur.matches?.(sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      contains(other) {
+        let cur = other;
+        while (cur) {
+          if (cur === this) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      },
+      getBoundingClientRect: () => ({
+        left: 100,
+        top: 500,
+        right: 600,
+        bottom: 620,
+        width: 500,
+        height: 120,
+      }),
+    };
+    for (const c of children) {
+      if (c && c.nodeType === 1) c.parentElement = el;
+    }
+    return el;
+  };
+
+  // Exact Antigravity 2.39.0 DOM: <span>hide snow</span><span class="material-symbols-outlined">close</span>
+  // so btn.textContent === "hide snowclose" and aria-label === "Hide Seasonal Touches"
+  const labelSpan = makeEl("span", {}, [{ nodeType: 3, nodeValue: "hide snow" }]);
+  const iconSpan = makeEl(
+    "span",
+    { class: "material-symbols-outlined" },
+    [{ nodeType: 3, nodeValue: "close" }],
+  );
+  const dismissBtn = makeEl(
+    "button",
+    {
+      "data-testid": "holiday-frost-dismiss-button",
+      "aria-label": "Hide Seasonal Touches",
+    },
+    [labelSpan, iconSpan],
+  );
+  assert.equal(dismissBtn.textContent, "hide snowclose");
+
+  const snowCanvas = makeEl("canvas", {});
+  snowCanvas.getContext = () => ({ clearRect() {}, fillRect() {} });
+  const snowOverlay = makeEl(
+    "div",
+    { "data-testid": "holiday-snow-overlay" },
+    [snowCanvas, dismissBtn],
+  );
+
+  const frostCanvas = makeEl("canvas", {});
+  frostCanvas.getContext = () => ({ clearRect() {}, fillRect() {} });
+  const frostOverlay = makeEl(
+    "div",
+    { "data-testid": "holiday-frost-overlay" },
+    [frostCanvas],
+  );
+
+  const allNodes = [snowOverlay, frostOverlay, snowCanvas, frostCanvas, dismissBtn];
+  const body = {
+    nodeType: 1,
+    querySelectorAll(sel) {
+      if (sel.includes("button")) return [dismissBtn];
+      if (sel.includes("canvas")) return [snowCanvas, frostCanvas];
+      if (sel.includes("data-agpa-snow-toggle")) {
+        return allNodes.filter((n) => n.hasAttribute("data-agpa-snow-toggle"));
+      }
+      return [];
+    },
+  };
+
+  const context = {
+    __AGPA_NATIVE_WORKAROUNDS__: true,
+    __AGPA_BATTERY_POWER_SAVE__: true,
+    __AGPA_POWER_STATE__: { onBattery: true, hasBattery: true, percent: 80 },
+    document: {
+      hidden: false,
+      visibilityState: "visible",
+      hasFocus: () => true,
+      head: { append() {} },
+      body,
+      documentElement: { nodeType: 1 },
+      createElement: () => ({
+        nodeType: 1,
+        textContent: "",
+        isConnected: true,
+        remove() {},
+      }),
+      querySelector: () => null,
+      addEventListener: (type, fn) => docListeners.set(type, fn),
+      removeEventListener: (type, fn) => {
+        if (docListeners.get(type) === fn) docListeners.delete(type);
+      },
+    },
+    window: { addEventListener() {}, removeEventListener() {} },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    requestAnimationFrame: (fn) => setTimeout(fn, 0),
+    cancelAnimationFrame: clearTimeout,
+    setTimeout,
+    clearTimeout,
+    queueMicrotask,
+  };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+
+  // 1. 2.39.0 dismiss button is matched despite "hide snowclose" textContent
+  assert.equal(dismissBtn.hasAttribute("data-agpa-snow-toggle"), true);
+  // 2. BOTH holiday-snow-overlay and holiday-frost-overlay canvases are tagged for battery power saving
+  assert.equal(snowCanvas.hasAttribute("data-agpa-snow-canvas"), true);
+  assert.equal(snowCanvas.getAttribute("data-agpa-snow-power-save"), "battery");
+  assert.equal(frostCanvas.hasAttribute("data-agpa-snow-canvas"), true);
+  assert.equal(frostCanvas.getAttribute("data-agpa-snow-power-save"), "battery");
+
+  // 3. Even if dismiss button is absent (e.g. reduced-motion / hidden state), both holiday canvases still match!
+  dismissBtn.setAttribute("data-testid", "other-button");
+  dismissBtn.setAttribute("aria-label", "Other");
+  labelSpan.childNodes[0].nodeValue = "Other";
+  context.__AGNativeWorkarounds.setPowerState({
+    onBattery: true,
+    hasBattery: true,
+    percent: 75,
+  });
+  context.__AGNativeWorkarounds.setEnabled(false);
+  context.__AGNativeWorkarounds.setEnabled(true);
+  assert.equal(snowCanvas.hasAttribute("data-agpa-snow-canvas"), true);
+  assert.equal(frostCanvas.hasAttribute("data-agpa-snow-canvas"), true);
+
+  context.__AGNativeWorkarounds.destroy();
+});

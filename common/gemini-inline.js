@@ -1,7 +1,7 @@
 /* Layout extension for the existing Gemini guest; no session or native API bridge. */
 (() => {
   'use strict';
-  const VERSION='1.2.20';
+  const VERSION='1.2.22';
   const i18n=globalThis.__AGPAI18n;
   const externalURL=globalThis.__AGPA_EXTERNAL_URL__;delete globalThis.__AGPA_EXTERNAL_URL__;
   const icon=globalThis.__AGPA_INLINE_ICON__;
@@ -26,10 +26,13 @@
   let showFullSidebar=false;
   let lastSnapshot={signedOut:false,activeId:'',items:[],ready:false};
   const signal='agpa-return-antigravity:'+crypto.randomUUID();
-  let destroyed=false,tracked=null,installed=false,busy=false,rerun=false,themeTimer=null,refreshTimer=null,lastRefreshAt=Date.now(),lastActiveAt=0,refreshInFlight=false,preloadedFirstChat=false;
+  let destroyed=false,tracked=null,installed=false,busy=false,rerun=false,themeTimer=null,refreshTimer=null,lastRefreshAt=Date.now(),firstLoadAt=Date.now(),lastActiveAt=0,lastManualRefreshAt=0,lastKnownVisible=false,openingViaAction=false,sessionNeedsRefresh=false,refreshInFlight=false;
+  const chatVisitedAt=new Map();
   const AUTO_REFRESH_MIN_GAP_MS=900000;
   const AUTO_REFRESH_INTERVAL_MS=900000;
   const AUTO_REFRESH_IDLE_GRACE_MS=300000;
+  const STALE_IDLE_MS=300000;
+  const CHAT_STALE_MS=300000;
   const unbind=[];
   const css=document.createElement('style');css.id='agpa-gemini-inline-styles';
   css.textContent=`
@@ -81,7 +84,7 @@
   }
   function installInGuest(settings,createRules,validateExternal){
     const rules=createRules();
-    const VERSION='1.2.20';
+    const VERSION='1.2.22';
     const old=globalThis.__agpaInlineReturn;
     if(old?.version===VERSION){old.configure(settings);return old.status();}
     old?.destroy();
@@ -887,10 +890,61 @@
     if(!tracked)return null;
     return globalThis.electronNative.executeJavaScriptInIsolatedWorld(tracked.getWebContentsId(),WORLD,code);
   }
+  function safeGetURL(){
+    if(!tracked)return '';
+    try{return tracked.getURL?.()||'';}
+    catch{return '';}
+  }
+  function extractUrlChatId(urlStr){
+    try{
+      const u=new URL(urlStr);
+      if(u.origin!=='https://gemini.google.com')return '';
+      const m=u.pathname.match(/^\/(?:u\/\d+\/)?app\/([a-zA-Z0-9_-]+)/);
+      return m?m[1]:'';
+    }catch{return '';}
+  }
   function isTrustedGeminiGuest(){
     if(!tracked)return false;
     try{return new URL(tracked.getURL()).origin==='https://gemini.google.com';}
     catch{return false;}
+  }
+  function forceFreshLoad(targetHref,sameUrl){
+    if(!tracked)return false;
+    if(sameUrl&&typeof tracked.reload==='function'){
+      tracked.reload();
+      return true;
+    }
+    if(targetHref){
+      if(typeof tracked.loadURL==='function'){
+        Promise.resolve(tracked.loadURL(targetHref)).catch(()=>{});
+        return true;
+      }
+      const currentSrc=tracked.getAttribute?.('src')||tracked.src||'';
+      if(currentSrc===targetHref&&typeof tracked.reload==='function'){
+        tracked.reload();
+        return true;
+      }
+      tracked.src=targetHref;
+      return true;
+    }
+    if(typeof tracked.reload==='function'){
+      tracked.reload();
+      return true;
+    }
+    return false;
+  }
+  function recordFreshLoad(targetId){
+    const now=Date.now();
+    lastRefreshAt=now;
+    sessionNeedsRefresh=false;
+    chatVisitedAt.clear();
+    const id=targetId||extractUrlChatId(safeGetURL());
+    if(id)chatVisitedAt.set(id,now);
+  }
+  function isIdleStale(now,wasVisible){
+    if(wasVisible)return false;
+    const idleRef=Math.max(lastActiveAt,lastManualRefreshAt)||firstLoadAt;
+    return now-idleRef>=STALE_IDLE_MS;
   }
   async function inject(){
     if(destroyed||!tracked)return;
@@ -943,7 +997,21 @@
     for(const remove of unbind)remove();unbind.length=0;
     tracked=guest;installed=false;fallback.hidden=false;
     const listen=(type,fn)=>{guest.addEventListener(type,fn);unbind.push(()=>guest.removeEventListener(type,fn));};
-    listen('dom-ready',()=>{lastRefreshAt=Date.now();inject();});listen('did-navigate',inject);listen('did-navigate-in-page',inject);
+    listen('dom-ready',()=>{
+      const now=Date.now();
+      if(!firstLoadAt)firstLoadAt=now;
+      recordFreshLoad('');
+      inject();
+    });
+    listen('did-navigate',()=>{
+      recordFreshLoad('');
+      inject();
+    });
+    listen('did-navigate-in-page',()=>{
+      const curId=extractUrlChatId(safeGetURL());
+      if(curId&&!chatVisitedAt.has(curId))chatVisitedAt.set(curId,Date.now());
+      inject();
+    });
     listen('did-fail-load',event=>{
       // Ignore normal redirect aborts (-3 ERR_ABORTED) and subframe failures so the spinner stays active while Gemini loads.
       if(event?.isMainFrame===false||event?.errorCode===-3)return;
@@ -984,22 +1052,6 @@
               ready:isReady
             };
             globalThis.__AGGeminiSidebar?.setSnapshot?.(lastSnapshot);
-            // Silently preload the first live conversation while hidden so opening it is instant.
-            if(!preloadedFirstChat&&cleanItems.length>0&&sidebarLimit!==0){
-              const sw=currentSwitchState();
-              if(!sw.visible){
-                preloadedFirstChat=true;
-                const first=cleanItems[0];
-                const curUrl=(()=>{try{return guest.getURL()||'';}catch{return '';}})();
-                const alreadyOnFirst=!!(first.id&&!first.id.startsWith('dom:')&&(parsed.activeId===first.id||curUrl.endsWith('/'+first.id)));
-                if(!alreadyOnFirst){
-                  isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').then(safe=>{
-                    if(!safe||destroyed||currentSwitchState().visible)return;
-                    return isolated(`globalThis.__agpaInlineReturn?.openConversation?.(${JSON.stringify(first)})`);
-                  }).catch(()=>{});
-                }
-              }
-            }
           }
         }catch{}
         return;
@@ -1035,9 +1087,11 @@
       const safe=!!(await isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').catch(()=>false));
       if(!safe)return {ok:true,reloaded:false,reason:'busy'};
       lastRefreshAt=Date.now();
+      if(force)lastManualRefreshAt=lastRefreshAt;
       if(typeof tracked.reload==='function'){
         if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(true,{minDuration:550,safetyMs:90000});
         tracked.reload();
+        recordFreshLoad('');
         reloaded=true;
         return {ok:true,reloaded:true};
       }
@@ -1050,9 +1104,19 @@
   const onViewChange=()=>{
     if(destroyed)return;
     const sw=currentSwitchState();
-    if(sw.visible)lastActiveAt=Date.now();
+    const wasVisible=lastKnownVisible;
+    const now=Date.now();
+    const shouldRefreshOnShow=!openingViaAction&&sw.visible&&!wasVisible&&(sessionNeedsRefresh||isIdleStale(now,false));
+    lastKnownVisible=sw.visible;
+    if(sw.visible||wasVisible)lastActiveAt=now;
     inject();
-    if(!sw.visible&&isTrustedGeminiGuest()){
+    if(shouldRefreshOnShow&&isTrustedGeminiGuest()){
+      sessionNeedsRefresh=true;
+      isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').then(safe=>{
+        if(!safe||destroyed||!currentSwitchState().visible||!isTrustedGeminiGuest())return;
+        if(forceFreshLoad(null,true))recordFreshLoad('');
+      }).catch(()=>{});
+    }else if(!sw.visible&&isTrustedGeminiGuest()){
       isolated('globalThis.__agpaInlineReturn?.syncNow?.()').catch(()=>{});
     }
   };
@@ -1086,54 +1150,98 @@
     },
     async openConversation(spec){
       if(destroyed)return false;
-      preloadedFirstChat=true;
-      globalThis.__AGLibrary?.close?.();
-      globalThis.__AGGeminiSwitch?.open?.({mode:'docked'});
-      track();
+      const wasVisible=currentSwitchState().visible;
+      const now=Date.now();
       const targetHref=typeof spec?.href==='string'&&spec.href.startsWith('https://gemini.google.com/')?spec.href:null;
       const targetId=typeof spec?.id==='string'&&spec.id&&!spec.id.startsWith('dom:')?spec.id:'';
+      const idleStale=sessionNeedsRefresh||isIdleStale(now,wasVisible);
+      const visitedAt=targetId?chatVisitedAt.get(targetId):0;
+      const chatStale=!!(visitedAt&&now-visitedAt>=CHAT_STALE_MS);
+      if(idleStale)sessionNeedsRefresh=true;
+      lastActiveAt=now;
+      openingViaAction=true;
+      try{
+        globalThis.__AGLibrary?.close?.();
+        globalThis.__AGGeminiSwitch?.open?.({mode:'docked'});
+      }finally{
+        openingViaAction=false;
+      }
+      track();
       if(!isTrustedGeminiGuest()){
         if(tracked&&targetHref){
-          const currentSrc=tracked.getAttribute?.('src')||tracked.src||'';
-          if(currentSrc!==targetHref)tracked.src=targetHref;
+          forceFreshLoad(targetHref,false);
+          recordFreshLoad(targetId);
           return true;
         }
         return false;
       }
+      const curUrl=safeGetURL();
+      const curId=extractUrlChatId(curUrl);
+      const sameUrl=!!(targetId&&curId===targetId);
+      if((idleStale||chatStale)&&(sameUrl||targetHref)){
+        const safe=!!(await isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').catch(()=>false));
+        if(safe&&forceFreshLoad(targetHref,sameUrl)){
+          recordFreshLoad(targetId);
+          return true;
+        }
+      }
+      if(sameUrl){
+        if(targetId&&!chatVisitedAt.has(targetId))chatVisitedAt.set(targetId,now);
+        return true;
+      }
       try{
-        const curUrl=tracked.getURL?.()||'';
-        if(targetId&&(curUrl.endsWith('/app/'+targetId)||curUrl.includes('/app/'+targetId+'?')||curUrl.includes('/app/'+targetId+'#'))){
+        const opened=!!(await isolated(`globalThis.__agpaInlineReturn?.openConversation?.(${JSON.stringify(spec||{})})`));
+        if(opened){
+          if(targetId&&!chatVisitedAt.has(targetId))chatVisitedAt.set(targetId,now);
           return true;
         }
       }catch{}
-      try{
-        const opened=!!(await isolated(`globalThis.__agpaInlineReturn?.openConversation?.(${JSON.stringify(spec||{})})`));
-        if(opened)return true;
-      }catch{}
       if(tracked&&targetHref){
-        const currentSrc=tracked.getAttribute?.('src')||tracked.src||'';
-        if(currentSrc!==targetHref)tracked.src=targetHref;
+        forceFreshLoad(targetHref,false);
+        recordFreshLoad(targetId);
         return true;
       }
       return false;
     },
     async newChat(){
       if(destroyed)return false;
-      preloadedFirstChat=true;
-      globalThis.__AGLibrary?.close?.();
-      globalThis.__AGGeminiSwitch?.open?.({mode:'docked'});
+      const wasVisible=currentSwitchState().visible;
+      const now=Date.now();
+      const idleStale=sessionNeedsRefresh||isIdleStale(now,wasVisible);
+      if(idleStale)sessionNeedsRefresh=true;
+      lastActiveAt=now;
+      openingViaAction=true;
+      try{
+        globalThis.__AGLibrary?.close?.();
+        globalThis.__AGGeminiSwitch?.open?.({mode:'docked'});
+      }finally{
+        openingViaAction=false;
+      }
       track();
       if(!isTrustedGeminiGuest()){
-        if(tracked){tracked.src='https://gemini.google.com/app';return true;}
+        if(tracked){forceFreshLoad('https://gemini.google.com/app',false);recordFreshLoad('');return true;}
         return false;
+      }
+      if(idleStale){
+        const safe=!!(await isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').catch(()=>false));
+        if(safe&&forceFreshLoad('https://gemini.google.com/app',false)){
+          recordFreshLoad('');
+          return true;
+        }
       }
       try{return !!(await isolated('globalThis.__agpaInlineReturn?.newChat?.()'));}
       catch{return false;}
     },
     async openQuickLink(kind){
       if(destroyed)return false;
-      globalThis.__AGLibrary?.close?.();
-      globalThis.__AGGeminiSwitch?.open?.({mode:'docked'});
+      lastActiveAt=Date.now();
+      openingViaAction=true;
+      try{
+        globalThis.__AGLibrary?.close?.();
+        globalThis.__AGGeminiSwitch?.open?.({mode:'docked'});
+      }finally{
+        openingViaAction=false;
+      }
       track();
       if(kind==='notebooks'){
         if(!showFullSidebar){showFullSidebar=true;await inject();globalThis.__AGGeminiSidebar?.setFullSidebarShown?.(true);}

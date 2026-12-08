@@ -227,6 +227,7 @@ test("Gemini sidebar mounts above Projects, syncs top X chats, docks split view,
       open: !!dlg?.open,
       docked: dlg?.hasAttribute("data-agpa-docked"),
       hasLeft: dlg?.hasAttribute("data-agpa-has-left"),
+      occluder: dlg?.getAttribute("data-browser-occluder"),
       leftVar: dlg?.style.getPropertyValue("--agpa-gemini-left"),
       topBtnText: topBtn?.textContent?.trim(),
       topBtnView: topBtn?.getAttribute("data-agpa-view"),
@@ -239,6 +240,7 @@ test("Gemini sidebar mounts above Projects, syncs top X chats, docks split view,
     open: true,
     docked: true,
     hasLeft: true,
+    occluder: "true",
     leftVar: "256px",
     topBtnText: "Gemini",
     topBtnView: "antigravity",
@@ -775,8 +777,6 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
       globalThis.__AGPA_GEMINI_CSS__ = switchCSS;
       globalThis.__AGPA_GEMINI_PREWARM__ = true;
       globalThis.__AGPA_GEMINI_DOCKED__ = true;
-      globalThis.__AGPA_GEMINI_INITIAL_URL__ =
-        "https://gemini.google.com/app/cached1";
       eval(switchCode);
       globalThis.__AGGeminiSwitch.open({ mode: "docked" });
 
@@ -802,6 +802,7 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
         return {
           open: !!dlg?.open,
           inert: !!dlg?.inert,
+          occluder: dlg?.getAttribute("data-browser-occluder"),
           display: cs?.display || null,
           visibility: cs?.visibility || null,
         };
@@ -1021,13 +1022,14 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
   expect(result.firstLoadDuringBoot.visible).toBe(true);
   expect(result.firstLoadDuringBoot.text).toBe("首次加载可能比较久…");
   expect(result.firstLoadDuringBoot.preloadedSrc).toBe(
-    "https://gemini.google.com/app/cached1",
+    "https://gemini.google.com/app",
   );
   expect(result.firstLoadAfterDone.visible).toBe(false);
   expect(result.firstLoadAfterDone.complete).toBe(true);
   expect(result.parkedAfterHide).toEqual({
     open: false,
     inert: true,
+    occluder: null,
     display: "flex",
     visibility: "hidden",
   });
@@ -1072,4 +1074,289 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
   expect(result.autoRefreshReloaded).toBe(true);
   expect(result.spinningAfterSilentAutoRefresh).toBe(false);
   expect(result.collapsePatch).toEqual({ collapsed: true });
+});
+
+test("Stale Gemini conversation content refreshes from cloud after long idle or old visit while protecting drafts", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const html = `<!doctype html>
+  <html>
+    <body class="theme-light">
+      <aside class="sidebar" id="sidebar-panel" style="width:256px">
+        <div data-sidebar-scroll-container="true"></div>
+      </aside>
+      <main>
+        <div data-testid="pane-titlebar-toolbar">
+          <button data-testid="titlebar-more-actions">More</button>
+        </div>
+      </main>
+    </body>
+  </html>`;
+  await page.route("https://127.0.0.1:42001/stale-test", (route) =>
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: html }),
+  );
+  await page.goto("https://127.0.0.1:42001/stale-test");
+
+  const result = await page.evaluate(
+    async ({
+      i18nCode,
+      locales,
+      switchCSS,
+      switchCode,
+      inlineCode,
+      sidebarCode,
+      icon,
+      createRulesSrc,
+      externalSrc,
+    }) => {
+      globalThis.__AGPA_TRANSLATIONS__ = locales;
+      globalThis.__AGPA_LANGUAGE__ = "zh";
+      eval(i18nCode);
+      globalThis.__AGPAPrimaryLayout = () => ({
+        panel: document.getElementById("sidebar-panel"),
+        toggle: null,
+        brand: null,
+      });
+      globalThis.__AGPACreateShortcutRules = eval(`(${createRulesSrc})`);
+      globalThis.__AGPA_TOGGLE_SHORTCUT__ = "Ctrl+Alt+G";
+
+      let fakeNow = 1_700_000_000_000;
+      const origNow = Date.now;
+      Date.now = () => fakeNow;
+
+      let currentUrl = "https://gemini.google.com/app/chat-a";
+      let safeToReload = true;
+      let reloadCount = 0;
+      const loadUrlCalls = [];
+      const spaOpenCalls = [];
+
+      const origCreate = document.createElement.bind(document);
+      document.createElement = function (tag, opts) {
+        const el = origCreate(tag, opts);
+        if (String(tag).toLowerCase() === "webview") {
+          el.getURL = () => currentUrl;
+          el.getWebContentsId = () => 101;
+          el.canGoBack = () => false;
+          el.canGoForward = () => false;
+          el.setZoomFactor = () => {};
+          el.reload = () => {
+            reloadCount++;
+          };
+          el.loadURL = (url) => {
+            loadUrlCalls.push(url);
+            currentUrl = url;
+          };
+        }
+        return el;
+      };
+
+      globalThis.electronNative = {
+        async executeJavaScriptInIsolatedWorld(_id, _world, code) {
+          if (code.includes("isSafeToReload")) return safeToReload;
+          if (code.includes("openConversation")) {
+            spaOpenCalls.push(code);
+            const m = code.match(/"href":"([^"]+)"/);
+            if (m) currentUrl = m[1];
+            return true;
+          }
+          if (code.includes("newChat")) {
+            currentUrl = "https://gemini.google.com/app";
+            return true;
+          }
+          if (code.includes("syncNow")) return { items: [], ready: true };
+          return { installed: true, anchored: true, label: "Antigravity" };
+        },
+        openExternal() {},
+      };
+
+      globalThis.__AGPA_SWITCH_ASSETS__ = { gemini: icon, antigravity: icon };
+      globalThis.__AGPA_GEMINI_CSS__ = switchCSS;
+      globalThis.__AGPA_GEMINI_PREWARM__ = true;
+      globalThis.__AGPA_GEMINI_DOCKED__ = true;
+      eval(switchCode);
+      globalThis.__AGGeminiSwitch.open({ mode: "docked" });
+      globalThis.__AGGeminiSwitch.hide();
+
+      globalThis.__AGPA_EXTERNAL_URL__ = eval(`(${externalSrc})`);
+      globalThis.__AGPA_INLINE_ICON__ = icon;
+      globalThis.__AGPA_GEMINI_SIDEBAR_LIMIT__ = -1;
+      globalThis.__AGPA_GEMINI_RESTYLE__ = true;
+      eval(inlineCode);
+
+      globalThis.__AGPA_GEMINI_SIDEBAR_LIMIT__ = -1;
+      eval(sidebarCode);
+
+      const chatA = {
+        id: "chat-a",
+        href: "https://gemini.google.com/app/chat-a",
+        title: "分支 · 极空间文件收发方案",
+        pinned: false,
+        index: 0,
+      };
+      const chatB = {
+        id: "chat-b",
+        href: "https://gemini.google.com/app/chat-b",
+        title: "GTA 6 铃声下载",
+        pinned: false,
+        index: 1,
+      };
+      const chatC = {
+        id: "chat-c",
+        href: "https://gemini.google.com/app/chat-c",
+        title: "Network Test",
+        pinned: false,
+        index: 2,
+      };
+      globalThis.__AGGeminiSidebar.setSnapshot({
+        signedOut: false,
+        activeId: "chat-a",
+        ready: true,
+        items: [chatA, chatB, chatC],
+      });
+
+      const refreshBtn = document.querySelector("[data-agpa-gs-refresh]");
+      const wv = document.querySelector("[data-agpa-gemini] webview");
+      wv.dispatchEvent(new Event("dom-ready"));
+
+      // 1. Short gap (2 min): clicking already-loaded chat-a and then chat-b stays instant (no reload / no loadURL)
+      fakeNow += 2 * 60 * 1000;
+      await globalThis.__AGGeminiInline.openConversation(chatA);
+      await globalThis.__AGGeminiInline.openConversation(chatB);
+      const afterShortGap = {
+        reloadCount,
+        loadUrlCount: loadUrlCalls.length,
+        spaOpenCount: spaOpenCalls.length,
+      };
+
+      // Hide Gemini (switch back to Antigravity)
+      globalThis.__AGGeminiSwitch.hide();
+
+      // 2. Long idle (6 min): clicking the SAME currently loaded chat-b reloads fresh from cloud without spinning
+      fakeNow += 6 * 60 * 1000;
+      await globalThis.__AGGeminiInline.openConversation(chatB);
+      const afterIdleSameChat = {
+        reloadCount,
+        loadUrlCount: loadUrlCalls.length,
+        spinning: refreshBtn.getAttribute("data-spinning") === "true",
+      };
+
+      // 3. Immediately switching to chat-c (fresh SPA session after reload) uses fast SPA without another full reload
+      fakeNow += 10 * 1000;
+      await globalThis.__AGGeminiInline.openConversation(chatC);
+      const afterImmediateOtherChat = {
+        reloadCount,
+        loadUrlCount: loadUrlCalls.length,
+        spaOpenCount: spaOpenCalls.length,
+      };
+
+      // 4. Stay inside Gemini for 6 min, then revisit previously-visited chat-b -> chatStale triggers fresh loadURL
+      fakeNow += 6 * 60 * 1000;
+      await globalThis.__AGGeminiInline.openConversation(chatB);
+      const afterRevisitStaleChat = {
+        reloadCount,
+        lastLoadUrl: loadUrlCalls[loadUrlCalls.length - 1],
+        loadUrlCount: loadUrlCalls.length,
+      };
+
+      // 5. Hide Gemini for 8 min, click DIFFERENT chat-a -> idleStale triggers fresh loadURL for chat-a
+      globalThis.__AGGeminiSwitch.hide();
+      fakeNow += 8 * 60 * 1000;
+      await globalThis.__AGGeminiInline.openConversation(chatA);
+      const afterIdleDifferentChat = {
+        reloadCount,
+        lastLoadUrl: loadUrlCalls[loadUrlCalls.length - 1],
+        loadUrlCount: loadUrlCalls.length,
+      };
+
+      // 6. Hide Gemini for 8 min WITH an unsent draft (safeToReload = false) -> preserves draft, then refreshes once safe
+      globalThis.__AGGeminiSwitch.hide();
+      safeToReload = false;
+      fakeNow += 8 * 60 * 1000;
+      const reloadBeforeDraft = reloadCount;
+      const loadUrlBeforeDraft = loadUrlCalls.length;
+      await globalThis.__AGGeminiInline.openConversation(chatA);
+      const duringDraftBlock = {
+        reloadDelta: reloadCount - reloadBeforeDraft,
+        loadUrlDelta: loadUrlCalls.length - loadUrlBeforeDraft,
+      };
+      // User clears/sends draft and clicks chat-c -> deferred sessionNeedsRefresh now refreshes!
+      safeToReload = true;
+      await globalThis.__AGGeminiInline.openConversation(chatC);
+      const afterDraftCleared = {
+        lastLoadUrl: loadUrlCalls[loadUrlCalls.length - 1],
+        loadUrlDelta: loadUrlCalls.length - loadUrlBeforeDraft,
+      };
+
+      // 7. Hide Gemini for 8 min and reopen via top-right native Gemini button -> onViewChange refreshes content
+      globalThis.__AGGeminiSwitch.hide();
+      fakeNow += 8 * 60 * 1000;
+      const reloadBeforeNativeOpen = reloadCount;
+      document.querySelector("[data-agpa-open-gemini]").click();
+      await new Promise((r) => setTimeout(r, 30));
+      const afterNativeButtonIdleOpen = {
+        reloadDelta: reloadCount - reloadBeforeNativeOpen,
+      };
+
+      Date.now = origNow;
+      return {
+        afterShortGap,
+        afterIdleSameChat,
+        afterImmediateOtherChat,
+        afterRevisitStaleChat,
+        afterIdleDifferentChat,
+        duringDraftBlock,
+        afterDraftCleared,
+        afterNativeButtonIdleOpen,
+      };
+    },
+    {
+      i18nCode,
+      locales,
+      switchCSS,
+      switchCode,
+      inlineCode,
+      sidebarCode,
+      icon: ICON,
+      createRulesSrc: shortcutsCfg.createShortcutRules.toString(),
+      externalSrc: externalURL.toString(),
+    },
+  );
+
+  expect(result.afterShortGap).toEqual({
+    reloadCount: 0,
+    loadUrlCount: 0,
+    spaOpenCount: 1,
+  });
+  expect(result.afterIdleSameChat).toEqual({
+    reloadCount: 1,
+    loadUrlCount: 0,
+    spinning: false,
+  });
+  expect(result.afterImmediateOtherChat).toEqual({
+    reloadCount: 1,
+    loadUrlCount: 0,
+    spaOpenCount: 2,
+  });
+  expect(result.afterRevisitStaleChat).toEqual({
+    reloadCount: 1,
+    lastLoadUrl: "https://gemini.google.com/app/chat-b",
+    loadUrlCount: 1,
+  });
+  expect(result.afterIdleDifferentChat).toEqual({
+    reloadCount: 1,
+    lastLoadUrl: "https://gemini.google.com/app/chat-a",
+    loadUrlCount: 2,
+  });
+  expect(result.duringDraftBlock).toEqual({
+    reloadDelta: 0,
+    loadUrlDelta: 0,
+  });
+  expect(result.afterDraftCleared).toEqual({
+    lastLoadUrl: "https://gemini.google.com/app/chat-c",
+    loadUrlDelta: 1,
+  });
+  expect(result.afterNativeButtonIdleOpen).toEqual({
+    reloadDelta: 1,
+  });
 });

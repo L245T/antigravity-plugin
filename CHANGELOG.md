@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.28.2
+
+- **Antigravity `2.39.0` compatibility & native localization** (`common/native-workarounds.js` `1.1.5`, `common/gemini-switch.js` `1.2.13`, `common/usage-dashboard.js` `1.0.8`, `common/library-ui.js` `1.3.6`, `common/settings-navigation.js` `1.3.4`, `common/native-locales.json`, `common/native-i18n.js` `1.2.10`):
+  - Match Antigravity `2.39.0`'s `[data-testid="holiday-frost-dismiss-button"]` directly and strip Material icon ligature text (`close`) when reading button text so hover-suppression and snow-ridge right-click continue working, and recognize both `[data-testid="holiday-snow-overlay"]` and `[data-testid="holiday-frost-overlay"]` canvases directly for battery/background frame throttling.
+  - Set `data-browser-occluder="true"` while Gemini, Usage Dashboard, and Library overlays are open (removing it cleanly when hidden/parked) so Antigravity `2.39.0`'s WCV three-layer built-in browser yields cleanly instead of painting over plugin overlays.
+  - Add native monochrome icons for all `2.39.0` Settings navigation tabs (`Credentials`, `Customizations`, `Developer`, `Running`, `AgentAccess`, `Agents`, `Environments`, `Projects`, `Permissions`, `Jetski Chat`) so they are no longer styled as project folders.
+  - Expand `common/native-locales.json` (`zh` / `zh-TW`) with 23 new Antigravity `2.39.0` UI strings (`hide snow`, `Hide Seasonal Touches`, `Agent emotes`, native `Computer Use` permissions, `Agent Access`, `Running`, `Environments`, `Side question`, `Add Model` / `Edit Model`, `Install IDE`, browser site-data & Chrome import controls, and media-player shortcuts).
+- **Real routed backend model IDs, full-history scrollable turn sparkline & accurate live speed** (`common/transcript-reader.cjs`, `common/context-budget.cjs`, `common/context-budget.js` `1.5.7`):
+  - Decode per-step real routed backend models (e.g. `gemini-4-neon-r`, `gemini-4-neon`, `gemini-4-argon-trial`) read-only via built-in `node:sqlite` from `~/.gemini/antigravity/conversations/<uuid>.db` (`gen_metadata`), preserving all historical conversation turns (`#1..#N`) without 40-item truncation.
+  - Redesign the Session Stats sparkline header into a balanced 2×2 grid (`#turn` / `tok/s` on the left, raw routed model ID with requested-model tooltip / `HH:MM:SS` on the right) and make the chart horizontally scrollable (with wheel-to-horizontal scrolling and pointer scrubbing across all turns).
+  - Anchor live 3-second DOM speed estimation to the active tail turn with scroll-up/off-bottom suppression, elapsed-timer stripping (`3m 15s`, `189秒`), and minimum real-streaming token thresholds (`≥ 8` tokens, `≥ 2.0 tok/s`)—eliminating `600.0 tok/s` spikes when scrolling up through virtualized history and `66.2 ↔ 0.5 tok/s` jitter during silent thinking.
+- **Gemini New Chat preload & stale cloud content refresh** (`common/gemini-switch.js` `1.2.13`, `common/gemini-inline.js` `1.2.22`, `common/daemon.cjs`):
+  - Preload Gemini's lightweight New Chat page (`https://gemini.google.com/app`) in docked mode instead of auto-opening the first historical conversation, keeping `+` instant while syncing the sidebar in the background.
+  - Automatically refresh conversation content from the cloud (without spinning `↻` and while protecting unsent drafts / active generations via `isSafeToReload()`) when opening any Gemini conversation or returning via the top-right toggle after ≥ 5 minutes of idle time, or when revisiting a conversation loaded ≥ 5 minutes earlier in the same SPA session.
+
 ## 1.28.1
 
 - **Fix Gemini sidebar single-click reliability, warm guest parking, and docked active-row polish** (`common/gemini-sidebar.js` `1.0.15`, `common/gemini-inline.js` `1.2.20`, `common/gemini-switch.js` `1.2.11`, `common/gemini-switch.css`):

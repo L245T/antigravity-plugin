@@ -1,7 +1,7 @@
 /* Artifact library layered over the native pane, preserving its conversation. */
 (() => {
   "use strict";
-  const VERSION = "1.3.5";
+  const VERSION = "1.3.6";
   globalThis.__AGLibrary?.destroy();
   const i18n = globalThis.__AGPAI18n;
   const createPicker = globalThis.__AGPA_LIBRARY_PICKER__;
@@ -188,7 +188,10 @@
     stopThumbnailWorker();
     filterControl?.close();
     sortControl?.close();
-    if (panel) panel.hidden = true;
+    if (panel) {
+      panel.hidden = true;
+      panel.removeAttribute("data-browser-occluder");
+    }
     closePreview();
     button?.removeAttribute("aria-current");
     if (opener?.isConnected) opener.focus();
@@ -1114,6 +1117,7 @@
     opener = document.activeElement;
     if (!panel) create();
     panel.hidden = false;
+    panel.setAttribute("data-browser-occluder", "true");
     observeLayout();
     button?.setAttribute("aria-current", "page");
     bounds();

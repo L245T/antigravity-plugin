@@ -1,7 +1,7 @@
 /* Small, reversible additions to the native Settings navigation. */
 (() => {
  'use strict';
- const VERSION = '1.3.3';
+ const VERSION = '1.3.4';
  if (globalThis.__AGSettingsNavigation?.version === VERSION) return;
  globalThis.__AGSettingsNavigation?.destroy();
  const i18n = globalThis.__AGPAI18n;
@@ -17,6 +17,16 @@
   Models: 'm12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z',
   Conversations: 'M21 11a8 8 0 0 1-8 8H7l-5 3 2-6a8 8 0 1 1 17-5Z',
   Shortcuts: 'M3 5h18v14H3zM6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8',
+  Credentials: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8ZM15.5 7.5 19 4l3 3-3.5 3.5M14 9l3 3',
+  Customizations: 'M4 6h16M4 12h16M4 18h16M9 3v6M15 9v6M9 15v6',
+  Developer: 'm8 6-6 6 6 6M16 6l6 6-6 6M14 4l-4 16',
+  Running: 'M3 12h4l3-8 4 16 3-8h4',
+  AgentAccess: 'M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3ZM9.5 12l2 2 3.5-3.5',
+  Agents: 'M5 9h14v10H5zM12 4v5M9 14h.01M15 14h.01M3 13h2M19 13h2',
+  Environments: 'M12 3 2 8l10 5 10-5-10-5ZM2 13l10 5 10-5M2 18l10 5 10-5',
+  Projects: 'M3 6h7l2 3h9v11H3z',
+  Permissions: 'M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3Z',
+  'Jetski Chat': 'M21 11a8 8 0 0 1-8 8H7l-5 3 2-6a8 8 0 1 1 17-5Z',
   'Provide Feedback': 'M21 11a8 8 0 0 1-8 8H7l-5 3 2-6a8 8 0 1 1 17-5ZM12 7v6M9 10h6',
   folder: 'M3 6h7l2 3h9v11H3z',
   computer: 'm4 3 6.5 18 3.2-7.3L21 10.5Z',

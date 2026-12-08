@@ -4,7 +4,7 @@
 
 # 🧭 Context window
 
-The ring-only Context Window indicator and adjacent neutral `0–110 tok/s` dynamic speedometer sit in the composer's left status group. Both stay hidden in new chats until conversation data is available. Hover the ring for a quick utilization preview, or click it for the flat breakdown of instructions, tools, conversation, cache hit bar, input/output counters, inline compaction markers (`#turn` jump chips), and one-click `/compact` insertion. Click the speed pill (which updates every 3 seconds during generation and auto-refreshes local transcripts mid-turn) to open the **Session stats** throughput sparkline popover. In addition, an exact 1-based conversation turn badge (such as `#75`) is shown next to the timestamp in every assistant response toolbar, including virtualized long chats (visible regardless of the override toggle).
+The ring-only Context Window indicator and adjacent neutral `0–110 tok/s` dynamic speedometer sit in the composer's left status group. Both stay hidden in new chats until conversation data is available. Hover the ring for a quick utilization preview, or click it for the flat breakdown of instructions, tools, conversation, cache hit bar, input/output counters, inline compaction markers (`#turn` jump chips), and one-click `/compact` insertion. Click the speed pill (which anchors 3-second live sampling to the active tail turn while ignoring virtualized scroll-up mounts and thinking-timer ticks, and auto-refreshes local transcripts mid-turn) to open the **Session stats** popover with a **full-history horizontally scrollable per-turn throughput sparkline** (`#1..#N` matching exact conversation turns, with a 2×2 header displaying `#turn`, `tok/s`, the real backend routed model ID such as `gemini-4-neon-r`, and full timestamp). In addition, an exact 1-based conversation turn badge (such as `#75`) is shown next to the timestamp in every assistant response toolbar, including virtualized long chats (visible regardless of the override toggle).
 
 ## 🔎 Native context integration & per-model limit auto-calibration
 
@@ -24,7 +24,7 @@ Google documents a [1 million-token model capacity for Gemini 4 Neon](https://bl
 
 ## ⚙️ Implementation
 
-- `common/transcript-reader.cjs` reads bounded, regular local transcript files. It keeps the latest input/cache/output counters and aggregate text/image totals, caches unchanged files, and never scrolls the conversation.
+- `common/transcript-reader.cjs` reads bounded, regular local transcript files and decodes per-step routed backend model IDs read-only via built-in `node:sqlite` from `~/.gemini/antigravity/conversations/<uuid>.db` (`gen_metadata`). It keeps the latest input/cache/output counters, full-history per-turn throughput series, and aggregate text/image totals, caches unchanged files, and never scrolls the conversation.
 - `common/context-budget.cjs` maintains global conversation statistics and calibration. It ignores legacy per-turn telemetry when hydrating or restoring state.
 - `common/context-budget.js` renders the compact global ring and its popup, including keyboard dismissal, accessible labeling and viewport clamping. It does not decorate individual responses.
 - The daemon rejects transcript requests while the plugin is disabled or busy. Controller teardown removes injected elements and listeners without changing native controls.

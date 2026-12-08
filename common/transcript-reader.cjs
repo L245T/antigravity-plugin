@@ -3,9 +3,15 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+let DatabaseSync = null;
+try {
+  ({ DatabaseSync } = require('node:sqlite'));
+} catch {}
 const transcriptCache = new Map();
 const analyticsFileCache = new Map();
+const routedModelDbCache = new Map();
 const MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
+const MAX_CONV_DB_BYTES = 256 * 1024 * 1024;
 const UUID_DIR_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function pricingForModel(model) {
@@ -64,6 +70,156 @@ function getBrainDir(options = {}) {
   return path.join(home, '.gemini', 'antigravity', 'brain');
 }
 
+function getConversationsDir(options = {}) {
+  if (options.conversationsDir) return options.conversationsDir;
+  const env = options.env || process.env;
+  if (env.ANTIGRAVITY_CONVERSATIONS_DIR) return env.ANTIGRAVITY_CONVERSATIONS_DIR;
+  return path.join(path.dirname(getBrainDir(options)), 'conversations');
+}
+
+function readProtoVarint(buf, pos) {
+  let result = 0n;
+  let shift = 0n;
+  while (pos < buf.length && shift <= 63n) {
+    const byte = buf[pos++];
+    result |= BigInt(byte & 0x7f) << shift;
+    if ((byte & 0x80) === 0) return [Number(result), pos];
+    shift += 7n;
+  }
+  return [null, buf.length];
+}
+
+function decodeGenMetadataRoutedModel(rawData) {
+  if (!rawData || !rawData.length) return null;
+  const buf = Buffer.isBuffer(rawData) ? rawData : Buffer.from(rawData);
+  const steps = [];
+  let routedModel = '';
+  let pos = 0;
+  while (pos < buf.length) {
+    const [tag, p1] = readProtoVarint(buf, pos);
+    if (tag === null) break;
+    const field = tag >>> 3;
+    const wire = tag & 7;
+    pos = p1;
+    if (wire === 0) {
+      const [val, p2] = readProtoVarint(buf, pos);
+      if (val === null) break;
+      pos = p2;
+      if (field === 2 && Number.isInteger(val) && val >= 0) steps.push(val);
+    } else if (wire === 1) {
+      pos += 8;
+    } else if (wire === 5) {
+      pos += 4;
+    } else if (wire === 2) {
+      const [len, p2] = readProtoVarint(buf, pos);
+      if (len === null || len < 0 || p2 + len > buf.length) break;
+      pos = p2;
+      const end = pos + len;
+      if (field === 2) {
+        let sp = pos;
+        while (sp < end) {
+          const [sv, sp2] = readProtoVarint(buf, sp);
+          if (sv === null) break;
+          if (Number.isInteger(sv) && sv >= 0) steps.push(sv);
+          sp = sp2;
+        }
+      } else if (field === 1 && !routedModel) {
+        // chatModel submessage: field 19 stores the actual backend routed model ID (e.g. gemini-4-neon-r)
+        let mp = pos;
+        while (mp < end) {
+          const [mtag, mp1] = readProtoVarint(buf, mp);
+          if (mtag === null) break;
+          const mfield = mtag >>> 3;
+          const mwire = mtag & 7;
+          mp = mp1;
+          if (mwire === 0) {
+            const [, mp2] = readProtoVarint(buf, mp);
+            mp = mp2;
+          } else if (mwire === 1) {
+            mp += 8;
+          } else if (mwire === 5) {
+            mp += 4;
+          } else if (mwire === 2) {
+            const [mlen, mp2] = readProtoVarint(buf, mp);
+            if (mlen === null || mlen < 0 || mp2 + mlen > end) break;
+            mp = mp2;
+            if (mfield === 19 && mlen > 0 && mlen <= 120) {
+              const str = buf.subarray(mp, mp + mlen).toString('utf8').trim();
+              if (/^[\x21-\x7e]+$/.test(str)) routedModel = str;
+            }
+            mp += mlen;
+          } else {
+            break;
+          }
+        }
+      }
+      pos = end;
+    } else {
+      break;
+    }
+  }
+  if (!routedModel || !steps.length) return null;
+  return { steps, routedModel };
+}
+
+function getConversationDbStamp(dbPath) {
+  try {
+    const stat = fs.statSync(dbPath);
+    if (!stat.isFile() || stat.size > MAX_CONV_DB_BYTES) return null;
+    let walPart = '';
+    try {
+      const wal = fs.statSync(dbPath + '-wal');
+      if (wal.isFile()) walPart = `:${wal.mtimeMs}:${wal.size}`;
+    } catch {}
+    return `${stat.mtimeMs}:${stat.size}:${stat.ino}${walPart}`;
+  } catch {
+    return null;
+  }
+}
+
+function readRoutedModelsForConversation(id, options = {}) {
+  if (!DatabaseSync || !id || !UUID_DIR_RE.test(id)) return { stamp: '', map: null };
+  const dbPath = path.join(getConversationsDir(options), `${id}.db`);
+  const stamp = getConversationDbStamp(dbPath);
+  if (!stamp) return { stamp: '', map: null };
+  const limit = Number.isInteger(options.genMetaLimit) && options.genMetaLimit > 0 ? options.genMetaLimit : 0;
+  const cacheKey = `${dbPath}#${limit}`;
+  const cached = routedModelDbCache.get(cacheKey);
+  if (cached?.stamp === stamp) return { stamp, map: cached.map };
+
+  const map = new Map();
+  let db = null;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    const sql = limit > 0
+      ? 'SELECT data FROM gen_metadata ORDER BY idx DESC LIMIT ?'
+      : 'SELECT data FROM gen_metadata ORDER BY idx DESC';
+    const rows = limit > 0 ? db.prepare(sql).all(limit) : db.prepare(sql).all();
+    for (const row of rows) {
+      if (!row?.data) continue;
+      const decoded = decodeGenMetadataRoutedModel(row.data);
+      if (!decoded) continue;
+      for (const stepIdx of decoded.steps) {
+        if (!map.has(stepIdx)) map.set(stepIdx, decoded.routedModel);
+      }
+    }
+  } catch {
+    return { stamp, map: null };
+  } finally {
+    if (db) {
+      try {
+        db.close();
+      } catch {}
+    }
+  }
+  routedModelDbCache.delete(cacheKey);
+  routedModelDbCache.set(cacheKey, { stamp, map });
+  while (routedModelDbCache.size > 64) {
+    routedModelDbCache.delete(routedModelDbCache.keys().next().value);
+  }
+  return { stamp, map: map.size > 0 ? map : null };
+}
+
 function extractConversationId(key, options = {}) {
   if (!key || typeof key !== 'string') return '';
   if (key === 'default' || key === '/' || key === 'new') return '';
@@ -102,8 +258,16 @@ function extractConversationId(key, options = {}) {
   return '';
 }
 
-function parseTranscriptContent(content) {
+function parseTranscriptContent(content, options = {}) {
   if (!content || typeof content !== 'string') return null;
+  const routedByStep = options?.routedByStep instanceof Map ? options.routedByStep : null;
+  const resolveStepModel = (stepIndex, fallbackModel) => {
+    if (routedByStep && Number.isInteger(stepIndex)) {
+      const routed = routedByStep.get(stepIndex);
+      if (routed) return { modelId: routed, routedModel: routed };
+    }
+    return { modelId: fallbackModel, routedModel: '' };
+  };
   const lines = content.trim().split('\n');
   let turns = 0;
   let steps = 0;
@@ -197,6 +361,7 @@ function parseTranscriptContent(content) {
         ts: Number.isFinite(ts) ? ts : null,
         at: obj.created_at || '',
         step: obj.step_index != null ? obj.step_index : i,
+        turn: obj.type === 'USER_INPUT' ? turns + 1 : turns,
         model: typeof obj.model === 'string' ? obj.model : '',
         inputTokens: typeof obj.input_tokens === 'number' ? obj.input_tokens : 0,
         cacheReadTokens: typeof obj.cache_read_tokens === 'number' ? obj.cache_read_tokens : 0,
@@ -305,7 +470,8 @@ function parseTranscriptContent(content) {
             totalInputTokens += inTok;
             totalCacheReadTokens += cacheTok;
             totalOutputTokens += outTok;
-            const modelId = (typeof obj.model === 'string' && obj.model) || latestModel || 'unknown';
+            const requestedModel = (typeof obj.model === 'string' && obj.model) || latestModel || 'unknown';
+            const { modelId } = resolveStepModel(obj.step_index, requestedModel);
             const stepCost = estimateCostUsd(modelId, inTok, cacheTok, outTok);
             estimatedCostUsd += stepCost;
             const m = modelsMap[modelId] || (modelsMap[modelId] = { requests: 0, errors: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: 0, speedSum: 0, speedCount: 0 });
@@ -390,8 +556,9 @@ function parseTranscriptContent(content) {
     if (promptKeyCounts.get(event.nextPromptKey) > 1) event.nextPromptKey = '';
   }
 
-  // Compute per-step throughput & model vs tool durations from entry timestamps.
+  // Compute per-step and per-turn throughput & model vs tool durations from entry timestamps.
   const throughputSeries = [];
+  const turnBuckets = new Map();
   let speedSum = 0;
   let speedCount = 0;
   let peakTokPerSec = 0;
@@ -412,26 +579,57 @@ function parseTranscriptContent(content) {
           speedCount++;
           if (tokPerSec > peakTokPerSec) peakTokPerSec = tokPerSec;
           latestTokPerSec = tokPerSec;
-          const modelId = cur.model || latestModel || 'unknown';
+          const requestedModel = cur.model || latestModel || 'unknown';
+          const { modelId, routedModel } = resolveStepModel(cur.step, requestedModel);
           if (modelsMap[modelId]) {
             modelsMap[modelId].speedSum += tokPerSec;
             modelsMap[modelId].speedCount += 1;
           }
+          const turnNum = cur.turn > 0 ? cur.turn : 1;
           throughputSeries.push({
+            turn: turnNum,
             step: cur.step,
             tokPerSec,
             outputTokens: cur.outputTokens,
             durationMs: validDt,
             model: modelId,
+            requestedModel,
+            routedModel,
             at: cur.at,
           });
+          let tb = turnBuckets.get(turnNum);
+          if (!tb) {
+            tb = {
+              turn: turnNum,
+              step: cur.step,
+              steps: 0,
+              outputTokens: 0,
+              durationMs: 0,
+              model: modelId,
+              requestedModel,
+              routedModel,
+              at: cur.at,
+            };
+            turnBuckets.set(turnNum, tb);
+          }
+          tb.step = cur.step;
+          tb.steps += 1;
+          tb.outputTokens += cur.outputTokens;
+          tb.durationMs += validDt;
+          tb.model = modelId;
+          tb.requestedModel = requestedModel;
+          if (routedModel) tb.routedModel = routedModel;
+          if (cur.at) tb.at = cur.at;
         }
       }
       if (cur.inputTokens + cur.cacheReadTokens + cur.outputTokens > 0) {
-        const modelId = cur.model || latestModel || 'unknown';
+        const requestedModel = cur.model || latestModel || 'unknown';
+        const { modelId, routedModel } = resolveStepModel(cur.step, requestedModel);
         events.push({
           at: cur.at,
           model: modelId,
+          requestedModel,
+          routedModel,
           inputTokens: cur.inputTokens,
           cacheReadTokens: cur.cacheReadTokens,
           outputTokens: cur.outputTokens,
@@ -445,6 +643,21 @@ function parseTranscriptContent(content) {
       if (dt !== null && dt >= 0 && dt <= 600000) toolDurationMs += dt;
     }
   }
+
+  const turnThroughputSeries = Array.from(turnBuckets.values())
+    .sort((a, b) => a.turn - b.turn)
+    .map((tb) => ({
+      turn: tb.turn,
+      step: tb.step,
+      steps: tb.steps,
+      tokPerSec: tb.durationMs > 0 ? Math.round((tb.outputTokens / tb.durationMs) * 10000) / 10 : 0,
+      outputTokens: tb.outputTokens,
+      durationMs: tb.durationMs,
+      model: tb.model,
+      requestedModel: tb.requestedModel,
+      routedModel: tb.routedModel,
+      at: tb.at,
+    }));
 
   const totalTokens = totalInputTokens + totalCacheReadTokens + totalOutputTokens;
   const cacheDenominator = totalInputTokens + totalCacheReadTokens;
@@ -483,6 +696,7 @@ function parseTranscriptContent(content) {
     modelDurationMs,
     toolDurationMs,
     throughputSeries: throughputSeries.slice(-40),
+    turnThroughputSeries,
     models: modelsMap,
     modelOutcomes,
     daily: dailyMap,
@@ -516,12 +730,13 @@ function readTranscriptStats(conversationKey, options = {}) {
       fileStat = fs.statSync(normalFile);
     }
     if (!fileToRead || !fileStat.isFile() || fileStat.size > MAX_TRANSCRIPT_BYTES) return null;
-    const stamp = `${fileStat.mtimeMs}:${fileStat.ctimeMs}:${fileStat.size}:${fileStat.ino}`;
+    const routedInfo = readRoutedModelsForConversation(id, options);
+    const stamp = `${fileStat.mtimeMs}:${fileStat.ctimeMs}:${fileStat.size}:${fileStat.ino}|${routedInfo.stamp}`;
     const cached = transcriptCache.get(fileToRead);
     if (cached?.stamp === stamp) return {...cached.stats, updatedAt: Date.now()};
 
     const content = fs.readFileSync(fileToRead, 'utf8');
-    const parsed = parseTranscriptContent(content);
+    const parsed = parseTranscriptContent(content, { routedByStep: routedInfo.map });
     if (!parsed) return null;
 
     const stats = {
@@ -551,6 +766,7 @@ function readTranscriptStats(conversationKey, options = {}) {
       modelDurationMs: parsed.modelDurationMs,
       toolDurationMs: parsed.toolDurationMs,
       throughputSeries: parsed.throughputSeries,
+      turnThroughputSeries: parsed.turnThroughputSeries,
       pendingChars: parsed.pendingChars,
       pendingCodeChars: parsed.pendingCodeChars,
       pendingTurns: parsed.pendingTurns,
@@ -599,12 +815,13 @@ function readUsageAnalytics(options = {}) {
       }
       if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_TRANSCRIPT_BYTES) continue;
       seenFiles.add(fileToRead);
-      const stamp = `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
+      const routedInfo = readRoutedModelsForConversation(ent.name, options);
+      const stamp = `${stat.mtimeMs}:${stat.size}:${stat.ino}|${routedInfo.stamp}`;
       let summary = analyticsFileCache.get(fileToRead);
       if (!summary || summary.stamp !== stamp) {
         let parsed = null;
         try {
-          parsed = parseTranscriptContent(fs.readFileSync(fileToRead, 'utf8'));
+          parsed = parseTranscriptContent(fs.readFileSync(fileToRead, 'utf8'), { routedByStep: routedInfo.map });
         } catch {
           continue;
         }
@@ -721,7 +938,10 @@ function readUsageAnalytics(options = {}) {
 
 module.exports = {
   getBrainDir,
+  getConversationsDir,
   extractConversationId,
+  decodeGenMetadataRoutedModel,
+  readRoutedModelsForConversation,
   parseTranscriptContent,
   readTranscriptStats,
   readUsageAnalytics,

@@ -593,10 +593,8 @@ class Client {
         SWITCH_VERSION
       ) {
         const appState = desktopIcon.getState();
-        const cachedFirstUrl =
-          geminiSidebarCache.current().items[0]?.href || null;
         await this.evaluate(
-          `globalThis.__AGPA_SWITCH_ASSETS__=${JSON.stringify(SWITCH_ASSETS)};globalThis.__AGPA_GEMINI_CSS__=${JSON.stringify(SWITCH_CSS)};globalThis.__AGPA_GEMINI_PREWARM__=${JSON.stringify(appState.geminiPrewarm !== false)};globalThis.__AGPA_GEMINI_DOCKED__=${JSON.stringify((appState.geminiSidebarLimit ?? -1) !== 0)};globalThis.__AGPA_GEMINI_INITIAL_URL__=${JSON.stringify(cachedFirstUrl)};\n${SWITCH}`,
+          `globalThis.__AGPA_SWITCH_ASSETS__=${JSON.stringify(SWITCH_ASSETS)};globalThis.__AGPA_GEMINI_CSS__=${JSON.stringify(SWITCH_CSS)};globalThis.__AGPA_GEMINI_PREWARM__=${JSON.stringify(appState.geminiPrewarm !== false)};globalThis.__AGPA_GEMINI_DOCKED__=${JSON.stringify((appState.geminiSidebarLimit ?? -1) !== 0)};\n${SWITCH}`,
         );
         log("gemini.applied");
       }

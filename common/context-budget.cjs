@@ -158,6 +158,7 @@ function hydrateFromTranscript(convKey, data, storage) {
   entry.modelDurationMs = typeof data.modelDurationMs === 'number' ? data.modelDurationMs : (entry.modelDurationMs || 0);
   entry.toolDurationMs = typeof data.toolDurationMs === 'number' ? data.toolDurationMs : (entry.toolDurationMs || 0);
   entry.throughputSeries = Array.isArray(data.throughputSeries) ? data.throughputSeries : (entry.throughputSeries || []);
+  entry.turnThroughputSeries = Array.isArray(data.turnThroughputSeries) ? data.turnThroughputSeries : (entry.turnThroughputSeries || []);
   entry.mtime = typeof data.mtime === 'number' ? data.mtime : (entry.mtime || 0);
   entry.pendingChars = data.pendingChars || 0;
   entry.pendingCodeChars = data.pendingCodeChars || 0;
@@ -202,6 +203,7 @@ function hydrateFromTranscript(convKey, data, storage) {
     modelDurationMs: entry.modelDurationMs || 0,
     toolDurationMs: entry.toolDurationMs || 0,
     throughputSeries: entry.throughputSeries || [],
+    turnThroughputSeries: entry.turnThroughputSeries || [],
     mtime: entry.mtime || 0,
     pendingChars: entry.pendingChars || 0,
     pendingCodeChars: entry.pendingCodeChars || 0,
@@ -2259,6 +2261,7 @@ function extractConversationStats(doc = document, storage = undefined) {
     modelDurationMs: entry.modelDurationMs || 0,
     toolDurationMs: entry.toolDurationMs || 0,
     throughputSeries: Array.isArray(entry.throughputSeries) ? entry.throughputSeries : [],
+    turnThroughputSeries: Array.isArray(entry.turnThroughputSeries) ? entry.turnThroughputSeries : [],
     mtime: entry.mtime || 0,
     compactions: entry.compactions || [],
     tokens,

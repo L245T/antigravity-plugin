@@ -1,7 +1,7 @@
 /* Optional, reversible workarounds for known upstream Antigravity UI bugs. */
 (() => {
   "use strict";
-  const VERSION = "1.1.4";
+  const VERSION = "1.1.5";
   const initialEnabled = globalThis.__AGPA_NATIVE_WORKAROUNDS__ !== false;
   delete globalThis.__AGPA_NATIVE_WORKAROUNDS__;
   const initialFunctionalEnabled =
@@ -52,7 +52,8 @@
     "拒絕",
   ]);
 
-  const HIDE_SNOW_RE = /^(?:hide\s*snow|隐藏飘雪|隱藏飄雪)$/i;
+  const HIDE_SNOW_RE =
+    /^(?:hide\s*(?:snow|seasonal\s*touches)|隐藏(?:飘雪|季节(?:性)?装饰|节日装饰)|隱藏(?:飄雪|季節(?:性)?裝飾|節日裝飾))$/i;
 
   const STYLE_TEXT = `
     /* Allow clicking top-bar buttons in Antigravity's media lightbox over draggable macOS titlebar */
@@ -628,11 +629,39 @@
     }
   }
 
+  function extractVisibleButtonText(el) {
+    if (!el) return "";
+    if (el.childNodes && el.childNodes.length > 0) {
+      let out = "";
+      for (const node of el.childNodes) {
+        if (node.nodeType === 3) {
+          out += node.nodeValue || "";
+        } else if (node.nodeType === 1) {
+          if (
+            node.getAttribute?.("aria-hidden") === "true" ||
+            node.tagName === "SVG" ||
+            node.tagName === "svg" ||
+            node.classList?.contains?.("material-symbols-outlined") ||
+            node.classList?.contains?.("material-icons")
+          ) {
+            continue;
+          }
+          out += extractVisibleButtonText(node);
+        }
+      }
+      return out;
+    }
+    return el.textContent || "";
+  }
+
   function isHideSnowButton(el) {
     if (!el || el.nodeType !== 1) return false;
     if (!el.matches?.("button,[role=button]")) return false;
     if (el.closest?.("[role=dialog],[data-agpa-gemini]")) return false;
-    const text = (el.textContent || "")
+    if (el.getAttribute?.("data-testid") === "holiday-frost-dismiss-button") {
+      return true;
+    }
+    const text = extractVisibleButtonText(el)
       .replace(/[×✕✖\s]+/g, " ")
       .trim();
     if (HIDE_SNOW_RE.test(text)) return true;
@@ -687,6 +716,13 @@
     if (!canvas || canvas.nodeType !== 1) return false;
     if (canvas.closest?.("[role=dialog],[data-agpa-gemini],.model")) {
       return false;
+    }
+    if (
+      canvas.closest?.(
+        '[data-testid="holiday-snow-overlay"], [data-testid="holiday-frost-overlay"]',
+      )
+    ) {
+      return true;
     }
     if (!snowButtons || snowButtons.length === 0) return false;
     const rect = canvas.getBoundingClientRect?.();

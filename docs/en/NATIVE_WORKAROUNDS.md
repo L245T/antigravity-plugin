@@ -27,15 +27,15 @@ To prevent stale patches from accumulating or overriding newly shipped native ca
 
 ## Version Matrix
 
-> Latest upstream bundle audit baseline: **Antigravity `2.38.0`** (audited `2026-12-05`).
+> Latest upstream bundle audit baseline: **Antigravity `2.39.0`** (audited `2026-12-08`).
 
 | ID | Category | Summary | Toggle | Confirmed Affected Antigravity Versions | First Fixed / Native Upstream Version | Current Phase | Sunset Countdown (Antigravity releases: 3 conditional → remove on 4th) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `UI-01` | UI | macOS media lightbox top buttons blocked by draggable titlebar | Fix known native UI bugs | `≤ 2.38.0` | Not yet fixed | Active | Not started |
-| `UI-02` | UI | Blank chat viewport / scroll jump after inline confirmation cards collapse | Fix known native UI bugs | `≤ 2.37.x` (largely mitigated in `2.38.0`) | `2.38.0` (virtualizer added end-anchoring; observing) | Conditional (symptom-gated) | `0 / 3` (pending live stability confirmation before starting 3-Antigravity-release countdown) |
-| `UI-03` | UI | Sidebar conversation row & project header right-click redirects to localized DOM three-dots menu | Fix known native UI bugs | `≤ 2.38.0` (`2.38.0` OS NSMenu is untranslatable & lacks custom project Edit) | Not yet localized/extensible | Active | Not started |
-| `UI-04` | UI | Hide floating "Hide snow" button on hover (reveal on right-click in top snow zone) | Fix known native UI bugs | `≤ 2.38.0` | Floating button still present (`2.38.0` added ridge right-click menu) | Active | Not started |
-| `FN-01` | Functional | In Queue mode, sending a message while `ask_question` is active cancels the question and sends immediately out of order | Fix known native functional bugs | `≤ 2.38.0` | Not yet fixed | Active | Not started |
+| `UI-01` | UI | macOS media lightbox top buttons blocked by draggable titlebar | Fix known native UI bugs | `≤ 2.39.0` | Not yet fixed | Active | Not started |
+| `UI-02` | UI | Blank chat viewport / scroll jump after inline confirmation cards collapse | Fix known native UI bugs | `≤ 2.37.x` (largely mitigated in `2.38.0+`) | `2.38.0` (virtualizer added end-anchoring; observing) | Conditional (symptom-gated) | `0 / 3` (pending live stability confirmation before starting 3-Antigravity-release countdown) |
+| `UI-03` | UI | Sidebar conversation row & project header right-click redirects to localized DOM three-dots menu | Fix known native UI bugs | `≤ 2.39.0` (`2.38+` OS NSMenu is untranslatable & lacks custom project Edit) | Not yet localized/extensible | Active | Not started |
+| `UI-04` | UI | Hide floating "hide snow" button on hover (reveal on right-click in top snow zone) | Fix known native UI bugs | `≤ 2.39.0` | Floating button still present (`2.39.0` adds Material `close` icon + dual frost/snow canvases) | Active | Not started |
+| `FN-01` | Functional | In Queue mode, sending a message while `ask_question` is active cancels the question and sends immediately out of order | Fix known native functional bugs | `≤ 2.39.0` | Not yet fixed | Active | Not started |
 
 ---
 
@@ -56,7 +56,7 @@ To prevent stale patches from accumulating or overriding newly shipped native ca
 
 ### `UI-04`: Suppress hover-triggered "Hide snow" floating button
 - **Symptom**: Hovering above the composer pops up a floating "Hide snow" button (`[data-testid="holiday-frost-dismiss-button"]`).
-- **`2.38.0` audit**: **Still present**. Although `2.38.0` added a native right-click menu (`Hide Seasonal Touches`) on the snow ridge (`holiday-snow-ridge-hit`), the hover floating button is still rendered.
+- **`2.39.0` audit**: **Still present**. `2.39.0` renders `[data-testid="holiday-frost-dismiss-button"]` with a Material icon ligature (`textContent` becomes `"hide snowclose"`, `aria-label="Hide Seasonal Touches"`) alongside a second `[data-testid="holiday-frost-overlay"]` canvas. The plugin now matches `holiday-frost-dismiss-button` directly, strips icon ligature text, and applies battery/background frame throttling to both `holiday-snow-overlay` and `holiday-frost-overlay` canvases.
 
 ### `FN-01`: Queue mode + active `ask_question` cancellation & queue bypass
 - **Symptom**: With **Queued messages** set to **Queue (`WHEN_IDLE`)**, submitting in the composer while an `ask_question` card is waiting cancels the question and forces `MessageDeliveryStrategy.NEXT_INVOCATION`, jumping ahead of already queued messages.

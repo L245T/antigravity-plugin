@@ -1,7 +1,7 @@
 /* Visual Context Budget indicator and /compact recommendation. */
 (() => {
   'use strict';
-  const VERSION = '1.5.3';
+  const VERSION = '1.5.7';
   const initialOverride = globalThis.__AGPA_CONTEXT_OVERRIDE__ !== false;
   if (globalThis.__AGContextBudget?.version === VERSION) {
     globalThis.__AGContextBudget.setOverrideNative?.(initialOverride);
@@ -38,8 +38,51 @@
   let hoverTimer = null, hoverCloseTimer = null;
   const SPEED_MAX = 110;
   const SPEED_TICK_MS = 3000;
-  let speedWindowChars = 0, speedWindowAt = 0, liveTokPerSec = 0, liveUpdatedAt = 0, wasGenerating = false, lastVpMutationAt = 0;
+  const SCROLL_SETTLE_MS = 1500;
+  const SCROLL_BOTTOM_THRESHOLD_PX = 160;
+  const MIN_LIVE_DELTA_TOKENS = 8;
+  const MIN_LIVE_TOK_PER_SEC = 2.0;
+  let speedWindowChars = 0, speedWindowAt = 0, speedTailNode = null, speedTailPrefix = '', liveTokPerSec = 0, liveUpdatedAt = 0, wasGenerating = false, lastVpMutationAt = 0;
+  let lastUserScrollAt = 0, lastVpScrollTop = null;
   let speedPollTimer = null;
+
+  function resetSpeedWindow() {
+    speedWindowChars = 0;
+    speedWindowAt = 0;
+    speedTailNode = null;
+    speedTailPrefix = '';
+  }
+
+  function findScrollContainer(vp) {
+    if (!vp) return null;
+    if ((vp.scrollHeight || 0) > (vp.clientHeight || 0) + 20) return vp;
+    const parent = vp.parentElement;
+    if (parent && (parent.scrollHeight || 0) > (parent.clientHeight || 0) + 20) return parent;
+    return vp;
+  }
+
+  function getSpeedTarget(vp) {
+    if (!vp) return null;
+    const list =
+      vp.querySelector?.('.relative.flex.flex-col.gap-y-3') ||
+      (vp.children?.length === 1 && vp.firstElementChild?.children?.length > 1
+        ? vp.firstElementChild
+        : vp);
+    if (list && list.children && list.children.length > 0) {
+      for (let i = list.children.length - 1; i >= 0; i--) {
+        const child = list.children[i];
+        if (!child || child.hasAttribute?.('data-agpa-context-ui')) continue;
+        if ((child.textContent || '').trim().length > 0) return child;
+      }
+      return list.lastElementChild || vp;
+    }
+    return vp;
+  }
+
+  function normalizeSpeedText(raw) {
+    if (!raw) return '';
+    return raw.replace(/(?:\b\d+\s*h\s*)?(?:\b\d+\s*m\s*)?\b\d+\s*s\b|\d+\s*(?:小时|小時|分钟|分鐘|秒)/gi, '');
+  }
 
   function detectGenerating() {
     if (document.querySelector(
@@ -77,22 +120,59 @@
     const now = Date.now();
     const generating = detectGenerating();
     const recentlyMutated = lastVpMutationAt > 0 && now - lastVpMutationAt < 6500;
-    const fullText = vp?.textContent || '';
-    const chars = fullText.length;
+    const scrollEl = findScrollContainer(vp);
+    const scrollTop = typeof scrollEl?.scrollTop === 'number' ? scrollEl.scrollTop : 0;
+    const scrollHeight = typeof scrollEl?.scrollHeight === 'number' ? scrollEl.scrollHeight : 0;
+    const clientHeight = typeof scrollEl?.clientHeight === 'number' ? scrollEl.clientHeight : 0;
+    const hasOverflow = scrollHeight > clientHeight + 20;
+    const distFromBottom = hasOverflow ? Math.max(0, scrollHeight - scrollTop - clientHeight) : 0;
+    const scrolledUp = hasOverflow && lastVpScrollTop !== null && scrollTop < lastVpScrollTop - 8;
+    if (hasOverflow) lastVpScrollTop = scrollTop;
+    if (scrolledUp) lastUserScrollAt = now;
+    const scrollingOrAwayFromBottom =
+      (lastUserScrollAt > 0 && now - lastUserScrollAt < SCROLL_SETTLE_MS) ||
+      distFromBottom > SCROLL_BOTTOM_THRESHOLD_PX;
+
+    const target = getSpeedTarget(vp);
+    const tailText = normalizeSpeedText(target?.textContent || '');
+    const chars = tailText.length;
+    const prefix = tailText.slice(0, 64);
+    const sameTail =
+      target !== null &&
+      target === speedTailNode &&
+      (speedTailPrefix.length < 16 || tailText.startsWith(speedTailPrefix));
     const dtSec = speedWindowAt > 0 ? (now - speedWindowAt) / 1000 : 0;
 
-    if (generating && speedWindowAt > 0 && dtSec >= 0.8 && dtSec <= 12 && chars > speedWindowChars) {
-      const deltaSlice = fullText.slice(Math.max(0, chars - Math.min(chars - speedWindowChars, 24000)));
+    if (
+      generating &&
+      !scrollingOrAwayFromBottom &&
+      sameTail &&
+      speedWindowAt > 0 &&
+      dtSec >= 0.8 &&
+      dtSec <= 12 &&
+      chars > speedWindowChars
+    ) {
+      const deltaSlice = tailText.slice(Math.max(0, chars - Math.min(chars - speedWindowChars, 24000)));
       const estTok = estimateDeltaTokens(deltaSlice);
-      const instant = Math.round(Math.max(0.5, Math.min(600, estTok / dtSec)) * 10) / 10;
-      liveTokPerSec = instant;
-      liveUpdatedAt = now;
+      const rawRate = estTok / dtSec;
+      if (estTok >= MIN_LIVE_DELTA_TOKENS && rawRate >= MIN_LIVE_TOK_PER_SEC) {
+        liveTokPerSec = Math.round(Math.min(600, rawRate) * 10) / 10;
+        liveUpdatedAt = now;
+      } else if (now - liveUpdatedAt > 6500) {
+        liveTokPerSec = 0;
+      }
     } else if (!generating || now - liveUpdatedAt > 6500) {
       liveTokPerSec = 0;
     }
 
-    speedWindowChars = chars;
-    speedWindowAt = now;
+    if (scrollingOrAwayFromBottom) {
+      resetSpeedWindow();
+    } else {
+      speedTailNode = target;
+      speedTailPrefix = prefix;
+      speedWindowChars = chars;
+      speedWindowAt = now;
+    }
 
     const convKey = conversationKey();
     const shouldRefreshTranscript =
@@ -189,14 +269,6 @@
     if (!usd || !Number.isFinite(usd)) return '$0.00';
     if (usd < 0.01) return '$' + usd.toFixed(3);
     return '$' + usd.toFixed(2);
-  }
-
-  function formatModelShort(raw) {
-    if (!raw) return '';
-    return String(raw)
-      .replace(/^models\//i, '')
-      .replace(/-/g, ' ')
-      .replace(/\b\w/g, c => c.toUpperCase());
   }
 
   function cancelJump() {
@@ -1189,17 +1261,28 @@
   function buildThroughputSparkline(series) {
     const wrap = element('div', { class: 'agpa-speed-chart-box' });
     const meta = element('div', { class: 'agpa-speed-chart-meta' });
-    const metaLeft = element('span', { class: 'agpa-speed-chart-val' });
-    const metaRight = element('span', { class: 'agpa-speed-chart-model' });
+    const metaLeft = element('div', { class: 'agpa-speed-chart-left' });
+    const metaTurn = element('span', { class: 'agpa-speed-chart-turn' });
+    const metaVal = element('span', { class: 'agpa-speed-chart-val' });
+    metaLeft.append(metaTurn, metaVal);
+    const metaRight = element('div', { class: 'agpa-speed-chart-right' });
+    const metaModel = element('span', { class: 'agpa-speed-chart-model' });
+    const metaTime = element('span', { class: 'agpa-speed-chart-time' });
+    metaRight.append(metaModel, metaTime);
     meta.append(metaLeft, metaRight);
     wrap.append(meta);
 
+    const scrollWrap = element('div', { class: 'agpa-speed-scroll' });
     const NS = 'http://www.w3.org/2000/svg';
-    const w = 256, h = 56, padX = 4, padY = 6;
+    const padX = 6, padY = 6, h = 56, stepPx = 12, minW = 248;
+    const w = series.length > 1
+      ? Math.max(minW, padX * 2 + (series.length - 1) * stepPx)
+      : minW;
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     svg.setAttribute('class', 'agpa-speed-svg');
     svg.setAttribute('aria-hidden', 'true');
+    svg.style.width = `${w}px`;
 
     const values = series.map(p => p.tokPerSec);
     const maxV = Math.max(...values, 10);
@@ -1262,21 +1345,43 @@
       if (!pt) return;
       dot.setAttribute('cx', pt.x.toFixed(1));
       dot.setAttribute('cy', pt.y.toFixed(1));
-      metaLeft.textContent = `#${idx + 1} ${pt.item.tokPerSec.toFixed(1)} tok/s`;
+      const turnNum = Number.isInteger(pt.item.turn) && pt.item.turn > 0 ? pt.item.turn : (idx + 1);
+      metaTurn.textContent = `#${turnNum}`;
+      metaVal.textContent = `${pt.item.tokPerSec.toFixed(1)} tok/s`;
       const time = pt.item.at ? new Date(pt.item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
-      metaRight.textContent = [formatModelShort(pt.item.model), time].filter(Boolean).join(' · ');
+      metaTime.textContent = time;
+      const routed = typeof pt.item.routedModel === 'string' && pt.item.routedModel.trim() ? pt.item.routedModel.trim() : '';
+      const rawModel = routed || (typeof pt.item.model === 'string' ? pt.item.model.trim() : '');
+      const cleanModel = rawModel.replace(/^models\//i, '');
+      metaModel.textContent = cleanModel;
+      metaModel.title = pt.item.requestedModel && pt.item.requestedModel !== cleanModel
+        ? `${cleanModel} (${pt.item.requestedModel})`
+        : cleanModel;
     };
     showPoint(pts.length - 1);
 
     svg.addEventListener('pointermove', (e) => {
       const rect = svg.getBoundingClientRect();
       if (!rect.width || pts.length <= 1) return;
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - padX) / Math.max(1, rect.width - padX * 2)));
       showPoint(Math.round(ratio * (pts.length - 1)));
     });
-    svg.addEventListener('pointerleave', () => showPoint(pts.length - 1));
+    scrollWrap.addEventListener('pointerleave', () => showPoint(pts.length - 1));
+    scrollWrap.addEventListener('wheel', (e) => {
+      if (scrollWrap.scrollWidth <= scrollWrap.clientWidth) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        scrollWrap.scrollLeft += e.deltaY;
+        e.preventDefault();
+      }
+    }, { passive: false });
 
-    wrap.append(svg);
+    scrollWrap.append(svg);
+    wrap.append(scrollWrap);
+    if (w > minW && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        scrollWrap.scrollLeft = scrollWrap.scrollWidth;
+      });
+    }
     return wrap;
   }
 
@@ -1320,9 +1425,11 @@
       kv(t('Latest speed'), currentSpeed ? `${currentSpeed.toFixed(1)} tok/s` : '—')
     );
 
-    const series = Array.isArray(stats.throughputSeries) ? stats.throughputSeries : [];
-    if (series.length > 0) {
-      popup.append(buildThroughputSparkline(series));
+    const turnSeries = Array.isArray(stats.turnThroughputSeries) && stats.turnThroughputSeries.length > 0
+      ? stats.turnThroughputSeries
+      : (Array.isArray(stats.throughputSeries) ? stats.throughputSeries : []);
+    if (turnSeries.length > 0) {
+      popup.append(buildThroughputSparkline(turnSeries));
     }
 
     const cacheRow = kv(t('Cache hit rate'), stats.cacheHitRate ? `${stats.cacheHitRate.toFixed(1)}%` : '—');
@@ -1514,8 +1621,9 @@
       lastObservedConvKey = convKey;
       lastRequestedResponseCount = 0;
       lastCompactRetryKey = '';
-      speedWindowChars = 0;
-      speedWindowAt = 0;
+      resetSpeedWindow();
+      lastUserScrollAt = 0;
+      lastVpScrollTop = null;
       liveTokPerSec = 0;
       liveUpdatedAt = 0;
       wasGenerating = false;
@@ -1536,8 +1644,12 @@
     if (popup && popupMode !== 'speed' && activeStats?.modelName !== stats.modelName) closePopup();
     activeStats = stats;
     const vp = getViewportRoot(document);
-    if (vp && speedWindowAt === 0) {
-      speedWindowChars = (vp.textContent || '').length;
+    if (vp && speedWindowAt === 0 && !(lastUserScrollAt > 0 && Date.now() - lastUserScrollAt < SCROLL_SETTLE_MS)) {
+      const target = getSpeedTarget(vp);
+      const tailText = normalizeSpeedText(target?.textContent || '');
+      speedTailNode = target;
+      speedTailPrefix = tailText.slice(0, 64);
+      speedWindowChars = tailText.length;
       speedWindowAt = Date.now();
     }
     let precollectedBars = null;
@@ -1551,7 +1663,14 @@
       const missingCompactionHydration = Boolean(
         stored && (!stored.compactionHydrated || (Array.isArray(stored.compactions) && stored.compactions.some(c => c.responseTail === undefined)))
       );
-      const needsReq = !stored || !stored.apiTokens || missingCompactionHydration || (navTurns > 0 && navTurns > (stored.maxTurns || 0)) || mtimePending || responseCompleted;
+      const missingRoutedModels = Boolean(
+        stored && Array.isArray(stored.throughputSeries) && stored.throughputSeries.length > 0 && (
+          stored.throughputSeries.some(p => p && p.routedModel === undefined) ||
+          !Array.isArray(stored.turnThroughputSeries) ||
+          !stored.turnThroughputSeries.length
+        )
+      );
+      const needsReq = !stored || !stored.apiTokens || missingCompactionHydration || missingRoutedModels || (navTurns > 0 && navTurns > (stored.maxTurns || 0)) || mtimePending || responseCompleted;
       if (needsReq && typeof globalThis.__agpaTranscriptRequest === 'function') {
         const now = Date.now();
         const throttleMs = responseCompleted ? 500 : 1500;
@@ -1756,10 +1875,18 @@
     .agpa-speed-k {color:var(--muted-foreground,#71717a)}
     .agpa-speed-v {font-weight:500;color:var(--foreground,#0a0a0c)}
     .agpa-speed-chart-box {margin-top:8px;padding:8px 10px 6px;border-radius:10px;background:var(--muted,rgba(10,10,12,.03));border:1px solid var(--border,rgba(10,10,12,.06))}
-    .agpa-speed-chart-meta {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;font-size:11px}
-    .agpa-speed-chart-val {font-weight:600;color:var(--primary,#2563eb)}
-    .agpa-speed-chart-model {color:var(--muted-foreground,#71717a);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .agpa-speed-svg {display:block;width:100%;height:56px;cursor:crosshair}
+    .agpa-speed-chart-meta {display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:5px;font-size:11px;line-height:1.35}
+    .agpa-speed-chart-left {display:flex;flex-direction:column;gap:1px;flex-shrink:0}
+    .agpa-speed-chart-right {display:flex;flex-direction:column;align-items:flex-end;gap:1px;min-width:0;flex:1}
+    .agpa-speed-chart-turn {font-weight:600;color:var(--foreground,#0a0a0c);white-space:nowrap;font-variant-numeric:tabular-nums}
+    .agpa-speed-chart-val {font-weight:600;color:var(--primary,#2563eb);white-space:nowrap;font-variant-numeric:tabular-nums}
+    .agpa-speed-chart-model {max-width:100%;color:var(--muted-foreground,#71717a);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+    .agpa-speed-chart-time {color:var(--muted-foreground,#71717a);white-space:nowrap;font-variant-numeric:tabular-nums}
+    .agpa-speed-scroll {overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;padding-bottom:2px;scrollbar-width:thin}
+    .agpa-speed-scroll::-webkit-scrollbar {height:4px}
+    .agpa-speed-scroll::-webkit-scrollbar-track {background:transparent}
+    .agpa-speed-scroll::-webkit-scrollbar-thumb {background:color-mix(in srgb,var(--foreground,#0a0a0c) 18%,transparent);border-radius:999px}
+    .agpa-speed-svg {display:block;min-width:100%;height:56px;cursor:crosshair}
     .agpa-context-desc {margin:8px 0 0;font-size:11px;line-height:1.45;color:var(--muted-foreground,#71717a)}
     .agpa-context-estimate {margin-top:10px;padding-top:10px;border-top:1px solid var(--border,rgba(10,10,12,.08))}
     .agpa-context-details {border-top:1px solid var(--border,rgba(10,10,12,.08));margin-top:10px;padding-top:9px}
@@ -1860,6 +1987,37 @@
     attributeFilter: ['data-model-label', 'data-context-window', 'aria-label'],
   });
 
+  const onViewportWheel = e => {
+    const vp = getViewportRoot(document);
+    if (!vp) return;
+    const tNode = e?.target;
+    if (tNode === vp || (tNode && typeof vp.contains === 'function' && vp.contains(tNode))) {
+      lastUserScrollAt = Date.now();
+      resetSpeedWindow();
+    }
+  };
+  document.addEventListener('wheel', onViewportWheel, { capture: true, passive: true });
+
+  const onViewportScroll = e => {
+    const vp = getViewportRoot(document);
+    if (!vp) return;
+    const el = e?.target;
+    if (el !== vp && el !== vp.parentElement && !(el && typeof vp.contains === 'function' && vp.contains(el))) {
+      return;
+    }
+    const st = typeof el.scrollTop === 'number' ? el.scrollTop : 0;
+    const sh = typeof el.scrollHeight === 'number' ? el.scrollHeight : 0;
+    const ch = typeof el.clientHeight === 'number' ? el.clientHeight : 0;
+    const distFromBottom = sh > ch + 20 ? Math.max(0, sh - st - ch) : 0;
+    const scrolledUp = lastVpScrollTop !== null && st < lastVpScrollTop - 4;
+    lastVpScrollTop = st;
+    if (scrolledUp || distFromBottom > 120) {
+      lastUserScrollAt = Date.now();
+      resetSpeedWindow();
+    }
+  };
+  document.addEventListener('scroll', onViewportScroll, { capture: true, passive: true });
+
   const onPointerDown = e => {
     if (popup && !popup.contains(e.target) && !e.target.closest('[data-agpa-context-budget],[data-agpa-speed-pill]')) {
       closePopup();
@@ -1901,6 +2059,13 @@
       if (navTurns > 0 && navTurns > (stored.maxTurns || stored.blocks?.length || 0)) return true;
       const fileMtime = typeof optionsOrMtime === 'number' ? optionsOrMtime : (optionsOrMtime?.mtime || stored.mtime);
       if (fileMtime && stored.updatedAt && fileMtime > stored.updatedAt) return true;
+      if (
+        Array.isArray(stored.throughputSeries) &&
+        stored.throughputSeries.length > 0 &&
+        (stored.throughputSeries.some(p => p && p.routedModel === undefined) ||
+          !Array.isArray(stored.turnThroughputSeries) ||
+          !stored.turnThroughputSeries.length)
+      ) return true;
       if (stored.mtime && stored.updatedAt && stored.mtime > stored.updatedAt) return true;
       return false;
     },
@@ -1932,6 +2097,8 @@
       closePopup();
       observer.disconnect();
       unsubscribe();
+      document.removeEventListener('wheel', onViewportWheel, true);
+      document.removeEventListener('scroll', onViewportScroll, true);
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('keydown', onKeyDown);
       window.removeEventListener?.('storage', onStorage);

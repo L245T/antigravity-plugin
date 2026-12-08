@@ -1,25 +1,18 @@
 /* Same-window Gemini guest. The native Antigravity page stays mounted. */
 (() => {
   "use strict";
-  const VERSION = "1.2.11";
+  const VERSION = "1.2.13";
   const i18n = globalThis.__AGPAI18n;
   const icons = globalThis.__AGPA_SWITCH_ASSETS__;
   const css = globalThis.__AGPA_GEMINI_CSS__;
   let prewarmEnabled = globalThis.__AGPA_GEMINI_PREWARM__ !== false;
   let dockedAllowed = globalThis.__AGPA_GEMINI_DOCKED__ !== false;
-  const rawInitialURL = globalThis.__AGPA_GEMINI_INITIAL_URL__;
   let viewMode = "native";
   delete globalThis.__AGPA_GEMINI_CSS__;
   delete globalThis.__AGPA_SWITCH_ASSETS__;
   delete globalThis.__AGPA_GEMINI_PREWARM__;
   delete globalThis.__AGPA_GEMINI_DOCKED__;
   delete globalThis.__AGPA_GEMINI_INITIAL_URL__;
-  const GEMINI_APP_URL =
-    /^https:\/\/gemini\.google\.com\/(?:u\/\d+\/)?app\/[a-zA-Z0-9_-]{4,}$/;
-  const initialURL =
-    typeof rawInitialURL === "string" && GEMINI_APP_URL.test(rawInitialURL)
-      ? rawInitialURL
-      : null;
   if (globalThis.__AGGeminiSwitch?.version === VERSION) {
     globalThis.__AGGeminiSwitch.setPrewarm?.(prewarmEnabled);
     globalThis.__AGGeminiSwitch.setDocked?.(dockedAllowed);
@@ -28,6 +21,7 @@
   globalThis.__AGGeminiSwitch?.destroy();
   if (!icons?.gemini || !icons?.antigravity) return;
   const GEMINI = "https://gemini.google.com/";
+  const GEMINI_NEW_CHAT = "https://gemini.google.com/app";
   const PARTITION = "persist:agpa-gemini";
   let destroyed = false,
     button = null,
@@ -512,6 +506,7 @@
     } catch {}
     dialog.close();
     dialog.inert = true;
+    dialog.removeAttribute("data-browser-occluder");
     syncFirstLoadHint();
     syncButton();
     notifyViewChange();
@@ -683,7 +678,7 @@
     document.body.append(dialog);
     syncTopOffset();
     guestLoading = true;
-    const startURL = dockedAllowed && initialURL ? initialURL : GEMINI;
+    const startURL = dockedAllowed ? GEMINI_NEW_CHAT : GEMINI;
     lastURL = startURL;
     guest.src = startURL;
   }
@@ -691,6 +686,7 @@
     if (destroyed || !prewarmEnabled || dialog || guest) return;
     create();
     dialog.inert = true;
+    dialog.removeAttribute("data-browser-occluder");
     dialog.setAttribute("data-agpa-prewarm", "");
   }
   function schedulePrewarm() {
@@ -711,6 +707,7 @@
     }
     dialog.inert = false;
     dialog.removeAttribute("data-agpa-prewarm");
+    dialog.setAttribute("data-browser-occluder", "true");
     syncBounds();
     if (!dialog.open) dialog.show();
     syncFirstLoadHint();
@@ -789,7 +786,6 @@
         prewarmEnabled,
         ready,
         firstLoadComplete,
-        initialURL,
         origin: (() => {
           try {
             return new URL(lastURL).origin;

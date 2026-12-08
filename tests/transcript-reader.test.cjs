@@ -471,3 +471,95 @@ test('parseTranscriptContent strips Markdown link URLs from responseTail', () =>
   assert.ok(!parsed.compactions[0].responseTail.includes('file://'));
   assert.ok(!parsed.compactions[0].responseTail.includes('35d0d0d2'));
 });
+
+test('readTranscriptStats resolves per-step real routed models from conversations/<id>.db gen_metadata', () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const { decodeGenMetadataRoutedModel } = require('../common/transcript-reader.cjs');
+  const encodeVarint = (num) => {
+    const out = [];
+    let v = BigInt(num);
+    while (v >= 0x80n) {
+      out.push(Number((v & 0x7fn) | 0x80n));
+      v >>= 7n;
+    }
+    out.push(Number(v));
+    return Buffer.from(out);
+  };
+  const encodeLenField = (fieldNum, payload) =>
+    Buffer.concat([encodeVarint((fieldNum << 3) | 2), encodeVarint(payload.length), payload]);
+  const encodeGenMetadataBlob = (steps, routedModel) => {
+    const packedSteps = Buffer.concat(steps.map(encodeVarint));
+    const chatModel = encodeLenField(19, Buffer.from(routedModel, 'utf8'));
+    return Buffer.concat([encodeLenField(2, packedSteps), encodeLenField(1, chatModel)]);
+  };
+
+  const blob1 = encodeGenMetadataBlob([10, 11], 'gemini-4-neon');
+  const blob2 = encodeGenMetadataBlob([12, 13], 'gemini-4-neon-r');
+  assert.deepEqual(decodeGenMetadataRoutedModel(blob2), {
+    steps: [12, 13],
+    routedModel: 'gemini-4-neon-r',
+  });
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agpa-routed-model-'));
+  const convId = '11111111-2222-4333-8444-555555555555';
+  const brainDir = path.join(tmpRoot, 'brain');
+  const convDir = path.join(tmpRoot, 'conversations');
+  const logsDir = path.join(brainDir, convId, '.system_generated', 'logs');
+  fs.mkdirSync(logsDir, { recursive: true });
+  fs.mkdirSync(convDir, { recursive: true });
+
+  const db = new DatabaseSync(path.join(convDir, `${convId}.db`));
+  db.exec('CREATE TABLE gen_metadata (idx integer PRIMARY KEY, data blob)');
+  const insert = db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)');
+  insert.run(1, blob1);
+  insert.run(2, blob2);
+  db.close();
+
+  const lines = [
+    { step_index: 9, type: 'USER_INPUT', created_at: '2026-12-08T00:00:00Z', content: 'hi' },
+    { step_index: 10, type: 'PLANNER_RESPONSE', created_at: '2026-12-08T00:00:01Z', model: 'gemini-4-neon-high', input_tokens: 1000, cache_read_tokens: 9000, output_tokens: 400, content: 'a' },
+    { step_index: 11, type: 'GENERIC', created_at: '2026-12-08T00:00:05Z', content: 'tool' },
+    { step_index: 12, type: 'USER_INPUT', created_at: '2026-12-08T00:00:05Z', content: 'next turn' },
+    { step_index: 13, type: 'PLANNER_RESPONSE', created_at: '2026-12-08T00:00:06Z', model: 'gemini-4-neon-high', input_tokens: 1200, cache_read_tokens: 9200, output_tokens: 600, content: 'b' },
+    { step_index: 14, type: 'GENERIC', created_at: '2026-12-08T00:00:11Z', content: 'done' },
+  ].map(JSON.stringify).join('\n');
+  fs.writeFileSync(path.join(logsDir, 'transcript.jsonl'), lines, 'utf8');
+
+  try {
+    const stats = readTranscriptStats(`/c/${convId}`, { brainDir });
+    assert.equal(stats.throughputSeries.length, 2);
+    assert.equal(stats.throughputSeries[0].turn, 1);
+    assert.equal(stats.throughputSeries[0].model, 'gemini-4-neon');
+    assert.equal(stats.throughputSeries[0].routedModel, 'gemini-4-neon');
+    assert.equal(stats.throughputSeries[0].requestedModel, 'gemini-4-neon-high');
+    assert.equal(stats.throughputSeries[1].turn, 2);
+    assert.equal(stats.throughputSeries[1].model, 'gemini-4-neon-r');
+    assert.equal(stats.throughputSeries[1].routedModel, 'gemini-4-neon-r');
+    assert.equal(stats.throughputSeries[1].requestedModel, 'gemini-4-neon-high');
+    assert.equal(stats.turnThroughputSeries.length, 2);
+    assert.equal(stats.turnThroughputSeries[0].turn, 1);
+    assert.equal(stats.turnThroughputSeries[0].routedModel, 'gemini-4-neon');
+    assert.equal(stats.turnThroughputSeries[1].turn, 2);
+    assert.equal(stats.turnThroughputSeries[1].routedModel, 'gemini-4-neon-r');
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('parseTranscriptContent keeps all historical turns in turnThroughputSeries without 40-item truncation', () => {
+  const entries = [];
+  let t = Date.parse('2026-12-08T00:00:00Z');
+  for (let turn = 1; turn <= 55; turn++) {
+    entries.push({ step_index: turn * 3, type: 'USER_INPUT', created_at: new Date(t).toISOString(), content: `q${turn}` });
+    t += 1000;
+    entries.push({ step_index: turn * 3 + 1, type: 'PLANNER_RESPONSE', created_at: new Date(t).toISOString(), model: 'gemini-4-neon-high', input_tokens: 1000, cache_read_tokens: 0, output_tokens: 200, content: `a${turn}` });
+    t += 4000;
+    entries.push({ step_index: turn * 3 + 2, type: 'GENERIC', created_at: new Date(t).toISOString(), content: 'ok' });
+    t += 1000;
+  }
+  const parsed = parseTranscriptContent(entries.map(JSON.stringify).join('\n'));
+  assert.equal(parsed.turns, 55);
+  assert.equal(parsed.turnThroughputSeries.length, 55);
+  assert.equal(parsed.turnThroughputSeries[0].turn, 1);
+  assert.equal(parsed.turnThroughputSeries[54].turn, 55);
+});

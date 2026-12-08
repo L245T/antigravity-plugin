@@ -473,6 +473,7 @@ test("speed pill displays live tok/s and opens session stats throughput sparklin
       errorCount: 1,
       throughputSeries: [
         {
+          turn: 1,
           step: 1,
           tokPerSec: 48.2,
           outputTokens: 482,
@@ -481,6 +482,7 @@ test("speed pill displays live tok/s and opens session stats throughput sparklin
           at: "2026-12-02T10:00:00Z",
         },
         {
+          turn: 2,
           step: 2,
           tokPerSec: 112.6,
           outputTokens: 1126,
@@ -489,14 +491,29 @@ test("speed pill displays live tok/s and opens session stats throughput sparklin
           at: "2026-12-02T10:01:00Z",
         },
         {
+          turn: 3,
           step: 3,
           tokPerSec: 63.2,
           outputTokens: 632,
           durationMs: 10000,
-          model: "gemini-4-neon-high",
+          model: "gemini-4-neon-r",
+          routedModel: "gemini-4-neon-r",
+          requestedModel: "gemini-4-neon-high",
           at: "2026-12-02T10:02:00Z",
         },
       ],
+      turnThroughputSeries: Array.from({ length: 50 }, (_, idx) => ({
+        turn: idx + 1,
+        step: (idx + 1) * 3,
+        steps: 2,
+        tokPerSec: idx === 49 ? 63.2 : 40 + (idx % 20),
+        outputTokens: 600,
+        durationMs: 10000,
+        model: idx === 49 ? "gemini-4-neon-r" : "gemini-4-neon",
+        routedModel: idx === 49 ? "gemini-4-neon-r" : "gemini-4-neon",
+        requestedModel: "gemini-4-neon-high",
+        at: "2026-12-02T10:02:00Z",
+      })),
     });
     api.refresh();
   });
@@ -515,6 +532,28 @@ test("speed pill displays live tok/s and opens session stats throughput sparklin
   await expect(dialog).toContainText("62.4 tok/s");
   await expect(dialog).toContainText("112.6 tok/s");
   await expect(dialog.locator(".agpa-speed-svg")).toBeVisible();
+  await expect(dialog.locator(".agpa-speed-chart-turn")).toHaveText("#50");
+  await expect(dialog.locator(".agpa-speed-chart-val")).toHaveText(
+    "63.2 tok/s",
+  );
+  await expect(dialog.locator(".agpa-speed-chart-time")).toHaveText(
+    /\d{2}:\d{2}:\d{2}/,
+  );
+  await expect(dialog.locator(".agpa-speed-chart-model")).toHaveText(
+    "gemini-4-neon-r",
+  );
+  await expect(dialog.locator(".agpa-speed-chart-model")).toHaveAttribute(
+    "title",
+    "gemini-4-neon-r (gemini-4-neon-high)",
+  );
+  const scrollMetrics = await dialog
+    .locator(".agpa-speed-scroll")
+    .evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      scrollLeft: el.scrollLeft,
+    }));
+  expect(scrollMetrics.scrollWidth).toBeGreaterThan(scrollMetrics.clientWidth);
 
   // Clamps gauge at max scale 110 tok/s
   await page.evaluate(() => {
@@ -592,6 +631,161 @@ test("speed pill measures 3s instantaneous rate and auto-polls transcript during
 
   const polls = await page.evaluate(() => globalThis.__pollRequests.length);
   expect(polls).toBeGreaterThanOrEqual(1);
+});
+
+test("speed pill ignores virtualized history mounts when scrolling up rapidly during generation", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await setup(page);
+  await page.evaluate(() => {
+    history.replaceState(null, "", "/c/live-speed-scroll-guard");
+    const viewport = document.createElement("div");
+    viewport.dataset.testid = "autoscroll-viewport";
+    viewport.style.height = "240px";
+    viewport.style.overflowY = "auto";
+    const list = document.createElement("div");
+    list.className = "relative flex flex-col gap-y-3";
+
+    const olderTurn = document.createElement("div");
+    olderTurn.style.minHeight = "480px";
+    olderTurn.textContent = "Older turn summary ".repeat(10);
+
+    const activeTurn = document.createElement("div");
+    activeTurn.style.minHeight = "300px";
+    activeTurn.textContent =
+      "Active assistant turn header that stays stable during streaming: ";
+
+    list.append(olderTurn, activeTurn);
+    viewport.append(list);
+    document.body.append(viewport);
+    viewport.scrollTop = viewport.scrollHeight;
+
+    const footer =
+      document.querySelector("[class*=input-footer]") || document.body;
+    const stopBtn = document.createElement("button");
+    stopBtn.type = "button";
+    stopBtn.setAttribute("aria-label", "Stop generation");
+    footer.append(stopBtn);
+
+    const api = globalThis.__AGContextBudget;
+    api.hydrateFromTranscript(api.getActiveKey(), {
+      maxChars: 16000,
+      maxTurns: 12,
+      steps: 24,
+      apiTokens: 48000,
+      latestTokPerSec: 32.4,
+      avgTokPerSec: 38.0,
+    });
+    api.refresh();
+  });
+
+  const speedPill = page.locator("[data-agpa-speed-pill]");
+  await expect(speedPill).toContainText("32.4 tok/s");
+
+  // Rapidly scroll UP into history and simulate virtualizer mounting 18,000 chars of old turns
+  await page.evaluate(() => {
+    const vp = document.querySelector("[data-testid=autoscroll-viewport]");
+    const list = vp.querySelector(".relative.flex.flex-col.gap-y-3");
+    vp.dispatchEvent(new WheelEvent("wheel", { deltaY: -600, bubbles: true }));
+    vp.scrollTop = 0;
+    vp.dispatchEvent(new Event("scroll", { bubbles: true }));
+    for (let i = 0; i < 6; i++) {
+      const hist = document.createElement("div");
+      hist.style.minHeight = "300px";
+      hist.textContent = `Historical turn #${i} ` + "history ".repeat(350);
+      list.prepend(hist);
+    }
+  });
+  await page.clock.runFor(3000);
+
+  // Must NOT spike to 500-600 tok/s; stays at true transcript baseline 32.4 tok/s
+  await expect(speedPill).toContainText("32.4 tok/s");
+  await expect(speedPill).not.toHaveAttribute("data-live", "");
+
+  // Even without scroll event, prepending virtualized historical turns above the active turn must NOT spike
+  await page.evaluate(() => {
+    const vp = document.querySelector("[data-testid=autoscroll-viewport]");
+    const list = vp.querySelector(".relative.flex.flex-col.gap-y-3");
+    vp.scrollTop = vp.scrollHeight;
+    const hist = document.createElement("div");
+    hist.textContent = "Mounted historical block ".repeat(400);
+    list.prepend(hist);
+  });
+  await page.clock.runFor(3000);
+  await expect(speedPill).toContainText("32.4 tok/s");
+
+  // Once back at bottom and settled, real streaming on the active tail turn still reports accurate live tok/s
+  await page.evaluate(() => {
+    const vp = document.querySelector("[data-testid=autoscroll-viewport]");
+    const list = vp.querySelector(".relative.flex.flex-col.gap-y-3");
+    const activeTurn = list.lastElementChild;
+    vp.scrollTop = vp.scrollHeight;
+    activeTurn.textContent += "word ".repeat(60);
+  });
+  await page.clock.runFor(3000);
+  await expect(speedPill).toHaveAttribute("data-live", "");
+  await expect(speedPill).toContainText(/2[4-9]\.\d tok\/s/);
+});
+
+test("speed pill ignores thinking timer ticks and tiny UI deltas instead of flipping to 0.5 tok/s", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await setup(page);
+  await page.evaluate(() => {
+    history.replaceState(null, "", "/c/live-speed-thinking-timer");
+    const viewport = document.createElement("div");
+    viewport.dataset.testid = "autoscroll-viewport";
+    const list = document.createElement("div");
+    list.className = "relative flex flex-col gap-y-3";
+    const activeTurn = document.createElement("div");
+    activeTurn.innerHTML =
+      '<div class="think-hdr">思考中 3m 9s</div><div>已分析 SKILL.md</div><div class="think-sec">思考中99秒</div><div class="stream-out"></div>';
+    list.append(activeTurn);
+    viewport.append(list);
+    document.body.append(viewport);
+
+    const footer =
+      document.querySelector("[class*=input-footer]") || document.body;
+    const stopBtn = document.createElement("button");
+    stopBtn.type = "button";
+    stopBtn.setAttribute("aria-label", "Stop generation");
+    footer.append(stopBtn);
+
+    const api = globalThis.__AGContextBudget;
+    api.hydrateFromTranscript(api.getActiveKey(), {
+      maxChars: 8000,
+      maxTurns: 1,
+      steps: 2,
+      apiTokens: 16000,
+      latestTokPerSec: 66.2,
+      avgTokPerSec: 66.2,
+    });
+    api.refresh();
+  });
+
+  const speedPill = page.locator("[data-agpa-speed-pill]");
+  await expect(speedPill).toContainText("66.2 tok/s");
+
+  // Elapsed timer rolls over digit counts (3m 9s -> 3m 10s, 99秒 -> 100秒) + tiny status tweak
+  await page.evaluate(() => {
+    document.querySelector(".think-hdr").textContent = "思考中 3m 10s";
+    document.querySelector(".think-sec").textContent = "思考中100秒...";
+  });
+  await page.clock.runFor(3000);
+  await expect(speedPill).toContainText("66.2 tok/s");
+  await expect(speedPill).not.toHaveAttribute("data-live", "");
+
+  // Another tick with timer advancing + real streaming prose below -> timer change does not break tail prefix
+  await page.evaluate(() => {
+    document.querySelector(".think-hdr").textContent = "思考中 3m 15s";
+    document.querySelector(".think-sec").textContent = "思考中180秒...";
+    document.querySelector(".stream-out").textContent = "word ".repeat(60);
+  });
+  await page.clock.runFor(3000);
+  await expect(speedPill).toHaveAttribute("data-live", "");
+  await expect(speedPill).toContainText(/2[4-9]\.\d tok\/s/);
 });
 
 test("response action toolbars show exact turn badges next to timestamps even in virtualized chats", async ({
