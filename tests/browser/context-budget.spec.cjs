@@ -322,21 +322,21 @@ test("model changes update the compaction meter without carrying over the old th
     api.hydrateFromTranscript(api.getActiveKey(), {
       maxTurns: 1,
       maxChars: 4000,
-      apiTokens: 440000,
+      apiTokens: 470000,
     });
     globalThis.fixture.external("Gemini 4 Hydrogen", "high");
     api.refresh();
   });
   const pill = page.locator("[data-agpa-context-budget]");
   await expect(pill).toHaveAttribute("data-level", "saturated");
-  await expect(pill).toHaveAttribute("aria-label", /~440k of ~512k/);
+  await expect(pill).toHaveAttribute("aria-label", /~470k of ~512k/);
   await pill.click();
   const popup = page.getByRole("dialog");
   await expect(
     popup.getByRole("progressbar", { name: "Compaction threshold" }),
-  ).toHaveAttribute("aria-valuenow", "86");
+  ).toHaveAttribute("aria-valuenow", "92");
   await expect(popup.getByText("Remaining before compaction")).toBeVisible();
-  await expect(popup.getByText("~72k", { exact: true })).toBeVisible();
+  await expect(popup.getByText("~42k", { exact: true })).toBeVisible();
   await expect(popup.getByText("Model capacity")).toBeVisible();
   await expect(popup.getByText("~1M", { exact: true })).toBeVisible();
   await expect(
@@ -348,10 +348,10 @@ test("model changes update the compaction meter without carrying over the old th
     globalThis.__AGContextBudget.refresh();
   });
   await expect(pill).toHaveAttribute("aria-label", /Context budget/);
-  await expect(pill).toHaveAttribute("data-level", "elevated");
+  await expect(pill).toHaveAttribute("data-level", "moderate");
   await expect(popup).toHaveCount(0);
   await pill.click();
-  await expect(popup.locator(".agpa-context-full")).toHaveText("44% full");
+  await expect(popup.locator(".agpa-context-full")).toHaveText("47% full");
   await expect(popup.getByText("Remaining before compaction")).toHaveCount(0);
 });
 

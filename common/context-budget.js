@@ -1,7 +1,7 @@
 /* Visual Context Budget indicator and /compact recommendation. */
 (() => {
   'use strict';
-  const VERSION = '1.5.7';
+  const VERSION = '1.5.8';
   const initialOverride = globalThis.__AGPA_CONTEXT_OVERRIDE__ !== false;
   if (globalThis.__AGContextBudget?.version === VERSION) {
     globalThis.__AGContextBudget.setOverrideNative?.(initialOverride);
@@ -1814,6 +1814,8 @@
     .agpa-context-pill:focus-visible,.agpa-speed-pill:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
     .agpa-context-pill[data-level="elevated"] {color:#c27803}
     .agpa-context-pill[data-level="saturated"] {color:#dc2626}
+    :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-context-pill[data-level="elevated"] {color:#f59e0b}
+    :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-context-pill[data-level="saturated"] {color:#f87171}
     [data-testid=context-usage-indicator] {order:12;margin-inline-start:0}
     [data-agpa-native-context-hidden] {
       position:absolute !important;width:0 !important;height:0 !important;

@@ -284,10 +284,14 @@ test("Hydrogen ends at the native Extra stop with purple tone in the merged trig
   await slider.press("Enter");
   await expect(trigger).toHaveAttribute("data-agpa-extra-effort", "");
   await expect(trigger).toContainText("Extra");
-  await expect(trigger.locator("[data-agpa-effort-tone=extra]")).toHaveCSS(
-    "color",
-    "rgb(212, 177, 255)",
-  );
+  const extraTone = trigger.locator("[data-agpa-effort-tone=extra]");
+  await expect(extraTone).toHaveCSS("color", "rgb(124, 58, 237)");
+  await expect(extraTone).toHaveCSS("opacity", "1");
+  // Dark mode switches Extra High to light lavender while preserving full opacity
+  await page.evaluate(() => document.body.classList.add("theme-dark"));
+  await expect(extraTone).toHaveCSS("color", "rgb(212, 177, 255)");
+  await expect(extraTone).toHaveCSS("opacity", "1");
+  await page.evaluate(() => document.body.classList.remove("theme-dark"));
   expect(await page.evaluate(() => window.fixture.selected.effort)).toBe(
     "xhigh",
   );

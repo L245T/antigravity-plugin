@@ -96,7 +96,10 @@ test('detectActiveModel identifies Antigravity models and sets context ceiling d
 test('budgetLevelFor categorizes tokens into healthy, moderate, elevated, and saturated on 1M default', () => {
   assert.equal(rules.budgetLevelFor(50000).level, 'healthy');
   assert.equal(rules.budgetLevelFor(250000).level, 'moderate');
-  assert.equal(rules.budgetLevelFor(500000).level, 'elevated');
+  assert.equal(rules.budgetLevelFor(500000).level, 'moderate');
+  assert.equal(rules.budgetLevelFor(690000).level, 'moderate');
+  assert.equal(rules.budgetLevelFor(700000).level, 'elevated');
+  assert.equal(rules.budgetLevelFor(890000).level, 'elevated');
   assert.equal(rules.budgetLevelFor(900000).level, 'saturated');
   assert.equal(rules.budgetLevelFor(900000).color, '#ff666a');
 });
@@ -997,8 +1000,8 @@ test('context budget component attaches pill, reflects levels and allows inserti
   popup.querySelector('.agpa-context-close').dispatchEvent({ type: 'click' });
   assert.equal(body.querySelector('.agpa-context-popup'), null, 'close button dismisses popup');
 
-  // Saturated test
-  viewport.textContent = 'Large conversation '.repeat(180000); // 3,420,000 chars -> 855k tokens (saturated on 1M)
+  // Saturated test (>= 90% of 1M ceiling)
+  viewport.textContent = 'Large conversation '.repeat(210000); // 3,990,000 chars -> ~997k tokens (saturated on 1M)
   context.__AGContextBudget.refresh();
 
   assert.equal(pill.getAttribute('data-level'), 'saturated');

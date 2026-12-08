@@ -563,3 +563,119 @@ test('parseTranscriptContent keeps all historical turns in turnThroughputSeries 
   assert.equal(parsed.turnThroughputSeries[0].turn, 1);
   assert.equal(parsed.turnThroughputSeries[54].turn, 55);
 });
+
+test('readTranscriptStats computes speed for pure-text and final-reply turns using gen_metadata streaming_duration & ttft', () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const { decodeGenMetadataStepInfo } = require('../common/transcript-reader.cjs');
+  const encodeVarint = (num) => {
+    const out = [];
+    let v = BigInt(num);
+    while (v >= 0x80n) {
+      out.push(Number((v & 0x7fn) | 0x80n));
+      v >>= 7n;
+    }
+    out.push(Number(v));
+    return Buffer.from(out);
+  };
+  const encodeVarintField = (fieldNum, val) =>
+    Buffer.concat([encodeVarint((fieldNum << 3) | 0), encodeVarint(val)]);
+  const encodeLenField = (fieldNum, payload) =>
+    Buffer.concat([encodeVarint((fieldNum << 3) | 2), encodeVarint(payload.length), payload]);
+  const encodeDuration = (ms) => {
+    const seconds = Math.floor(ms / 1000);
+    const nanos = Math.round((ms % 1000) * 1e6);
+    const parts = [];
+    if (seconds > 0) parts.push(encodeVarintField(1, seconds));
+    if (nanos > 0) parts.push(encodeVarintField(2, nanos));
+    return Buffer.concat(parts);
+  };
+  const encodeGenMetadataBlob = (steps, { routedModel = '', ttftMs = 0, streamingDurationMs = 0 }) => {
+    const packedSteps = Buffer.concat(steps.map(encodeVarint));
+    const chatParts = [];
+    if (ttftMs > 0) chatParts.push(encodeLenField(11, encodeDuration(ttftMs)));
+    if (streamingDurationMs > 0) chatParts.push(encodeLenField(12, encodeDuration(streamingDurationMs)));
+    if (routedModel) chatParts.push(encodeLenField(19, Buffer.from(routedModel, 'utf8')));
+    return Buffer.concat([
+      encodeLenField(2, packedSteps),
+      encodeLenField(1, Buffer.concat(chatParts)),
+    ]);
+  };
+
+  // Turn 1: pure text, 400 output tokens, TTFT 1.5s, streaming 5.0s -> 80.0 tok/s (even though user replies 15 min later)
+  const blob1 = encodeGenMetadataBlob([1], { routedModel: 'gemini-4-neon', ttftMs: 1500, streamingDurationMs: 5000 });
+  // Turn 2: final reply at EOF, 600 output tokens, TTFT 1.2s, streaming 4.0s -> 150.0 tok/s
+  const blob2 = encodeGenMetadataBlob([3], { routedModel: 'gemini-4-neon-r', ttftMs: 1200, streamingDurationMs: 4000 });
+
+  assert.deepEqual(decodeGenMetadataStepInfo(blob2), {
+    steps: [3],
+    routedModel: 'gemini-4-neon-r',
+    ttftMs: 1200,
+    streamingDurationMs: 4000,
+  });
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agpa-pure-text-speed-'));
+  const convId = '22222222-3333-4444-8555-666666666666';
+  const brainDir = path.join(tmpRoot, 'brain');
+  const convDir = path.join(tmpRoot, 'conversations');
+  const logsDir = path.join(brainDir, convId, '.system_generated', 'logs');
+  fs.mkdirSync(logsDir, { recursive: true });
+  fs.mkdirSync(convDir, { recursive: true });
+
+  const db = new DatabaseSync(path.join(convDir, `${convId}.db`));
+  db.exec('CREATE TABLE gen_metadata (idx integer PRIMARY KEY, data blob)');
+  const insert = db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)');
+  insert.run(1, blob1);
+  insert.run(2, blob2);
+  db.close();
+
+  const lines = [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-08T00:00:00Z', content: 'question 1' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-08T00:00:01Z', model: 'gemini-4-neon-high', input_tokens: 20000, cache_read_tokens: 0, output_tokens: 400, content: 'answer 1' },
+    // 15 minutes user reading gap before Turn 2; Turn 2 ends at EOF with no following tool step
+    { step_index: 2, type: 'USER_INPUT', created_at: '2026-12-08T00:15:01Z', content: 'question 2' },
+    { step_index: 3, type: 'PLANNER_RESPONSE', created_at: '2026-12-08T00:15:02Z', model: 'gemini-4-neon-high', input_tokens: 24500, cache_read_tokens: 0, output_tokens: 600, content: 'answer 2' },
+  ].map(JSON.stringify).join('\n');
+  fs.writeFileSync(path.join(logsDir, 'transcript.jsonl'), lines, 'utf8');
+
+  try {
+    const stats = readTranscriptStats(`/c/${convId}`, { brainDir });
+    assert.equal(stats.maxTurns, 2);
+    assert.equal(stats.steps, 2);
+    assert.equal(stats.throughputSeries.length, 2);
+    assert.equal(stats.throughputSeries[0].tokPerSec, 80);
+    assert.equal(stats.throughputSeries[1].tokPerSec, 150);
+    assert.equal(stats.turnThroughputSeries.length, 2);
+    assert.equal(stats.turnThroughputSeries[0].tokPerSec, 80);
+    assert.equal(stats.turnThroughputSeries[1].tokPerSec, 150);
+    assert.equal(stats.avgTokPerSec, 115);
+    assert.equal(stats.peakTokPerSec, 150);
+    assert.equal(stats.latestTokPerSec, 150);
+    assert.equal(stats.modelDurationMs, 6500 + 5200);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('parseTranscriptContent handles single-chunk ttft fallback, burst-after-thinking fallback, and ignores USER_INPUT reading gaps', () => {
+  const genMetaByStep = new Map([
+    [1, { routedModel: 'gemini-4-neon', ttftMs: 1210, streamingDurationMs: 40 }],
+    [3, { routedModel: 'gemini-4-neon', ttftMs: 7740, streamingDurationMs: 260 }],
+  ]);
+  const lines = [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-08T00:00:00Z', content: 'short' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-08T00:00:01Z', model: 'gemini-4-neon-high', input_tokens: 1000, output_tokens: 100, content: 'ok' },
+    { step_index: 2, type: 'USER_INPUT', created_at: '2026-12-08T00:02:00Z', content: 'think' },
+    { step_index: 3, type: 'PLANNER_RESPONSE', created_at: '2026-12-08T00:02:01Z', model: 'gemini-4-neon-high', input_tokens: 2000, output_tokens: 800, content: 'burst' },
+    // Step 5 has no gen_metadata and is followed by USER_INPUT after 2 minutes: must not fake 1.7 tok/s
+    { step_index: 4, type: 'USER_INPUT', created_at: '2026-12-08T00:04:00Z', content: 'no meta' },
+    { step_index: 5, type: 'PLANNER_RESPONSE', created_at: '2026-12-08T00:04:01Z', model: 'gemini-4-neon-high', input_tokens: 2000, output_tokens: 200, content: 'plain' },
+    { step_index: 6, type: 'USER_INPUT', created_at: '2026-12-08T00:06:01Z', content: 'next' },
+  ].map(JSON.stringify).join('\n');
+
+  const parsed = parseTranscriptContent(lines, { genMetaByStep });
+  assert.equal(parsed.throughputSeries.length, 2);
+  // Step 1: streamMs=40 < 250 -> falls back to totalMs=1250 -> 100/1.25 = 80 tok/s
+  assert.equal(parsed.throughputSeries[0].tokPerSec, 80);
+  // Step 3: streamSpeed=800/0.26=3076 > 2000 -> falls back to totalMs=8000 -> 800/8 = 100 tok/s
+  assert.equal(parsed.throughputSeries[1].tokPerSec, 100);
+});

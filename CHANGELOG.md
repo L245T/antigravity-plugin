@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.28.3
+
+- **Accurate throughput speed for pure-text & final-reply turns** (`common/transcript-reader.cjs`):
+  - Decode Antigravity's official `time_to_first_token` (`field 11`) and `streaming_duration` (`field 12`) protobuf durations from local SQLite `gen_metadata` (`ChatModelMetadata`) alongside routed backend model IDs (keeping `decodeGenMetadataRoutedModel` backward-compatible).
+  - Measure per-step and per-turn `tok/s` directly from `streaming_duration` (with automatic `ttft + streaming_duration` fallback for single-chunk or buffered-thinking bursts) and record full `ttft + streaming_duration` toward `modelDurationMs`, eliminating missing speed (`2 步` / `—`) on pure-text conversations and final replies while ignoring `USER_INPUT` reading pauses in timestamp-diff fallback mode.
+- **Refined Context Window ring warning thresholds** (`common/context-budget.cjs`, `common/context-budget.js` `1.5.8`):
+  - Keep the Context Window ring neutral gray below `70%`, switch to yellow/amber warning (`elevated`) at `70%–89%`, and reserve red (`saturated`) for `≥ 90%`.
+- **Effort label contrast & light/dark theme polarity fix** (`common/model-controls.js` `1.6.17`):
+  - Reset native Tailwind `opacity: 0.7` (`opacity: 1 !important`) on accented `High` and `Extra High` effort badges in the model selector trigger so they no longer appear faded/disabled.
+  - Fix inverted light/dark theme rules for `Extra High` (default light `#7c3aed`, overriding to `#d4b1ff` under `:root.dark` / `:root[data-theme="dark"]` / `body.theme-dark`, matching `.agpa-panel-effort`).
+- **Auto permission blue accent & Settings badge localization** (`common/model-ui.js` `1.8.6`, `common/native-locales.json`, `common/native-i18n.js` `1.2.11`):
+  - Change the `Auto` local permission tone from amber to crisp blue (`#3b82f6`), unify `review`/`default` green (`#55bd8a`), keep the inline `From settings` badge neutral inside colored permission rows, and localize `From settings` and `Run commands in sandbox; ask before sensitive operations.` (`zh` / `zh-TW`).
+
 ## 1.28.2
 
 - **Antigravity `2.39.0` compatibility & native localization** (`common/native-workarounds.js` `1.1.5`, `common/gemini-switch.js` `1.2.13`, `common/usage-dashboard.js` `1.0.8`, `common/library-ui.js` `1.3.6`, `common/settings-navigation.js` `1.3.4`, `common/native-locales.json`, `common/native-i18n.js` `1.2.10`):

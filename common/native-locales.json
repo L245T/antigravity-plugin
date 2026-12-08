@@ -885,7 +885,9 @@
     "Import from Chrome": "从Chrome导入",
     "Back 5s (←)": "后退5秒 (←)",
     "Forward 5s (→)": "前进5秒 (→)",
-    "2x playback speed": "2倍速播放"
+    "2x playback speed": "2倍速播放",
+    "From settings": "来自设置",
+    "Run commands in sandbox; ask before sensitive operations.": "在沙盒中运行命令；敏感操作前询问。"
   },
   "zh-TW": {
     "New Conversation": "新增對話",
@@ -1773,6 +1775,8 @@
     "Import from Chrome": "從Chrome匯入",
     "Back 5s (←)": "後退5秒 (←)",
     "Forward 5s (→)": "前進5秒 (→)",
-    "2x playback speed": "2倍速播放"
+    "2x playback speed": "2倍速播放",
+    "From settings": "來自設定",
+    "Run commands in sandbox; ask before sensitive operations.": "在沙盒中執行命令；敏感操作前詢問。"
   }
 }

@@ -864,10 +864,10 @@ test('Tier 1 - F8.4: formatTokens produces standard clean formatting (k, M, comm
 });
 
 test('Tier 1 - F8.5: Saturated threshold triggers correct level, color and compact recommendation', () => {
-  const saturatedBudget = contextBudget.budgetLevelFor(850000, 1000000); // 85% of 1M
+  const saturatedBudget = contextBudget.budgetLevelFor(920000, 1000000); // 92% of 1M
   assert.equal(saturatedBudget.level, 'saturated');
   assert.equal(saturatedBudget.color, '#ff666a');
-  assert.equal(saturatedBudget.percentage, 85);
+  assert.equal(saturatedBudget.percentage, 92);
 });
 
 // ----------------------------------------------------------------------------
@@ -1507,9 +1507,9 @@ test('Tier 4 - Scenario 4.4: Context saturation boundary & /compact action recom
   contextBudget.clearCache();
 
   const convKey = '/c/01ed90cd-c026-4190-bfd8-5bb6444c0719';
-  // Hydrate with 850,000 tokens on 1M ceiling (85% saturation)
+  // Hydrate with 920,000 tokens on 1M ceiling (92% saturation)
   contextBudget.hydrateFromTranscript(convKey, {
-    apiTokens: 850000,
+    apiTokens: 920000,
     maxChars: 1500000,
     maxTurns: 45,
     ceiling: 1000000
@@ -1517,7 +1517,7 @@ test('Tier 4 - Scenario 4.4: Context saturation boundary & /compact action recom
 
   const stats = contextBudget.extractConversationStats(doc);
   assert.equal(stats.budget.level, 'saturated');
-  assert.equal(stats.budget.percentage, 85);
+  assert.equal(stats.budget.percentage, 92);
   assert.equal(stats.budget.color, '#ff666a');
 
   // Verify compact action advice in status message

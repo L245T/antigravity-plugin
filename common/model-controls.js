@@ -1,7 +1,7 @@
 /* Unified model/effort controls embedded inside the native model selector panel. */
 (() => {
   "use strict";
-  const VERSION = "1.6.16";
+  const VERSION = "1.6.17";
   let powerSaveEnabled = globalThis.__AGPA_BATTERY_POWER_SAVE__ !== false;
   let powerOnBattery = globalThis.__AGPA_POWER_STATE__?.onBattery === true;
   const isBatteryPowerSave = () => powerSaveEnabled && powerOnBattery;
@@ -3555,9 +3555,9 @@
   [data-agpa-effort-suffix],[data-agpa-effort-preview-hide]{display:none!important}
   [data-agpa-master-label]{color:var(--muted-foreground,#71717a);font-weight:400}
   [data-agpa-effort-tone=neutral]{color:var(--muted-foreground,#71717a);font-weight:500}
-  [data-agpa-effort-tone=high]{color:var(--primary,#2563eb)!important;font-weight:500}
-  [data-agpa-effort-tone=extra]{color:#d4b1ff!important;font-weight:500}
-  :is(:root.light,:root[data-theme="light"]) [data-agpa-effort-tone=extra]{color:#7c3aed!important}
+  [data-agpa-effort-tone=high]{color:var(--primary,#2563eb)!important;opacity:1!important;font-weight:500}
+  [data-agpa-effort-tone=extra]{color:#7c3aed!important;opacity:1!important;font-weight:500}
+  :is(:root.dark,:root[data-theme="dark"],body.theme-dark) [data-agpa-effort-tone=extra]{color:#d4b1ff!important}
   [data-agpa-native-effort-menu]{visibility:hidden!important;pointer-events:none!important}
   :root[data-agpa-effort-probe] [role=menu]:not(:has([data-testid=model-selector-panel])){opacity:0!important;pointer-events:none!important}
   /* The picker mounts before lazy effort submenus. Hide the native level on first paint. */
@@ -3604,7 +3604,7 @@
   :root[data-agpa-settings-bridge] [data-testid=model-selector-panel]{opacity:0!important;pointer-events:none!important;transition:none!important;animation:none!important}
   [data-testid=model-selector-panel]{min-width:296px;box-sizing:border-box}
   .agpa-panel-effort{--effort-track:color-mix(in srgb,var(--foreground,#0a0a0c) 6.5%,var(--card,var(--background,#fff)));--effort-thumb:var(--card,var(--background,#fff));--effort-thumb-border:color-mix(in srgb,var(--foreground,#0a0a0c) 10%,transparent);--effort-thumb-shadow:0 2px 6px rgba(15,23,42,.11),0 1px 2px rgba(15,23,42,.06);--effort-thumb-drag-shadow:0 6px 16px rgba(15,23,42,.17),0 2px 4px rgba(15,23,42,.09);--effort-high-fg:var(--primary,#2563eb);--effort-high-border:color-mix(in srgb,var(--primary,#2563eb) 32%,transparent);--effort-high-thumb:color-mix(in srgb,var(--primary,#2563eb) 9%,var(--effort-thumb));--effort-extra-fg:#7c3aed;--effort-extra-border:rgba(124,58,237,.32);--effort-extra-thumb:color-mix(in srgb,#a464f6 10%,var(--effort-thumb));box-sizing:border-box;width:100%;margin-top:4px;padding:8px 8px 6px;border-top:1px solid var(--border,color-mix(in srgb,currentColor 11%,transparent));color:var(--foreground,#0a0a0c);font-family:inherit;font-size:12px;line-height:1.4;user-select:none}
-  :is(:root.dark,:root[data-theme="dark"]) .agpa-panel-effort{--effort-track:color-mix(in srgb,#000 32%,var(--card,#1d1f24));--effort-thumb:color-mix(in srgb,#fff 10%,var(--card,#1d1f24));--effort-thumb-border:rgba(255,255,255,.12);--effort-thumb-shadow:0 2px 8px rgba(0,0,0,.44),0 1px 2px rgba(0,0,0,.3);--effort-thumb-drag-shadow:0 8px 20px rgba(0,0,0,.56),0 2px 6px rgba(0,0,0,.38);--effort-high-fg:var(--primary,#60a5fa);--effort-extra-fg:#d4b1ff;--effort-extra-border:rgba(164,100,246,.38);--effort-extra-thumb:color-mix(in srgb,#a464f6 18%,var(--effort-thumb))}
+  :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-panel-effort{--effort-track:color-mix(in srgb,#000 32%,var(--card,#1d1f24));--effort-thumb:color-mix(in srgb,#fff 10%,var(--card,#1d1f24));--effort-thumb-border:rgba(255,255,255,.12);--effort-thumb-shadow:0 2px 8px rgba(0,0,0,.44),0 1px 2px rgba(0,0,0,.3);--effort-thumb-drag-shadow:0 8px 20px rgba(0,0,0,.56),0 2px 6px rgba(0,0,0,.38);--effort-high-fg:var(--primary,#60a5fa);--effort-extra-fg:#d4b1ff;--effort-extra-border:rgba(164,100,246,.38);--effort-extra-thumb:color-mix(in srgb,#a464f6 18%,var(--effort-thumb))}
   .agpa-panel-effort[data-agpa-high-effort],.agpa-effort-role[data-agpa-high-effort]{--effort-color:var(--effort-high-fg)}
   .agpa-panel-effort[data-agpa-extra-effort],.agpa-effort-role[data-agpa-extra-effort]{--effort-color:#a464f6}
   .agpa-effort-role+.agpa-effort-role{margin-top:9px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--border,currentColor) 60%,transparent)}

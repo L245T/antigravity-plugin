@@ -89,11 +89,53 @@ function readProtoVarint(buf, pos) {
   return [null, buf.length];
 }
 
-function decodeGenMetadataRoutedModel(rawData) {
+function decodeProtoDurationMs(buf, start, end) {
+  let seconds = 0;
+  let nanos = 0;
+  let hasField = false;
+  let p = start;
+  while (p < end) {
+    const [tag, p1] = readProtoVarint(buf, p);
+    if (tag === null) break;
+    const field = tag >>> 3;
+    const wire = tag & 7;
+    p = p1;
+    if (wire === 0) {
+      const [val, p2] = readProtoVarint(buf, p);
+      if (val === null) break;
+      p = p2;
+      if (field === 1) {
+        if (!Number.isFinite(val) || val < 0 || val >= 86400) return 0;
+        seconds = val;
+        hasField = true;
+      } else if (field === 2) {
+        if (!Number.isFinite(val) || val < 0 || val >= 1e9) return 0;
+        nanos = val;
+        hasField = true;
+      }
+    } else if (wire === 1) {
+      p += 8;
+    } else if (wire === 5) {
+      p += 4;
+    } else if (wire === 2) {
+      const [len, p2] = readProtoVarint(buf, p);
+      if (len === null || len < 0 || p2 + len > end) break;
+      p = p2 + len;
+    } else {
+      break;
+    }
+  }
+  if (!hasField) return 0;
+  return Math.round(seconds * 1000 + nanos / 1e6);
+}
+
+function decodeGenMetadataStepInfo(rawData) {
   if (!rawData || !rawData.length) return null;
   const buf = Buffer.isBuffer(rawData) ? rawData : Buffer.from(rawData);
   const steps = [];
   let routedModel = '';
+  let ttftMs = 0;
+  let streamingDurationMs = 0;
   let pos = 0;
   while (pos < buf.length) {
     const [tag, p1] = readProtoVarint(buf, pos);
@@ -123,8 +165,11 @@ function decodeGenMetadataRoutedModel(rawData) {
           if (Number.isInteger(sv) && sv >= 0) steps.push(sv);
           sp = sp2;
         }
-      } else if (field === 1 && !routedModel) {
-        // chatModel submessage: field 19 stores the actual backend routed model ID (e.g. gemini-4-neon-r)
+      } else if (field === 1) {
+        // chatModel submessage:
+        //   field 11: time_to_first_token (google.protobuf.Duration)
+        //   field 12: streaming_duration (google.protobuf.Duration)
+        //   field 19: response_model (actual backend routed model ID, e.g. gemini-4-neon-r)
         let mp = pos;
         while (mp < end) {
           const [mtag, mp1] = readProtoVarint(buf, mp);
@@ -143,7 +188,11 @@ function decodeGenMetadataRoutedModel(rawData) {
             const [mlen, mp2] = readProtoVarint(buf, mp);
             if (mlen === null || mlen < 0 || mp2 + mlen > end) break;
             mp = mp2;
-            if (mfield === 19 && mlen > 0 && mlen <= 120) {
+            if (mfield === 11 && !ttftMs && mlen > 0 && mlen <= 32) {
+              ttftMs = decodeProtoDurationMs(buf, mp, mp + mlen);
+            } else if (mfield === 12 && !streamingDurationMs && mlen > 0 && mlen <= 32) {
+              streamingDurationMs = decodeProtoDurationMs(buf, mp, mp + mlen);
+            } else if (mfield === 19 && !routedModel && mlen > 0 && mlen <= 120) {
               const str = buf.subarray(mp, mp + mlen).toString('utf8').trim();
               if (/^[\x21-\x7e]+$/.test(str)) routedModel = str;
             }
@@ -158,8 +207,14 @@ function decodeGenMetadataRoutedModel(rawData) {
       break;
     }
   }
-  if (!routedModel || !steps.length) return null;
-  return { steps, routedModel };
+  if (!steps.length || (!routedModel && ttftMs <= 0 && streamingDurationMs <= 0)) return null;
+  return { steps, routedModel, ttftMs, streamingDurationMs };
+}
+
+function decodeGenMetadataRoutedModel(rawData) {
+  const info = decodeGenMetadataStepInfo(rawData);
+  if (!info || !info.routedModel) return null;
+  return { steps: info.steps, routedModel: info.routedModel };
 }
 
 function getConversationDbStamp(dbPath) {
@@ -178,16 +233,17 @@ function getConversationDbStamp(dbPath) {
 }
 
 function readRoutedModelsForConversation(id, options = {}) {
-  if (!DatabaseSync || !id || !UUID_DIR_RE.test(id)) return { stamp: '', map: null };
+  if (!DatabaseSync || !id || !UUID_DIR_RE.test(id)) return { stamp: '', map: null, stepMeta: null };
   const dbPath = path.join(getConversationsDir(options), `${id}.db`);
   const stamp = getConversationDbStamp(dbPath);
-  if (!stamp) return { stamp: '', map: null };
+  if (!stamp) return { stamp: '', map: null, stepMeta: null };
   const limit = Number.isInteger(options.genMetaLimit) && options.genMetaLimit > 0 ? options.genMetaLimit : 0;
   const cacheKey = `${dbPath}#${limit}`;
   const cached = routedModelDbCache.get(cacheKey);
-  if (cached?.stamp === stamp) return { stamp, map: cached.map };
+  if (cached?.stamp === stamp) return { stamp, map: cached.map, stepMeta: cached.stepMeta };
 
   const map = new Map();
+  const stepMeta = new Map();
   let db = null;
   try {
     db = new DatabaseSync(dbPath, { readOnly: true });
@@ -197,14 +253,21 @@ function readRoutedModelsForConversation(id, options = {}) {
     const rows = limit > 0 ? db.prepare(sql).all(limit) : db.prepare(sql).all();
     for (const row of rows) {
       if (!row?.data) continue;
-      const decoded = decodeGenMetadataRoutedModel(row.data);
+      const decoded = decodeGenMetadataStepInfo(row.data);
       if (!decoded) continue;
       for (const stepIdx of decoded.steps) {
-        if (!map.has(stepIdx)) map.set(stepIdx, decoded.routedModel);
+        if (decoded.routedModel && !map.has(stepIdx)) map.set(stepIdx, decoded.routedModel);
+        if (!stepMeta.has(stepIdx)) {
+          stepMeta.set(stepIdx, {
+            routedModel: decoded.routedModel,
+            ttftMs: decoded.ttftMs,
+            streamingDurationMs: decoded.streamingDurationMs,
+          });
+        }
       }
     }
   } catch {
-    return { stamp, map: null };
+    return { stamp, map: null, stepMeta: null };
   } finally {
     if (db) {
       try {
@@ -212,12 +275,14 @@ function readRoutedModelsForConversation(id, options = {}) {
       } catch {}
     }
   }
+  const mapOut = map.size > 0 ? map : null;
+  const stepMetaOut = stepMeta.size > 0 ? stepMeta : null;
   routedModelDbCache.delete(cacheKey);
-  routedModelDbCache.set(cacheKey, { stamp, map });
+  routedModelDbCache.set(cacheKey, { stamp, map: mapOut, stepMeta: stepMetaOut });
   while (routedModelDbCache.size > 64) {
     routedModelDbCache.delete(routedModelDbCache.keys().next().value);
   }
-  return { stamp, map: map.size > 0 ? map : null };
+  return { stamp, map: mapOut, stepMeta: stepMetaOut };
 }
 
 function extractConversationId(key, options = {}) {
@@ -261,12 +326,34 @@ function extractConversationId(key, options = {}) {
 function parseTranscriptContent(content, options = {}) {
   if (!content || typeof content !== 'string') return null;
   const routedByStep = options?.routedByStep instanceof Map ? options.routedByStep : null;
+  const genMetaByStep = options?.genMetaByStep instanceof Map ? options.genMetaByStep : null;
   const resolveStepModel = (stepIndex, fallbackModel) => {
-    if (routedByStep && Number.isInteger(stepIndex)) {
-      const routed = routedByStep.get(stepIndex);
+    if (Number.isInteger(stepIndex)) {
+      const routed = (routedByStep && routedByStep.get(stepIndex)) || (genMetaByStep && genMetaByStep.get(stepIndex)?.routedModel) || '';
       if (routed) return { modelId: routed, routedModel: routed };
     }
     return { modelId: fallbackModel, routedModel: '' };
+  };
+  const resolvePlannerDurations = (stepIndex, outputTokens, nextEntry, tsDiffMs) => {
+    const meta = genMetaByStep && Number.isInteger(stepIndex) ? genMetaByStep.get(stepIndex) : null;
+    if (meta) {
+      const streamMs = meta.streamingDurationMs > 0 ? meta.streamingDurationMs : 0;
+      const totalMs = (meta.ttftMs > 0 ? meta.ttftMs : 0) + streamMs;
+      if (streamMs >= 250 && streamMs <= 600000) {
+        const streamSpeed = outputTokens > 0 ? (outputTokens / streamMs) * 1000 : 0;
+        if (streamSpeed > 2000 && totalMs > streamMs && totalMs <= 600000 && (outputTokens / totalMs) * 1000 <= 2000) {
+          return { speedDt: totalMs, modelDt: totalMs };
+        }
+        return { speedDt: streamMs, modelDt: totalMs >= streamMs && totalMs <= 600000 ? totalMs : streamMs };
+      }
+      if (totalMs >= 250 && totalMs <= 600000) {
+        return { speedDt: totalMs, modelDt: totalMs };
+      }
+    }
+    if (nextEntry && nextEntry.type !== 'USER_INPUT' && tsDiffMs !== null && tsDiffMs >= 300 && tsDiffMs <= 600000) {
+      return { speedDt: tsDiffMs, modelDt: tsDiffMs };
+    }
+    return { speedDt: null, modelDt: null };
   };
   const lines = content.trim().split('\n');
   let turns = 0;
@@ -568,8 +655,8 @@ function parseTranscriptContent(content, options = {}) {
     const next = parsedEntries[idx + 1];
     const dt = cur.ts !== null && next && next.ts !== null ? next.ts - cur.ts : null;
     if (cur.type === 'PLANNER_RESPONSE') {
-      const validDt = dt !== null && dt >= 300 && dt <= 600000 ? dt : null;
-      if (validDt) modelDurationMs += validDt;
+      const { speedDt: validDt, modelDt } = resolvePlannerDurations(cur.step, cur.outputTokens, next, dt);
+      if (modelDt) modelDurationMs += modelDt;
       let tokPerSec = 0;
       if (validDt && cur.outputTokens > 0) {
         const rawSpeed = (cur.outputTokens / validDt) * 1000;
@@ -736,7 +823,10 @@ function readTranscriptStats(conversationKey, options = {}) {
     if (cached?.stamp === stamp) return {...cached.stats, updatedAt: Date.now()};
 
     const content = fs.readFileSync(fileToRead, 'utf8');
-    const parsed = parseTranscriptContent(content, { routedByStep: routedInfo.map });
+    const parsed = parseTranscriptContent(content, {
+      routedByStep: routedInfo.map,
+      genMetaByStep: routedInfo.stepMeta,
+    });
     if (!parsed) return null;
 
     const stats = {
@@ -821,7 +911,10 @@ function readUsageAnalytics(options = {}) {
       if (!summary || summary.stamp !== stamp) {
         let parsed = null;
         try {
-          parsed = parseTranscriptContent(fs.readFileSync(fileToRead, 'utf8'), { routedByStep: routedInfo.map });
+          parsed = parseTranscriptContent(fs.readFileSync(fileToRead, 'utf8'), {
+            routedByStep: routedInfo.map,
+            genMetaByStep: routedInfo.stepMeta,
+          });
         } catch {
           continue;
         }
@@ -940,6 +1033,7 @@ module.exports = {
   getBrainDir,
   getConversationsDir,
   extractConversationId,
+  decodeGenMetadataStepInfo,
   decodeGenMetadataRoutedModel,
   readRoutedModelsForConversation,
   parseTranscriptContent,

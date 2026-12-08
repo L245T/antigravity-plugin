@@ -1709,8 +1709,8 @@ function budgetLevelFor(tokens, ceiling = 1000000) {
   const count = Number(tokens) || 0;
   const max = Math.max(1000, Number(ceiling) || 1000000);
   const healthyThreshold = Math.round(max * 0.175);
-  const moderateThreshold = Math.round(max * 0.425);
-  const elevatedThreshold = Math.round(max * 0.80);
+  const moderateThreshold = Math.round(max * 0.70);
+  const elevatedThreshold = Math.round(max * 0.90);
 
   const percentage = Math.min(100, Math.round((count / max) * 100));
 
