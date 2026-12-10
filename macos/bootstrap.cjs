@@ -95,9 +95,19 @@ function syncRuntime({
   fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
 
+  let reloadPrepared = false;
   if (decision.sync) {
     const existingLauncher = path.join(runtimeDir, "macos", "launcher.cjs");
+    const prepareReload = path.join(runtimeDir, "common", "prepare-reload.cjs");
     if (fs.existsSync(existingLauncher)) {
+      if (fs.existsSync(prepareReload)) {
+        execRunner(appExe, [prepareReload], {
+          env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+          stdio: "ignore",
+          timeout: 8000,
+        });
+        reloadPrepared = true;
+      }
       execRunner(appExe, [existingLauncher, "--stop"], {
         env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
         stdio: "ignore",
@@ -166,6 +176,17 @@ function syncRuntime({
           timeout: 5000,
         });
       }
+    }
+  }
+
+  if (reloadPrepared) {
+    const restoreReload = path.join(runtimeDir, "common", "prepare-reload.cjs");
+    if (fs.existsSync(restoreReload)) {
+      execRunner(appExe, [restoreReload, "--restore"], {
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+        stdio: "ignore",
+        timeout: 8000,
+      });
     }
   }
 

@@ -147,6 +147,7 @@ const USAGE_DASHBOARD = fs.readFileSync(
 );
 const computerUse = require("./computer-use.cjs").createManager();
 const planningLanguageRule = require("./planning-language-rule.cjs");
+const providerStatus = require("./provider-status.cjs").createMonitor();
 function broadcastPowerState(nextPower) {
   const serialized = JSON.stringify(nextPower);
   const expr = `globalThis.__AGPA_POWER_STATE__=${serialized};globalThis.__AGNativeWorkarounds?.setPowerState?.(${serialized});globalThis.__AGModelControls?.setPowerState?.(${serialized});`;
@@ -166,19 +167,33 @@ function normalizeLocale(value) {
   if (raw === "zh" || raw.startsWith("zh-")) return "zh";
   return "en";
 }
-let lastResolvedLanguage = normalizeLocale(
-  Intl.DateTimeFormat().resolvedOptions().locale,
-);
+function detectEnvSystemLocale() {
+  const raw = (
+    process.env.LC_ALL ||
+    process.env.LC_MESSAGES ||
+    process.env.LANG ||
+    ""
+  ).trim();
+  if (!raw || /^(?:c|posix)(?:\.|$)/i.test(raw)) return null;
+  return normalizeLocale(raw);
+}
+let lastResolvedLanguage = detectEnvSystemLocale();
 async function syncPlanningRule() {
   const s = desktopIcon.getState();
-  const lang =
-    s.language && s.language !== "system"
-      ? normalizeLocale(s.language)
-      : lastResolvedLanguage;
+  const enabled = pluginControl.enabled && s.syncPlanningLanguage !== false;
+  const syncTitle = pluginControl.enabled && s.syncTitleLanguage === true;
+  const explicit = Boolean(s.language && s.language !== "system");
+  if (!explicit && !lastResolvedLanguage && (enabled || syncTitle)) {
+    // Wait for the renderer's resolved system language instead of clobbering GEMINI.md with en-US on launchd startup.
+    return;
+  }
+  const lang = explicit
+    ? normalizeLocale(s.language)
+    : lastResolvedLanguage || "en";
   await planningLanguageRule
     .sync({
-      enabled: pluginControl.enabled && s.syncPlanningLanguage !== false,
-      syncTitle: pluginControl.enabled && s.syncTitleLanguage === true,
+      enabled,
+      syncTitle,
       language: lang,
     })
     .catch(() => {});
@@ -531,6 +546,16 @@ class Client {
         );
         this.catalogUpdated = true;
       }
+      if (!this.languageSynced) {
+        const resolvedLang = await this.evaluate(
+          "globalThis.__AGPAI18n?.language",
+        );
+        if (typeof resolvedLang === "string" && resolvedLang) {
+          this.languageSynced = true;
+          lastResolvedLanguage = normalizeLocale(resolvedLang);
+          await syncPlanningRule();
+        }
+      }
       if (
         (await this.evaluate("globalThis.__AGPANativeI18n?.version")) !==
         NATIVE_I18N_VERSION
@@ -573,11 +598,14 @@ class Client {
         await this.evaluate(
           `globalThis.__AGPASidebarLayoutVersion=${JSON.stringify(SIDEBAR_LAYOUT_VERSION)};globalThis.__AGPAPrimaryLayout=${primaryLayout.toString()};globalThis.__AGPAStartSidebarMotion=${startSidebarMotion.toString()};globalThis.__AGPACreateHoverIntent=${createHoverIntent.toString()};`,
         );
+      let presentationReinjected = false;
       if (
         (await this.evaluate("globalThis.__AGProjectPresentation?.version")) !==
         versions.projectPresentation
-      )
+      ) {
         await this.evaluate(PROJECT_PRESENTATION);
+        presentationReinjected = true;
+      }
       if (data.version !== APPEARANCE_VERSION) {
         await this.evaluate(
           `globalThis.__AGPA_CONFIG__=${JSON.stringify(config)};\n${RENDERER}`,
@@ -587,6 +615,11 @@ class Client {
       } else if (!this.initialized) {
         this.initialized = true;
         await this.updateConfig();
+        if (presentationReinjected) {
+          await this.evaluate("globalThis.__AGProjectAppearance?.reapply?.()");
+        }
+      } else if (presentationReinjected) {
+        await this.evaluate("globalThis.__AGProjectAppearance?.reapply?.()");
       }
       if (
         (await this.evaluate("globalThis.__AGGeminiSwitch?.version")) !==
@@ -604,7 +637,7 @@ class Client {
       )
         await this.evaluate(HEADER_PLACEMENT);
       await this.evaluate(
-        `(()=>{if(document.getElementById('agpa-gemini-styles'))return;const style=document.createElement('style');style.id='agpa-gemini-styles';style.textContent=${JSON.stringify(SWITCH_CSS)};document.head.append(style);})()`,
+        `(()=>{let style=document.getElementById('agpa-gemini-styles');if(style?.getAttribute('data-version')===${JSON.stringify(VERSION)})return;if(!style){style=document.createElement('style');style.id='agpa-gemini-styles';document.head.append(style);}style.textContent=${JSON.stringify(SWITCH_CSS)};style.setAttribute('data-version',${JSON.stringify(VERSION)});})()`,
       );
       if (
         (await this.evaluate("globalThis.__AGGeminiInline?.version")) !==
@@ -760,6 +793,12 @@ class Client {
       await this.evaluate(
         `(()=>{let style=document.getElementById('agpa-window-chrome-styles');if(style?.getAttribute('data-version')===${JSON.stringify(VERSION)})return;if(!style){style=document.createElement('style');style.id='agpa-window-chrome-styles';document.head.append(style);}style.textContent=${JSON.stringify(WINDOW_CHROME)};style.setAttribute('data-version',${JSON.stringify(VERSION)});})()`,
       );
+      if (!this.handoffCleaned) {
+        this.handoffCleaned = true;
+        await this.evaluate(
+          `(()=>{const entries=globalThis.__AGPA_RELOAD_HANDOFF__||[];for(const entry of entries){if(entry?.api&&entry.api.destroy===entry.wrapper)entry.api.destroy=entry.original;}delete globalThis.__AGPA_RELOAD_HANDOFF__;})()`,
+        ).catch(() => {});
+      }
       const signature = await this.evaluate(
         `JSON.stringify(['[data-testid=settings-button]','[data-testid=sidebar-toggle]','[data-testid=titlebar-more-actions]','[data-testid=pane-titlebar-toolbar]','[data-testid=settings-nav-item-App]','#agpa-styles','#agpa-app-settings-styles'].map(selector=>!!document.querySelector(selector)))`,
       );
@@ -796,8 +835,23 @@ class Client {
   }
   async updateAppState() {
     const state = desktopIcon.getState();
+    const power = powerMonitor.getState();
     await this.evaluate(
-      `globalThis.__AGAppSettings?.setState(${JSON.stringify(state)});globalThis.__AGShortcuts?.configure(${JSON.stringify(state.toggleShortcut)});globalThis.__AGGeminiInline?.setShortcut(${JSON.stringify(state.toggleShortcut)})`,
+      `globalThis.__AGAppSettings?.setState(${JSON.stringify(state)});` +
+        `globalThis.__AGShortcuts?.configure(${JSON.stringify(state.toggleShortcut)});` +
+        `globalThis.__AGGeminiInline?.setShortcut(${JSON.stringify(state.toggleShortcut)});` +
+        `globalThis.__AGGeminiInline?.setSidebarLimit?.(${JSON.stringify(state.geminiSidebarLimit ?? -1)});` +
+        `globalThis.__AGGeminiInline?.setRestyle?.(${JSON.stringify(state.geminiRestyle !== false)});` +
+        `globalThis.__AGGeminiSwitch?.setPrewarm?.(${JSON.stringify(state.geminiPrewarm !== false)});` +
+        `globalThis.__AGGeminiSwitch?.setDocked?.(${JSON.stringify((state.geminiSidebarLimit ?? -1) !== 0)});` +
+        `globalThis.__AGContextBudget?.setOverrideNative?.(${JSON.stringify(state.contextIndicatorOverride !== false)});` +
+        `globalThis.__AGPA_POWER_STATE__=${JSON.stringify(power)};` +
+        `globalThis.__AGNativeWorkarounds?.setEnabled?.(${JSON.stringify(state.nativeWorkarounds !== false)});` +
+        `globalThis.__AGNativeWorkarounds?.setFunctionalEnabled?.(${JSON.stringify(state.nativeFunctionalWorkarounds !== false)});` +
+        `globalThis.__AGNativeWorkarounds?.setPowerSaveEnabled?.(${JSON.stringify(state.batteryPowerSave !== false)});` +
+        `globalThis.__AGNativeWorkarounds?.setPowerState?.(${JSON.stringify(power)});` +
+        `globalThis.__AGModelControls?.setPowerSaveEnabled?.(${JSON.stringify(state.batteryPowerSave !== false)});` +
+        `globalThis.__AGModelControls?.setPowerState?.(${JSON.stringify(power)});`,
     );
   }
   async checkCompatibility(extra = {}) {
@@ -1156,6 +1210,22 @@ class Client {
       payload = JSON.parse(params.payload);
     } catch {
       payload = params.payload;
+    }
+    if (
+      payload &&
+      typeof payload === "object" &&
+      payload.action === "providerStatus"
+    ) {
+      const requestId =
+        typeof payload.requestId === "string" ? payload.requestId : "";
+      const data = await providerStatus
+        .getStatus({ force: payload.force === true })
+        .catch(() => ({ checkedAt: Date.now(), providers: [] }));
+      await this.evaluate(
+        `globalThis.__AGUsageDashboard?.onProviderStatusResult?.(${JSON.stringify(requestId)}, true, ${JSON.stringify(data)})`,
+        params.executionContextId,
+      ).catch(() => {});
+      return;
     }
     if (
       payload &&

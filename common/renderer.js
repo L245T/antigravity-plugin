@@ -1,7 +1,7 @@
 /* Local project appearance. No conversation, project metadata, or tool mutations. */
 (() => {
   'use strict';
-  const VERSION = '1.11.7';
+  const VERSION = '1.11.8';
   const i18n=globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_CONFIG__ || { projects: {} };
   delete globalThis.__AGPA_CONFIG__;
@@ -11,8 +11,11 @@
   }
   globalThis.__AGProjectAppearance?.destroy();
   document.querySelectorAll('[data-agpa-editor]').forEach(x=>x.remove());
-  const {paths,svg,projectFrom,projects} = globalThis.__AGProjectPresentation;
-  const remoteBadge=(...args)=>globalThis.__AGProjectPresentation?.remoteBadge(...args);
+  const presentation=()=>globalThis.__AGProjectPresentation;
+  const svg=(...args)=>presentation()?.svg(...args);
+  const projectFrom=(...args)=>presentation()?.projectFrom(...args)||null;
+  const projects=(...args)=>presentation()?.projects(...args)||[];
+  const remoteBadge=(...args)=>presentation()?.remoteBadge(...args);
   const aliases = {folder:'cartella progetto',terminal:'terminale console',code:'codice programmazione',monitor:'computer pc schermo',server:'homelab rete',chip:'hardware processore',settings:'impostazioni ingranaggio',wrench:'manutenzione chiave',briefcase:'lavoro ufficio',book:'libro lettura',notebook:'appunti',graduation:'studio scuola',pencil:'matita scrittura',music:'musica',film:'cinema video',atom:'scienza',palette:'arte design',stethoscope:'salute medico',puzzle:'giochi',leaf:'foglia natura',shopping:'acquisti spesa',chart:'grafico finanza',money:'soldi euro budget',dumbbell:'palestra sport',scales:'legge giustizia',globe:'mondo internet',plane:'viaggio aereo',heart:'cuore salute',paw:'animali',flask:'esperimenti laboratorio',brain:'cervello ai',flower:'fiore',home:'casa',camera:'foto',phone:'telefono',shield:'sicurezza',rocket:'razzo startup',gamepad:'videogiochi',coffee:'caffe',bicycle:'bici',lightbulb:'idee',flag:'bandiera',tree:'albero',mail:'posta email',star:'preferiti stella'};
   const colors = ['#ebebeb','#ff666a','#ff914d','#ffd647','#41c878','#329bff','#b17afb','#ff83c2'];
   const emojis = ['📁','💻','🛠️','⚙️','🧪','🔬','🧠','🤖','💼','📚','🎓','✏️','🎨','🎵','🎬','🎮','🌱','🌍','✈️','🏠','💰','📊','⚖️','🏋️','❤️','🩺','🐾','☕','📷','📱','🛡️','🚀','💡','⭐','🍀','🧩','🗂️','🏦','📝','🎯'];
@@ -337,7 +340,7 @@
       emojiInput.hidden=tab!=='emoji';search.hidden=tab!=='icon';
       grid.style.color=color;grid.replaceChildren();
       if(tab==='icon'){
-        const names=Object.keys(paths).filter(n=>`${n} ${i18n.iconName(n)} ${aliases[n]||''}`.toLocaleLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').includes(query.toLocaleLowerCase().normalize('NFKD').replace(/\p{M}/gu,'')));
+        const names=Object.keys(presentation()?.paths||{}).filter(n=>`${n} ${i18n.iconName(n)} ${aliases[n]||''}`.toLocaleLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').includes(query.toLocaleLowerCase().normalize('NFKD').replace(/\p{M}/gu,'')));
         for(const name of names){const b=el('button',{type:'button',class:'agpa-icon-choice','aria-label':`Icon ${name}`,title:name,'aria-pressed':String(draft.kind==='icon'&&draft.icon===name)},svg(name,21));i18n.set(b,'Icon {name}',{name:()=>i18n.iconName(name)},'aria-label');i18n.set(b,'{name}',{name:()=>i18n.iconName(name)},'title');b.addEventListener('click',()=>{draft.kind='icon';draft.icon=name;reset=false;paint();});grid.append(b);}
         if(!names.length)grid.append(el('div',{class:'agpa-empty',text:'No icons found'}));
       }else{

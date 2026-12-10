@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.28.5
+
+- **Hot-reload & daemon-restart resilience fixes** (`common/daemon.cjs`, `common/app-settings.js` `1.1.19`, `common/renderer.js` `1.11.8`, `macos/bootstrap.cjs`, `windows/install.ps1`):
+  - **Fix planning language resetting to English after macOS launchd hot-reload**: Avoid seeding `lastResolvedLanguage` from `Intl` (`en-US`) when macOS `launchd` starts Node without `LANG`, wait for confirmed renderer language before syncing `~/.gemini/GEMINI.md`, proactively query `globalThis.__AGPAI18n?.language` once per attached client in `daemon.cjs`, and report the current language even on `app-settings.js` same-version early return (`reportLanguage(true)`).
+  - **Hot-update injected Gemini styles & project presentation bindings**: Tag `#agpa-gemini-styles` with `data-version` (suite version) so CSS updates apply immediately on hot-reload; replace static destructuring of `globalThis.__AGProjectPresentation` in `renderer.js` with dynamic lookups and trigger `globalThis.__AGProjectAppearance?.reapply?.()` when presentation scripts re-inject.
+  - **Complete runtime state sync & stale handoff cleanup**: Sync `GeminiSwitch` (`setPrewarm`/`setDocked`), `GeminiInline` (`setSidebarLimit`/`setRestyle`), `ContextBudget` (`setOverrideNative`), `powerMonitor`, `NativeWorkarounds`, and `ModelControls` in `updateAppState()`, clean up leftover `__AGPA_RELOAD_HANDOFF__` once per client after `ensure()`, and wire `prepare-reload.cjs` / `--restore` into `macos/bootstrap.cjs` and `windows/install.ps1` upgrade paths.
+- **Model health attribution fix & official provider status monitoring** (`common/transcript-reader.cjs`, `common/provider-status.cjs`, `common/usage-dashboard.js` `1.0.9`, `common/daemon.cjs`, `common/distribution.json`, `common/locales.json`):
+  - Attribute `ERROR_MESSAGE` steps to the session's resolved routed model (via `gen_metadata` / `requestedToRouted` / `latestResolvedModel`) and fold remaining error-only effort-suffixed buckets (e.g. `gemini-4-neon-high`) into their routed base model (`gemini-4-neon`), eliminating phantom `0%` all-red rows in the Model Health Timeline.
+  - Integrate read-only official provider status monitoring (3-minute TTL cache) for **Google Gemini / Vertex** (`status.cloud.google.com` + Google Workspace Gemini feed), **Anthropic Claude** (`status.claude.com`), and **OpenAI** (`status.openai.com`) directly above the Model Health Timeline, displaying clickable status pills, active incident alerts, and direct links to each official status page across all 8 locales.
+- **Computer Use screen-capture label fix** (`common/locales.json`):
+  - Rename the `zh` / `zh-TW` label for `"Desktop screen capture tested"` to `"屏幕截图测试"` / `"螢幕截圖測試"`, eliminating the `"屏幕截图已验证 … 待验证"` contradiction before the test passes.
+
 ## 1.28.4
 
 - **Eliminate Gemini cold reloads after long idle** (`common/gemini-inline.js` `1.2.23`):

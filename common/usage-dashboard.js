@@ -1,7 +1,7 @@
 /* Local usage analytics: minimalist home overview card and full usage dashboard. */
 (() => {
   "use strict";
-  const VERSION = "1.0.8";
+  const VERSION = "1.0.9";
   if (globalThis.__AGUsageDashboard?.version === VERSION) return;
   globalThis.__AGUsageDashboard?.destroy();
 
@@ -36,6 +36,9 @@
     analyticsData = null,
     analyticsLoading = false,
     analyticsFetchedAt = 0,
+    providerStatusData = null,
+    providerStatusLoading = false,
+    providerStatusFetchedAt = 0,
     quotaGroups = null,
     quotaLoading = false,
     dashboardOpen = false,
@@ -59,6 +62,7 @@
   } catch {}
 
   const pendingRequests = new Map();
+  const pendingStatusRequests = new Map();
   const listeners = [];
   const on = (target, type, fn, opts) => {
     target.addEventListener(type, fn, opts);
@@ -188,6 +192,185 @@
         resolve(analyticsData);
       }
     });
+  }
+
+  function requestProviderStatus(force = false) {
+    if (stopped) return Promise.resolve(providerStatusData);
+    if (
+      !force &&
+      providerStatusData &&
+      Date.now() - providerStatusFetchedAt < 180000 &&
+      !providerStatusLoading
+    ) {
+      return Promise.resolve(providerStatusData);
+    }
+    if (typeof globalThis.__agpaTranscriptRequest !== "function") {
+      return Promise.resolve(providerStatusData);
+    }
+    providerStatusLoading = true;
+    const requestId =
+      "status-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        pendingStatusRequests.delete(requestId);
+        providerStatusLoading = false;
+        renderDashboard();
+        resolve(providerStatusData);
+      }, 9000);
+      pendingStatusRequests.set(requestId, {
+        resolve: (data) => {
+          clearTimeout(timer);
+          providerStatusLoading = false;
+          if (data) {
+            providerStatusData = data;
+            providerStatusFetchedAt = Date.now();
+          }
+          renderDashboard();
+          resolve(providerStatusData);
+        },
+      });
+      try {
+        globalThis.__agpaTranscriptRequest(
+          JSON.stringify({
+            action: "providerStatus",
+            requestId,
+            force: Boolean(force),
+          }),
+        );
+      } catch {
+        clearTimeout(timer);
+        pendingStatusRequests.delete(requestId);
+        providerStatusLoading = false;
+        resolve(providerStatusData);
+      }
+    });
+  }
+
+  function openExternalUrl(url) {
+    if (!url) return;
+    try {
+      if (typeof globalThis.electronNative?.openExternal === "function") {
+        Promise.resolve(globalThis.electronNative.openExternal(url)).catch(
+          () => {},
+        );
+        return;
+      }
+    } catch {}
+    try {
+      window.open(url, "_blank", "noopener,noreferrer");
+    } catch {}
+  }
+
+  function statusStateLabel(state) {
+    if (state === "operational") return t("Operational");
+    if (state === "degraded") return t("Degraded");
+    if (state === "outage") return t("Outage");
+    return t("Unavailable");
+  }
+
+  function buildProviderStatusStrip() {
+    const providers = Array.isArray(providerStatusData?.providers)
+      ? providerStatusData.providers
+      : [];
+    if (!providers.length && !providerStatusLoading) return null;
+
+    const wrap = el("div", {
+      class: "agpa-status-strip",
+      "data-agpa-provider-status": "",
+    });
+    const headRow = el(
+      "div",
+      { class: "agpa-status-head" },
+      el("span", {
+        class: "agpa-status-label",
+        text: t("Official service status"),
+      }),
+    );
+
+    if (!providers.length) {
+      headRow.append(
+        el("span", {
+          class: "agpa-status-loading",
+          text: t("Checking official status…"),
+        }),
+      );
+      wrap.append(headRow);
+      return wrap;
+    }
+
+    const pills = el("div", { class: "agpa-status-pills" });
+    const alerts = [];
+    for (const p of providers) {
+      const state = p.state || "unknown";
+      const stateText = statusStateLabel(state);
+      const targetUrl = p.activeIncidents?.[0]?.url || p.pageUrl;
+      const tipParts = [
+        `${p.name}: ${p.summary || stateText}`,
+        t("Open official status page"),
+      ];
+      const pill = el(
+        "button",
+        {
+          type: "button",
+          class: "agpa-status-pill",
+          "data-provider": p.id || "",
+          "data-state": state,
+          title: tipParts.join(" — "),
+        },
+        el("span", { class: "agpa-status-dot", "aria-hidden": "true" }),
+        el("span", { class: "agpa-status-name", text: p.name }),
+        el("span", { class: "agpa-status-state", text: stateText }),
+      );
+      pill.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openExternalUrl(targetUrl);
+      };
+      pills.append(pill);
+
+      if (
+        (state === "degraded" || state === "outage") &&
+        Array.isArray(p.activeIncidents) &&
+        p.activeIncidents.length
+      ) {
+        for (const inc of p.activeIncidents.slice(0, 2)) {
+          alerts.push({
+            provider: p.name,
+            state: inc.impact || state,
+            title: inc.title || p.summary || stateText,
+            url: inc.url || p.pageUrl,
+          });
+        }
+      }
+    }
+    headRow.append(pills);
+    wrap.append(headRow);
+
+    if (alerts.length) {
+      const alertBox = el("div", { class: "agpa-status-alerts" });
+      for (const a of alerts.slice(0, 3)) {
+        const item = el(
+          "button",
+          {
+            type: "button",
+            class: "agpa-status-alert",
+            "data-state": a.state,
+            title: t("Open official status page"),
+          },
+          el("span", { class: "agpa-status-alert-tag", text: a.provider }),
+          el("span", { class: "agpa-status-alert-text", text: a.title }),
+        );
+        item.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openExternalUrl(a.url);
+        };
+        alertBox.append(item);
+      }
+      wrap.append(alertBox);
+    }
+
+    return wrap;
   }
 
   async function refreshQuota(force = false) {
@@ -1387,6 +1570,7 @@
       e.preventDefault();
       e.stopPropagation();
       requestAnalytics(true);
+      requestProviderStatus(true);
       refreshQuota(true);
     };
     const closeBtn = el("button", {
@@ -1582,6 +1766,8 @@
           }),
         ),
       );
+      const statusStrip = buildProviderStatusStrip();
+      if (statusStrip) healthCard.append(statusStrip);
       if (!healthEntries.length) {
         healthCard.append(
           el("p", {
@@ -1768,6 +1954,7 @@
     dashboardOpen = true;
     dashboardOpenedUrl = currentUrlKey();
     requestAnalytics(false);
+    requestProviderStatus(false);
     refreshQuota(false);
     renderAll();
   }
@@ -1873,6 +2060,32 @@
   .agpa-health-bar[data-state=ok]{background:#22c55e}
   .agpa-health-bar[data-state=err]{background:#ef4444}
   .agpa-health-rate{text-align:right;font-size:11.5px;color:var(--muted-foreground,#71717a)}
+  .agpa-status-strip{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:9px;border:1px solid var(--border,rgba(10,10,12,.08));background:var(--muted,rgba(10,10,12,.025))}
+  .agpa-status-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+  .agpa-status-label{font-size:11px;font-weight:500;color:var(--muted-foreground,#71717a)}
+  .agpa-status-loading{font-size:11px;color:var(--muted-foreground,#71717a)}
+  .agpa-status-pills{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  .agpa-status-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;border:1px solid var(--border,rgba(10,10,12,.1));background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font:11px/1.25 inherit;cursor:pointer;transition:background .12s,border-color .12s}
+  .agpa-status-pill:hover{background:var(--secondary,rgba(10,10,12,.06))}
+  .agpa-status-dot{width:7px;height:7px;border-radius:999px;flex:0 0 auto;background:#9ca3af}
+  .agpa-status-pill[data-state=operational] .agpa-status-dot{background:#22c55e}
+  .agpa-status-pill[data-state=degraded] .agpa-status-dot{background:#f59e0b}
+  .agpa-status-pill[data-state=outage] .agpa-status-dot{background:#ef4444}
+  .agpa-status-name{font-weight:500}
+  .agpa-status-state{color:var(--muted-foreground,#71717a)}
+  .agpa-status-pill[data-state=degraded] .agpa-status-state{color:#b45309;font-weight:500}
+  .agpa-status-pill[data-state=outage] .agpa-status-state{color:#dc2626;font-weight:500}
+  :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-status-pill[data-state=degraded] .agpa-status-state{color:#fbbf24}
+  :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-status-pill[data-state=outage] .agpa-status-state{color:#f87171}
+  .agpa-status-alerts{display:flex;flex-direction:column;gap:4px}
+  .agpa-status-alert{display:flex;align-items:baseline;gap:6px;width:100%;text-align:left;padding:5px 8px;border-radius:7px;border:1px solid color-mix(in srgb,#f59e0b 32%,transparent);background:color-mix(in srgb,#f59e0b 10%,transparent);color:var(--foreground,#0a0a0c);font:11.5px/1.35 inherit;cursor:pointer}
+  .agpa-status-alert[data-state=outage]{border-color:color-mix(in srgb,#ef4444 35%,transparent);background:color-mix(in srgb,#ef4444 10%,transparent)}
+  .agpa-status-alert:hover{filter:brightness(.97)}
+  .agpa-status-alert-tag{flex:0 0 auto;font-size:10.5px;font-weight:600;color:#b45309}
+  .agpa-status-alert[data-state=outage] .agpa-status-alert-tag{color:#dc2626}
+  :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-status-alert-tag{color:#fbbf24}
+  :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-status-alert[data-state=outage] .agpa-status-alert-tag{color:#f87171}
+  .agpa-status-alert-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .agpa-usage-table{display:flex;flex-direction:column;gap:2px;overflow-x:auto}
   .agpa-usage-tr{display:grid;grid-template-columns:minmax(130px,1.6fr) repeat(5,minmax(68px,1fr));align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-size:12px}
   .agpa-usage-th{font-size:11px;font-weight:500;color:var(--muted-foreground,#71717a);border-bottom:1px solid var(--border,rgba(10,10,12,.08));border-radius:0;padding-bottom:7px}
@@ -2033,6 +2246,7 @@
     toggle: toggleDashboard,
     refresh: () => {
       requestAnalytics(true);
+      requestProviderStatus(true);
       refreshQuota(true);
     },
     getHomeEnabled: () => homeEnabled,
@@ -2052,6 +2266,17 @@
         analyticsData = data;
         analyticsFetchedAt = Date.now();
         renderAll();
+      }
+    },
+    onProviderStatusResult(requestId, ok, data) {
+      const entry = pendingStatusRequests.get(requestId);
+      if (entry) {
+        pendingStatusRequests.delete(requestId);
+        entry.resolve(ok ? data : null);
+      } else if (ok && data) {
+        providerStatusData = data;
+        providerStatusFetchedAt = Date.now();
+        renderDashboard();
       }
     },
     status: () => ({

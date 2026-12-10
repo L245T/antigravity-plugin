@@ -92,6 +92,7 @@ $link.WorkingDirectory=$target;$link.WindowStyle=7;$link.IconLocation=$AppExe;$l
 $auto=Join-Path $target 'windows\autostart.ps1'
 if((& $auto -Action Read|ConvertFrom-Json).enabled){& $auto -Action Enable|Out-Null}
 & $start -Watch
+Invoke-PluginScript (Join-Path $target 'common\prepare-reload.cjs') '--restore'
 Invoke-PluginScript (Join-Path $target 'common\migration.cjs') '--finish'
 if($Launch){& $start -Launch}
 Write-Output 'Installed for the current user. Open Antigravity (customized) from Start.'

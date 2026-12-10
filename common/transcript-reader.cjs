@@ -373,6 +373,8 @@ function parseTranscriptContent(content, options = {}) {
   let estimatedCostUsd = 0;
   let errorCount = 0;
   let latestModel = '';
+  let latestResolvedModel = '';
+  const requestedToRouted = new Map();
   let firstAt = '';
   let lastAt = '';
   let isSubagent = false;
@@ -525,7 +527,14 @@ function parseTranscriptContent(content, options = {}) {
 
       } else if (obj.type === 'ERROR_MESSAGE') {
         errorCount++;
-        const modelId = (typeof obj.model === 'string' && obj.model) || latestModel || 'unknown';
+        const rawErrModel = typeof obj.model === 'string' && obj.model ? obj.model : '';
+        const stepResolved = resolveStepModel(obj.step_index, '');
+        const modelId =
+          stepResolved.routedModel ||
+          (rawErrModel ? (requestedToRouted.get(rawErrModel) || rawErrModel) : '') ||
+          latestResolvedModel ||
+          latestModel ||
+          'unknown';
         const m = modelsMap[modelId] || (modelsMap[modelId] = { requests: 0, errors: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: 0, speedSum: 0, speedCount: 0 });
         m.errors += 1;
         pushOutcome(modelId, false, obj.created_at);
@@ -558,7 +567,9 @@ function parseTranscriptContent(content, options = {}) {
             totalCacheReadTokens += cacheTok;
             totalOutputTokens += outTok;
             const requestedModel = (typeof obj.model === 'string' && obj.model) || latestModel || 'unknown';
-            const { modelId } = resolveStepModel(obj.step_index, requestedModel);
+            const { modelId, routedModel } = resolveStepModel(obj.step_index, requestedModel);
+            latestResolvedModel = modelId;
+            if (requestedModel && routedModel) requestedToRouted.set(requestedModel, routedModel);
             const stepCost = estimateCostUsd(modelId, inTok, cacheTok, outTok);
             estimatedCostUsd += stepCost;
             const m = modelsMap[modelId] || (modelsMap[modelId] = { requests: 0, errors: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: 0, speedSum: 0, speedCount: 0 });
@@ -989,6 +1000,47 @@ function readUsageAnalytics(options = {}) {
   allErrors.sort((a, b) => (b.at || '').localeCompare(a.at || ''));
 
   // Build accurate per-model health from full request/error totals + chronological last 40 outcomes.
+  // Fold effort-suffixed error-only buckets (e.g. gemini-4-neon-high with 0 successes) into their routed base model (gemini-4-neon)
+  // so errors from failed steps before gen_metadata routing are never isolated into a false 0% row.
+  const effortSuffixRe = /-(?:extra-high|extra|high|medium|low|minimal)$/i;
+  const knownSuccessModels = new Set();
+  for (const s of sessions) {
+    for (const [mName, mStat] of Object.entries(s.models || {})) {
+      if (mName && mName !== 'unknown' && (mStat.requests || 0) > 0) knownSuccessModels.add(mName);
+    }
+  }
+  const canonicalizeErrorOnlyModel = (mName) => {
+    if (!mName || knownSuccessModels.has(mName)) return mName;
+    const stripped = mName.replace(effortSuffixRe, '');
+    if (stripped !== mName && knownSuccessModels.has(stripped)) return stripped;
+    return mName;
+  };
+  for (const s of sessions) {
+    for (const mName of Object.keys(s.models || {})) {
+      const target = canonicalizeErrorOnlyModel(mName);
+      if (target === mName) continue;
+      const src = s.models[mName];
+      const dst = s.models[target] || (s.models[target] = { requests: 0, errors: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: 0, speedSum: 0, speedCount: 0 });
+      dst.requests += src.requests || 0;
+      dst.errors += src.errors || 0;
+      dst.inputTokens += src.inputTokens || 0;
+      dst.cacheReadTokens += src.cacheReadTokens || 0;
+      dst.outputTokens += src.outputTokens || 0;
+      dst.totalTokens += src.totalTokens || 0;
+      dst.costUsd += src.costUsd || 0;
+      dst.speedSum += src.speedSum || 0;
+      dst.speedCount += src.speedCount || 0;
+      delete s.models[mName];
+    }
+    for (const mName of Object.keys(s.modelOutcomes || {})) {
+      const target = canonicalizeErrorOnlyModel(mName);
+      if (target === mName) continue;
+      const dst = s.modelOutcomes[target] || (s.modelOutcomes[target] = []);
+      for (const item of s.modelOutcomes[mName] || []) dst.push(item);
+      delete s.modelOutcomes[mName];
+    }
+  }
+
   const modelTotals = Object.create(null);
   const outcomesByModel = Object.create(null);
   for (const s of sessions) {

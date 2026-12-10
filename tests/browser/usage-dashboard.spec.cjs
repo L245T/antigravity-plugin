@@ -152,6 +152,46 @@ async function setup(page) {
             },
           },
         });
+      } else if (req.action === "providerStatus") {
+        globalThis.__AGUsageDashboard.onProviderStatusResult(
+          req.requestId,
+          true,
+          {
+            checkedAt: Date.now(),
+            providers: [
+              {
+                id: "google",
+                name: "Google Gemini / Vertex",
+                state: "operational",
+                summary: "All Systems Operational",
+                activeIncidents: [],
+                pageUrl: "https://aistudio.google.com/status",
+              },
+              {
+                id: "anthropic",
+                name: "Anthropic Claude",
+                state: "degraded",
+                summary: "Elevated latency on Claude Vertex endpoints",
+                activeIncidents: [
+                  {
+                    title: "Elevated latency on Claude Vertex endpoints",
+                    impact: "degraded",
+                    url: "https://status.claude.com/incidents/1",
+                  },
+                ],
+                pageUrl: "https://status.claude.com/",
+              },
+              {
+                id: "openai",
+                name: "OpenAI",
+                state: "operational",
+                summary: "All Systems Operational",
+                activeIncidents: [],
+                pageUrl: "https://status.openai.com/",
+              },
+            ],
+          },
+        );
       }
     };
   });
@@ -206,6 +246,26 @@ test("full usage dashboard renders 3 hero cards, 53-week heatmap, model health, 
   );
   await expect(dash.locator(".agpa-health-row")).toHaveCount(1);
   await expect(dash).toContainText("93%");
+  const statusStrip = dash.locator("[data-agpa-provider-status]");
+  await expect(statusStrip).toBeVisible();
+  await expect(statusStrip.locator(".agpa-status-pill")).toHaveCount(3);
+  await expect(statusStrip).toContainText("Google Gemini / Vertex");
+  await expect(statusStrip).toContainText("Degraded");
+  await expect(statusStrip).toContainText(
+    "Elevated latency on Claude Vertex endpoints",
+  );
+  await page.evaluate(() => {
+    globalThis.__openedUrls = [];
+    globalThis.electronNative = {
+      openExternal: (url) => globalThis.__openedUrls.push(url),
+    };
+  });
+  await statusStrip
+    .locator('.agpa-status-pill[data-provider="google"]')
+    .click();
+  expect(await page.evaluate(() => globalThis.__openedUrls)).toEqual([
+    "https://aistudio.google.com/status",
+  ]);
 
   await dash.getByRole("tab", { name: "Requests" }).click();
   await expect(dash).toContainText("66.7 tok/s");

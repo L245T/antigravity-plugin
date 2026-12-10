@@ -303,4 +303,27 @@ test("mixed setting rows inherit inner native row padding, avoid double dividers
   expect(metrics.standalone.cardRadius).toBe("16px");
   expect(metrics.standalone.rowPadLeft).toBe(metrics.nativePad.left);
   expect(metrics.standalone.rowPadTop).toBe(metrics.nativePad.top);
+
+  // Re-injecting the same app-settings version (daemon hot-reload / restart) must re-report languageResolved
+  const appSettingsSource = fs.readFileSync(
+    path.join(__dirname, "../../common/app-settings.js"),
+    "utf8",
+  );
+  const reReported = await page.evaluate((appSettingsSrc) => {
+    document.documentElement.setAttribute("lang", "zh-CN");
+    globalThis.__AGPAI18n?.setPreference?.("system");
+    const events = [];
+    globalThis.__agpaAppSettings = (payload) =>
+      events.push(JSON.parse(payload));
+    globalThis.__AGPA_APP_SETTINGS__ = {
+      version: 2,
+      language: "system",
+      syncPlanningLanguage: true,
+      syncTitleLanguage: false,
+    };
+    eval(appSettingsSrc);
+    return events.filter((e) => e.action === "languageResolved");
+  }, appSettingsSource);
+  expect(reReported.length).toBe(1);
+  expect(reReported[0].value).toBe("zh");
 });

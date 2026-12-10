@@ -1,7 +1,7 @@
 /* Local application appearance and startup preferences in native Settings. */
 (() => {
   "use strict";
-  const VERSION = "1.1.18";
+  const VERSION = "1.1.19";
   const i18n = globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_APP_SETTINGS__ || {
     version: 2,
@@ -19,6 +19,7 @@
   delete globalThis.__AGPA_APP_ICON_ASSETS__;
   if (globalThis.__AGAppSettings?.version === VERSION) {
     globalThis.__AGAppSettings.setState(initial);
+    globalThis.__AGAppSettings.reportLanguage?.(true);
     return;
   }
   globalThis.__AGAppSettings?.destroy();
@@ -1437,10 +1438,10 @@
   });
   window.addEventListener("focus", focus);
   let lastReportedLanguage = null;
-  function reportLanguage() {
+  function reportLanguage(force = false) {
     if (destroyed) return;
     const resolved = i18n.language;
-    if (!resolved || resolved === lastReportedLanguage) return;
+    if (!resolved || (!force && resolved === lastReportedLanguage)) return;
     lastReportedLanguage = resolved;
     try {
       globalThis.__agpaAppSettings(
@@ -1459,6 +1460,7 @@
   reportLanguage();
   globalThis.__AGAppSettings = {
     version: VERSION,
+    reportLanguage,
     setState(next) {
       state = next;
       paint();

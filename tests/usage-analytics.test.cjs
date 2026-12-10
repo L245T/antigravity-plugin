@@ -167,3 +167,108 @@ test("modelHealth uses full request/error totals instead of truncated 30-event s
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("ERROR_MESSAGE on effort-suffixed requested model attributes to routed base model instead of 0% phantom row", () => {
+  const { DatabaseSync } = require("node:sqlite");
+  const encodeVarint = (n) => {
+    const out = [];
+    let v = n >>> 0;
+    while (v >= 0x80) {
+      out.push((v & 0x7f) | 0x80);
+      v >>>= 7;
+    }
+    out.push(v);
+    return Buffer.from(out);
+  };
+  const encodeLenField = (fieldNum, payload) =>
+    Buffer.concat([
+      encodeVarint((fieldNum << 3) | 2),
+      encodeVarint(payload.length),
+      payload,
+    ]);
+  const encodeGenMetadataBlob = (steps, routedModel) =>
+    Buffer.concat([
+      encodeLenField(2, Buffer.concat(steps.map(encodeVarint))),
+      encodeLenField(1, encodeLenField(19, Buffer.from(routedModel, "utf8"))),
+    ]);
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "agpa-effort-err-"));
+  const brainDir = path.join(tmpRoot, "brain");
+  const convDir = path.join(tmpRoot, "conversations");
+  const conv1 = "33333333-4444-5555-6666-777777777777";
+  const conv2 = "44444444-5555-6666-7777-888888888888";
+  const logs1 = path.join(brainDir, conv1, ".system_generated", "logs");
+  const logs2 = path.join(brainDir, conv2, ".system_generated", "logs");
+  fs.mkdirSync(logs1, { recursive: true });
+  fs.mkdirSync(logs2, { recursive: true });
+  fs.mkdirSync(convDir, { recursive: true });
+
+  const db = new DatabaseSync(path.join(convDir, `${conv1}.db`));
+  db.exec("CREATE TABLE gen_metadata (idx integer PRIMARY KEY, data blob)");
+  db.prepare("INSERT INTO gen_metadata (idx, data) VALUES (?, ?)").run(
+    1,
+    encodeGenMetadataBlob([1, 2], "gemini-4-neon"),
+  );
+  db.close();
+
+  // Session 1: PLANNER_RESPONSE resolves gemini-4-neon-high -> gemini-4-neon via SQLite gen_metadata, then errors
+  fs.writeFileSync(
+    path.join(logs1, "transcript.jsonl"),
+    [
+      JSON.stringify({
+        type: "PLANNER_RESPONSE",
+        step_index: 1,
+        created_at: "2026-12-09T10:00:00Z",
+        model: "gemini-4-neon-high",
+        input_tokens: 1000,
+        cache_read_tokens: 9000,
+        output_tokens: 200,
+        content: "ok 1",
+      }),
+      JSON.stringify({
+        type: "PLANNER_RESPONSE",
+        step_index: 2,
+        created_at: "2026-12-09T10:00:05Z",
+        model: "gemini-4-neon-high",
+        input_tokens: 1000,
+        cache_read_tokens: 9000,
+        output_tokens: 200,
+        content: "ok 2",
+      }),
+      JSON.stringify({
+        type: "ERROR_MESSAGE",
+        step_index: 3,
+        created_at: "2026-12-09T10:00:10Z",
+        model: "gemini-4-neon-high",
+        error: "Transient 503",
+      }),
+    ].join("\n"),
+  );
+
+  // Session 2: Immediate error on gemini-4-neon-high before any PLANNER_RESPONSE in that session
+  fs.writeFileSync(
+    path.join(logs2, "transcript.jsonl"),
+    [
+      JSON.stringify({
+        type: "ERROR_MESSAGE",
+        step_index: 1,
+        created_at: "2026-12-09T10:05:00Z",
+        model: "gemini-4-neon-high",
+        error: "Immediate upstream 503",
+      }),
+    ].join("\n"),
+  );
+
+  try {
+    const analytics = readUsageAnalytics({ brainDir });
+    assert.equal(analytics.modelHealth["gemini-4-neon-high"], undefined);
+    const h = analytics.modelHealth["gemini-4-neon"];
+    assert.ok(h, "expected errors folded into routed base model gemini-4-neon");
+    assert.equal(h.ok, 2);
+    assert.equal(h.errors, 2);
+    assert.equal(h.total, 4);
+    assert.equal(h.rate, 50);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
