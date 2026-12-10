@@ -43,7 +43,7 @@ test('scanSubagents finds buttons and cards with subagent messages and indicator
   assert.equal(list[1].isRunning, true);
 });
 
-test('summaryFor aggregates total, active, and determines visibility', () => {
+test('summaryFor shows badge only when active subagents exist and reports active count', () => {
   const subagents = [
     { role: 'A', typeName: 'a', isRunning: false },
     { role: 'B', typeName: 'b', isRunning: true }
@@ -52,12 +52,20 @@ test('summaryFor aggregates total, active, and determines visibility', () => {
   assert.equal(s1.total, 2);
   assert.equal(s1.active, 1);
   assert.equal(s1.visible, true);
+  assert.equal(s1.activeSubagents.length, 1);
+  assert.equal(s1.activeSubagents[0].role, 'B');
+
+  // All inactive/completed -> hidden
+  const sInactive = rules.summaryFor([{ role: 'A', typeName: 'a', isRunning: false }], true);
+  assert.equal(sInactive.total, 1);
+  assert.equal(sInactive.active, 0);
+  assert.equal(sInactive.visible, false);
 
   const s2 = rules.summaryFor([], false);
   assert.equal(s2.visible, false);
 
   const s3 = rules.summaryFor([], true);
-  assert.equal(s3.visible, true);
+  assert.equal(s3.visible, false);
   assert.equal(s3.total, 0);
 });
 
@@ -145,9 +153,10 @@ test('teamwork-badge component attaches badge to toolbar and handles popover int
         return results;
       },
       closest(selector) {
+        const parts = selector.split(',').map(s => s.trim());
         let cur = this;
         while (cur) {
-          if (matches(cur, selector)) return cur;
+          if (parts.some(s => matches(cur, s))) return cur;
           cur = cur.parentElement;
         }
         return null;
@@ -167,6 +176,8 @@ test('teamwork-badge component attaches badge to toolbar and handles popover int
     if (tag === selector.toLowerCase()) return true;
     if (selector === '[data-testid="pane-titlebar-toolbar"]') return node.getAttribute('data-testid') === 'pane-titlebar-toolbar';
     if (selector === '[data-testid=model-selector-trigger]') return node.getAttribute('data-testid') === 'model-selector-trigger';
+    if (selector === '[class*="group"]') return node.className.includes('group');
+    if (selector === '[data-testid="status-loading-spinner"]') return node.getAttribute('data-testid') === 'status-loading-spinner';
     if (selector === '[data-agpa-teamwork-badge]') return node.hasAttribute('data-agpa-teamwork-badge');
     if (selector === '[data-agpa-team-ui]') return node.hasAttribute('data-agpa-team-ui');
     if (selector === '.agpa-teamwork-badge') return node.classList.contains('agpa-teamwork-badge');
@@ -189,10 +200,22 @@ test('teamwork-badge component attaches badge to toolbar and handles popover int
   toolbar.append(cluster);
   body.append(toolbar);
 
-  // Subagent message in conversation
+  // Completed subagent + active subagent in conversation
+  const doneCard = makeNode('div');
+  doneCard.className = 'group';
+  const doneBtn = makeNode('button');
+  doneBtn.textContent = 'Message from Finished Reviewer (research)';
+  doneCard.append(doneBtn);
+  body.append(doneCard);
+
+  const activeCard = makeNode('div');
+  activeCard.className = 'group';
+  const spinner = makeNode('span');
+  spinner.setAttribute('data-testid', 'status-loading-spinner');
   const subagentBtn = makeNode('button');
   subagentBtn.textContent = 'Message from Teamwork Coordinator (teamwork)';
-  body.append(subagentBtn);
+  activeCard.append(spinner, subagentBtn);
+  body.append(activeCard);
 
   const document = {
     head,
@@ -230,7 +253,8 @@ test('teamwork-badge component attaches badge to toolbar and handles popover int
 
   const badge = toolbar.querySelector('[data-agpa-teamwork-badge]');
   assert.ok(badge, 'teamwork badge attached to toolbar cluster');
-  assert.ok(badge.textContent.includes('1 subagent'), 'badge reflects single completed subagent');
+  assert.ok(badge.textContent.includes('1 subagent'), 'badge displays only active count (1), not total (2)');
+  assert.ok(!badge.textContent.includes('2'), 'badge omits inactive subagent count');
 
   // Click badge to open popover
   badge.dispatchEvent({ type: 'click', preventDefault: () => {}, stopPropagation: () => {} });
@@ -238,12 +262,17 @@ test('teamwork-badge component attaches badge to toolbar and handles popover int
   assert.ok(popover, 'popover opens on badge click');
 
   const items = popover.querySelectorAll('.agpa-team-item');
-  assert.equal(items.length, 1, 'popover lists the subagent');
+  assert.equal(items.length, 1, 'popover lists only the active subagent');
 
   // Click subagent item to scroll
   items[0].dispatchEvent({ type: 'click' });
   assert.equal(subagentBtn.scrolled, true, 'clicking item scrolls to subagent element');
   assert.equal(body.querySelector('.agpa-team-popover'), null, 'clicking item dismisses popover');
+
+  // When active subagent finishes (spinner removed), badge hides completely
+  spinner.remove();
+  context.__AGTeamworkBadge.refresh();
+  assert.equal(toolbar.querySelector('[data-agpa-teamwork-badge]'), null, 'badge hides when all subagents are inactive');
 
   // Clean destruction
   context.__AGTeamworkBadge.destroy();
@@ -309,11 +338,11 @@ test('scanSubagents reads exact subagent count and running status from native Re
   assert.equal(list[8].isRunning, true);
 });
 
-test('scanSubagents falls back to Overview DOM with overflow toggle and ignores @coordinator messages', () => {
+test('scanSubagents falls back to Overview DOM with overflow toggle, distinguishes active vs idle, and ignores @coordinator messages', () => {
   const overviewNodes = Array.from({ length: 8 }, (_, i) => ({
     getAttribute: attr => (attr === 'data-cascade-id' ? `child-${i + 1}` : null),
     textContent: `Chunk 0${i + 2} 精校专员`,
-    querySelector: () => null
+    querySelector: sel => (i < 3 && sel.includes('spinner') ? {} : null)
   }));
   const seeMoreBtn = { textContent: 'Show 1 more subagent' };
   const overviewRoot = {
@@ -327,7 +356,8 @@ test('scanSubagents falls back to Overview DOM with overflow toggle and ignores 
   const overviewList = rules.scanSubagents(overviewRoot);
   const overviewSummary = rules.summaryFor(overviewList, false);
   assert.equal(overviewSummary.total, 9);
-  assert.equal(overviewSummary.active, 8);
+  assert.equal(overviewSummary.active, 3);
+  assert.equal(overviewSummary.visible, true);
 
   // Worker chat with only "Message from @coordinator" must NOT count coordinator as a subagent
   const workerRoot = {

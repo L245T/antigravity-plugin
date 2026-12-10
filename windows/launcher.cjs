@@ -8,6 +8,7 @@ const {spawn}=require('node:child_process');
 const paths=require('../common/platform-paths.cjs').getPaths();
 const {attachNative}=require('./native-attach.cjs');
 const {nativePageTarget}=require('../common/cdp-connection.cjs');
+const {rotateLogFile}=require('../common/cache-maintenance.cjs');
 const pipe='\\\\.\\pipe\\agpa-'+crypto.createHash('sha256').update(paths.configDir.toLowerCase()).digest('hex').slice(0,24);
 let daemon=null,launching=null,server=null;
 async function installation(){
@@ -16,7 +17,7 @@ async function installation(){
  if(data.version!==1||!path.isAbsolute(data.appExe)||path.basename(data.appExe).toLowerCase()!=='antigravity.exe')throw Error('Invalid application executable.');
  await fsp.access(data.appExe);return data;
 }
-function log(message){fs.appendFileSync(path.join(paths.configDir,'launcher.log'),new Date().toISOString()+' '+message+'\n');}
+function log(message){const file=path.join(paths.configDir,'launcher.log');rotateLogFile(file);fs.appendFileSync(file,new Date().toISOString()+' '+message+'\n');}
 async function appRunning(){
  try{const value=(await fsp.readFile(path.join(paths.profileDir,'DevToolsActivePort'),'utf8')).split('\n')[0];if(!/^\d{2,5}$/.test(value)||Number(value)>65535)return false;const targets=await fetch('http://127.0.0.1:'+value+'/json/list',{signal:AbortSignal.timeout(1200)}).then(r=>r.json());return targets.some(t=>nativePageTarget(t,value));}catch{return false;}
 }
@@ -43,7 +44,7 @@ async function launch(){
  return launching;
 }
 async function startDaemon(){
- const data=await installation();const output=fs.openSync(path.join(paths.configDir,'helper.log'),'a');
+ const data=await installation();const helperLog=path.join(paths.configDir,'helper.log');rotateLogFile(helperLog);const output=fs.openSync(helperLog,'a');
  daemon=spawn(data.appExe,[path.join(__dirname,'..','common','daemon.cjs')],{cwd:__dirname,env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},stdio:['ignore',output,output],windowsHide:true});fs.closeSync(output);
  daemon.on('exit',()=>{daemon=null;if(server)setTimeout(()=>startDaemon().catch(e=>log(e.message)),3000).unref();});
 }

@@ -974,9 +974,19 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
         document.querySelector(".agpa-gs-row-title")?.textContent ===
         "点击瞬间新来的对话";
 
-      // Silent background auto-refresh (force: false) after idle interval must NOT spin the refresh button
+      // Silent background auto-refresh (force: false) skips when Gemini was never opened in this session,
+      // and reloads silently (without spinning the refresh button) once active + past the 45-min min gap.
       const origNow2 = Date.now;
-      Date.now = () => origNow2() + 1000000;
+      Date.now = () => origNow2() + 3000000;
+      const idleSkipRes =
+        await globalThis.__AGGeminiInline.refreshConversations({
+          force: false,
+        });
+      // Simulate brief user interaction with Gemini so background auto-refresh activates within the 2h window
+      Date.now = origNow2;
+      globalThis.__AGGeminiSwitch.open("docked");
+      globalThis.__AGGeminiSwitch.hide();
+      Date.now = () => origNow2() + 3000000; // 50 min (> 45 min min gap, < 2h inactive cap)
       const autoRes = await globalThis.__AGGeminiInline.refreshConversations({
         force: false,
       });
@@ -1001,6 +1011,7 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
         sameBtnIdentityAfterRedundantSync,
         keptBtnDuringPointerDown,
         flushedAfterPointerUp,
+        idleAutoRefreshSkipped: !idleSkipRes?.reloaded,
         autoRefreshReloaded: !!autoRes?.reloaded,
         spinningAfterSilentAutoRefresh,
         collapsePatch,
@@ -1071,6 +1082,7 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
   expect(result.sameBtnIdentityAfterRedundantSync).toBe(true);
   expect(result.keptBtnDuringPointerDown).toBe(true);
   expect(result.flushedAfterPointerUp).toBe(true);
+  expect(result.idleAutoRefreshSkipped).toBe(true);
   expect(result.autoRefreshReloaded).toBe(true);
   expect(result.spinningAfterSilentAutoRefresh).toBe(false);
   expect(result.collapsePatch).toEqual({ collapsed: true });
@@ -1307,9 +1319,9 @@ test("Stale Gemini conversation content refreshes from cloud after long idle or 
         reloadDelta: reloadCount - reloadBeforeNativeOpen,
       };
 
-      // 8. Background 15-min auto-refresh reloads parked chat-b silently -> returning 2 min later does NOT reload again
+      // 8. Background 60-min auto-refresh reloads parked chat-b silently -> returning 2 min later does NOT reload again
       globalThis.__AGGeminiSwitch.hide();
-      fakeNow += 16 * 60 * 1000;
+      fakeNow += 50 * 60 * 1000;
       await globalThis.__AGGeminiInline.refreshConversations({ force: false });
       const reloadAfterBgRefresh = reloadCount;
       fakeNow += 2 * 60 * 1000;

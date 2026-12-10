@@ -242,6 +242,7 @@ function createManager({platform = process.platform, home = os.homedir(), config
               if (generation !== jobGeneration) throw Error('setupCancelled');
             }
           });
+          await pruneStaleDrivers().catch(() => {});
           protocol = null;
         }
         if (action === 'setup') {
@@ -276,11 +277,26 @@ function createManager({platform = process.platform, home = os.homedir(), config
     if (!['install', 'setup', 'check', 'capture', 'verify', 'uninstall'].includes(action)) await job;
     return status();
   }
+  async function pruneStaleDrivers() {
+    if (operation) return [];
+    const active = await installed();
+    if (!active) return [];
+    const all = await release.driverDirectories(directory, platform);
+    const removed = [];
+    for (const item of all) {
+      if (!item.owned || item.version === active.version) continue;
+      const ok = await fs.rm(item.folder, {recursive: true, force: true, maxRetries: 3, retryDelay: 100}).then(() => true).catch(() => false);
+      if (ok) removed.push(item.version);
+    }
+    return removed;
+  }
   async function alignInstalledDriver() {
     const current = await status();
     if (!operation && current.enabled && current.driverUpgrade)
       await perform('install', true);
+    else if (!operation)
+      await pruneStaleDrivers().catch(() => {});
   }
-  return {status, perform, alignInstalledDriver, paths: {directory, driverDirectory, driver, stateFile, policyFile, mcpFile, skillFile}, entry, owned};
+  return {status, perform, alignInstalledDriver, pruneStaleDrivers, paths: {directory, driverDirectory, driver, stateFile, policyFile, mcpFile, skillFile}, entry, owned};
 }
 module.exports = {createManager, manifest, validateApps, access, toolsFor, read, atomic, parse, SERVER, TOOLS, DESKTOP_TOOLS};

@@ -1,7 +1,7 @@
 /* Top titlebar badge displaying active and completed subagents in Teamwork mode. */
 (() => {
   'use strict';
-  const VERSION = '1.0.3';
+  const VERSION = '1.0.4';
   if (globalThis.__AGTeamworkBadge?.version === VERSION) return;
   globalThis.__AGTeamworkBadge?.destroy();
 
@@ -91,7 +91,10 @@
     header.append(title, closeBtn);
     popover.append(header);
 
-    if (!summary.subagents.length) {
+    const visibleSubagents = Array.isArray(summary.activeSubagents)
+      ? summary.activeSubagents
+      : (summary.subagents || []).filter(s => Boolean(s?.isRunning));
+    if (!visibleSubagents.length) {
       const emptyNote = element('p', {
         class: 'agpa-team-empty',
         text: t('No subagents launched yet')
@@ -99,7 +102,7 @@
       popover.append(emptyNote);
     } else {
       const list = element('div', { class: 'agpa-team-list' });
-      for (const sa of summary.subagents) {
+      for (const sa of visibleSubagents) {
         const item = element('button', {
           type: 'button',
           class: 'agpa-team-item',
@@ -179,7 +182,7 @@
       return;
     }
 
-    const signature = `${summary.visible}:${summary.active}:${summary.total}:${isTeamworkActive}`;
+    const signature = `${summary.visible}:${summary.active}`;
     if (badge && badge.isConnected && badge.parentElement === host && lastBadgeSignature === signature) {
       return;
     }
@@ -206,38 +209,15 @@
     // Crisp monochrome icon inheriting light/dark badge contrast
     badge.append(createAgentsIcon());
 
-    if (summary.active > 0) {
-      badge.setAttribute('data-active', 'true');
-      const pulse = element('span', { class: 'agpa-team-pulse' });
-      const label = element('span', {
-        text: t('{active} active · {count} subagents', {
-          active: String(summary.active),
-          count: String(summary.total)
-        })
-      });
-      badge.append(pulse, label);
-      badge.setAttribute(
-        'title',
-        t('{active} active · {count} subagents', {
-          active: String(summary.active),
-          count: String(summary.total)
-        })
-      );
-    } else if (summary.total > 0) {
-      badge.removeAttribute('data-active');
-      const countLabel =
-        summary.total === 1
-          ? t('{count} subagent', { count: String(summary.total) })
-          : t('{count} subagents', { count: String(summary.total) });
-      const label = element('span', { text: countLabel });
-      badge.append(label);
-      badge.setAttribute('title', t('All subagents completed'));
-    } else {
-      badge.removeAttribute('data-active');
-      const label = element('span', { text: t('Teamwork active') });
-      badge.append(label);
-      badge.setAttribute('title', t('Teamwork active'));
-    }
+    badge.setAttribute('data-active', 'true');
+    const pulse = element('span', { class: 'agpa-team-pulse' });
+    const countLabel =
+      summary.active === 1
+        ? t('{count} subagent', { count: String(summary.active) })
+        : t('{count} subagents', { count: String(summary.active) });
+    const label = element('span', { text: countLabel });
+    badge.append(pulse, label);
+    badge.setAttribute('title', countLabel);
   }
 
   function schedule(immediate = false) {

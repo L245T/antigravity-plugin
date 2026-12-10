@@ -4,7 +4,8 @@ const fs = require("node:fs/promises"),
   crypto = require("node:crypto"),
   zlib = require("node:zlib");
 const release = require("./browser-engine-release.cjs"),
-  { getPaths } = require("./platform-paths.cjs");
+  { getPaths } = require("./platform-paths.cjs"),
+  { pruneStaleVersionDirs } = require("./cache-maintenance.cjs");
 function atLeast(a, b) {
   const x = /^(\d+)\.(\d+)\.(\d+)$/.exec(a || ""),
     y = /^(\d+)\.(\d+)\.(\d+)$/.exec(b || "");
@@ -147,6 +148,7 @@ async function prepare({
         if (await installed(configDir)) return installed(configDir);
         throw e;
       }
+      await pruneStaleEngines(configDir).catch(() => {});
       return await installed(configDir);
     } finally {
       await fs.rm(stage, { recursive: true, force: true });
@@ -158,4 +160,13 @@ async function prepare({
     installing = null;
   }
 }
-module.exports = { prepare, installed, unpack, atLeast };
+async function pruneStaleEngines(configDir = getPaths().configDir) {
+  const active = await installed(configDir);
+  if (!active) return [];
+  return pruneStaleVersionDirs(
+    path.join(configDir, "browser"),
+    "engine-",
+    "engine-" + active.version,
+  );
+}
+module.exports = { prepare, installed, unpack, atLeast, pruneStaleEngines };

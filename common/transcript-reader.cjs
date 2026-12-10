@@ -10,9 +10,65 @@ try {
 const transcriptCache = new Map();
 const analyticsFileCache = new Map();
 const routedModelDbCache = new Map();
+const MAX_TRANSCRIPT_CACHE = 32;
+const MAX_ANALYTICS_CACHE = 400;
+const MAX_ROUTED_DB_CACHE = 64;
 const MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
 const MAX_CONV_DB_BYTES = 256 * 1024 * 1024;
 const UUID_DIR_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function lruGet(map, key) {
+  if (!map.has(key)) return undefined;
+  const val = map.get(key);
+  map.delete(key);
+  map.set(key, val);
+  return val;
+}
+
+function lruSet(map, key, val, limit) {
+  map.delete(key);
+  map.set(key, val);
+  while (map.size > limit) {
+    map.delete(map.keys().next().value);
+  }
+}
+
+function pruneCaches({ idle = false, aggressive = false } = {}) {
+  if (aggressive) {
+    transcriptCache.clear();
+    routedModelDbCache.clear();
+    analyticsFileCache.clear();
+    return cacheStats();
+  }
+  if (idle) {
+    routedModelDbCache.clear();
+    while (transcriptCache.size > 4) {
+      transcriptCache.delete(transcriptCache.keys().next().value);
+    }
+    while (analyticsFileCache.size > 64) {
+      analyticsFileCache.delete(analyticsFileCache.keys().next().value);
+    }
+    return cacheStats();
+  }
+  while (transcriptCache.size > MAX_TRANSCRIPT_CACHE) {
+    transcriptCache.delete(transcriptCache.keys().next().value);
+  }
+  while (routedModelDbCache.size > MAX_ROUTED_DB_CACHE) {
+    routedModelDbCache.delete(routedModelDbCache.keys().next().value);
+  }
+  while (analyticsFileCache.size > MAX_ANALYTICS_CACHE) {
+    analyticsFileCache.delete(analyticsFileCache.keys().next().value);
+  }
+  return cacheStats();
+}
+
+function cacheStats() {
+  return {
+    transcripts: transcriptCache.size,
+    analytics: analyticsFileCache.size,
+    routedDb: routedModelDbCache.size,
+  };
+}
 
 function pricingForModel(model) {
   const m = String(model || '').toLowerCase();
@@ -239,7 +295,7 @@ function readRoutedModelsForConversation(id, options = {}) {
   if (!stamp) return { stamp: '', map: null, stepMeta: null };
   const limit = Number.isInteger(options.genMetaLimit) && options.genMetaLimit > 0 ? options.genMetaLimit : 0;
   const cacheKey = `${dbPath}#${limit}`;
-  const cached = routedModelDbCache.get(cacheKey);
+  const cached = lruGet(routedModelDbCache, cacheKey);
   if (cached?.stamp === stamp) return { stamp, map: cached.map, stepMeta: cached.stepMeta };
 
   const map = new Map();
@@ -277,11 +333,7 @@ function readRoutedModelsForConversation(id, options = {}) {
   }
   const mapOut = map.size > 0 ? map : null;
   const stepMetaOut = stepMeta.size > 0 ? stepMeta : null;
-  routedModelDbCache.delete(cacheKey);
-  routedModelDbCache.set(cacheKey, { stamp, map: mapOut, stepMeta: stepMetaOut });
-  while (routedModelDbCache.size > 64) {
-    routedModelDbCache.delete(routedModelDbCache.keys().next().value);
-  }
+  lruSet(routedModelDbCache, cacheKey, { stamp, map: mapOut, stepMeta: stepMetaOut }, MAX_ROUTED_DB_CACHE);
   return { stamp, map: mapOut, stepMeta: stepMetaOut };
 }
 
@@ -830,7 +882,7 @@ function readTranscriptStats(conversationKey, options = {}) {
     if (!fileToRead || !fileStat.isFile() || fileStat.size > MAX_TRANSCRIPT_BYTES) return null;
     const routedInfo = readRoutedModelsForConversation(id, options);
     const stamp = `${fileStat.mtimeMs}:${fileStat.ctimeMs}:${fileStat.size}:${fileStat.ino}|${routedInfo.stamp}`;
-    const cached = transcriptCache.get(fileToRead);
+    const cached = lruGet(transcriptCache, fileToRead);
     if (cached?.stamp === stamp) return {...cached.stats, updatedAt: Date.now()};
 
     const content = fs.readFileSync(fileToRead, 'utf8');
@@ -878,9 +930,7 @@ function readTranscriptStats(conversationKey, options = {}) {
       compactions: parsed.compactions,
       updatedAt: Date.now()
     };
-    transcriptCache.delete(fileToRead);
-    transcriptCache.set(fileToRead, {stamp, stats});
-    while (transcriptCache.size > 16) transcriptCache.delete(transcriptCache.keys().next().value);
+    lruSet(transcriptCache, fileToRead, {stamp, stats}, MAX_TRANSCRIPT_CACHE);
     return {...stats};
   } catch {
     return null;
@@ -918,7 +968,7 @@ function readUsageAnalytics(options = {}) {
       seenFiles.add(fileToRead);
       const routedInfo = readRoutedModelsForConversation(ent.name, options);
       const stamp = `${stat.mtimeMs}:${stat.size}:${stat.ino}|${routedInfo.stamp}`;
-      let summary = analyticsFileCache.get(fileToRead);
+      let summary = lruGet(analyticsFileCache, fileToRead);
       if (!summary || summary.stamp !== stamp) {
         let parsed = null;
         try {
@@ -961,7 +1011,7 @@ function readUsageAnalytics(options = {}) {
           events: parsed.events.map((e) => ({ ...e, sessionId: ent.name })),
           errors: parsed.errors.map((e) => ({ ...e, sessionId: ent.name })),
         };
-        analyticsFileCache.set(fileToRead, summary);
+        lruSet(analyticsFileCache, fileToRead, summary, MAX_ANALYTICS_CACHE);
       }
 
       const project = projectMap[ent.name] || summary.projectHint || '';
@@ -1092,4 +1142,6 @@ module.exports = {
   readTranscriptStats,
   readUsageAnalytics,
   estimateCostUsd,
+  pruneCaches,
+  cacheStats,
 };

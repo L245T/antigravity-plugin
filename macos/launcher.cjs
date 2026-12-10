@@ -9,6 +9,7 @@ const { spawn } = require("node:child_process");
 const paths = require("../common/platform-paths.cjs").getPaths();
 const { attachNative } = require("./native-attach.cjs");
 const { nativePageTarget } = require("../common/cdp-connection.cjs");
+const { rotateLogFile } = require("../common/cache-maintenance.cjs");
 
 const rawSocketPath = path.join(paths.configDir, "launcher.sock");
 const socketPath =
@@ -56,8 +57,10 @@ async function installation() {
 function log(message) {
   try {
     fs.mkdirSync(paths.configDir, { recursive: true, mode: 0o700 });
+    const logPath = path.join(paths.configDir, "launcher.log");
+    rotateLogFile(logPath);
     fs.appendFileSync(
-      path.join(paths.configDir, "launcher.log"),
+      logPath,
       new Date().toISOString() + " " + message + "\n",
       { mode: 0o600 },
     );
@@ -159,11 +162,9 @@ async function launch() {
 async function startDaemon() {
   const data = await installation();
   await fsp.mkdir(paths.configDir, { recursive: true, mode: 0o700 });
-  const output = fs.openSync(
-    path.join(paths.configDir, "helper.log"),
-    "a",
-    0o600,
-  );
+  const helperLog = path.join(paths.configDir, "helper.log");
+  rotateLogFile(helperLog);
+  const output = fs.openSync(helperLog, "a", 0o600);
   daemon = spawn(data.appExe, [path.join(__dirname, "..", "common", "daemon.cjs")], {
     cwd: __dirname,
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },

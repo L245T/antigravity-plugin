@@ -11,7 +11,7 @@ function createViewerBundleLoader(
 ) {
   /** @type {Promise<string> | undefined} */
   let cached;
-  return () => {
+  const loader = () => {
     if (!cached) {
       cached = Promise.resolve()
         .then(() => read(file, "utf8"))
@@ -22,5 +22,9 @@ function createViewerBundleLoader(
     }
     return cached;
   };
+  loader.clear = () => {
+    cached = undefined;
+  };
+  return loader;
 }
 module.exports = { createViewerBundleLoader };

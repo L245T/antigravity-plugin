@@ -380,6 +380,13 @@ function createLibrary({
     transcripts.clear();
     lastScan = 0;
   }
-  return { list, preview, favorite, add, remove, item, setEnabled };
+  function pruneIdleCache() {
+    if (scanning) return false;
+    entries.clear();
+    transcripts.clear();
+    lastScan = 0;
+    return true;
+  }
+  return { list, preview, favorite, add, remove, item, setEnabled, pruneIdleCache };
 }
 module.exports = { createLibrary, category, filePath, idFor, MAX_FILE, filterItems };

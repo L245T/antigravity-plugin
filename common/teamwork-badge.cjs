@@ -126,7 +126,6 @@ function scanFromRedux(root) {
       !s.killed &&
       (Boolean(s.notFullyIdle) ||
         s.status === 2 ||
-        s.status === 4 ||
         s.status === 'RUNNING' ||
         s.status === 'BUSY');
     const domNode = root?.querySelector?.(`[data-testid="subagent-node"][data-cascade-id="${cid}"]`) || null;
@@ -170,9 +169,9 @@ function scanFromOverviewDom(root) {
       /\b(?:check_circle|block|cancel)\b/.test(node.textContent || '')
     );
     const hasRunningIndicator = Boolean(
-      node.querySelector?.('[data-testid="status-loading-spinner"], [class*="animate-spin"], [data-testid="subagent-stop"], [data-status="running"]')
+      node.querySelector?.('[data-testid="status-loading-spinner"], [data-testid="agent-status-running"], [class*="animate-spin"], [class*="animate-pulse"], [data-testid="subagent-stop"], [data-status="running"]')
     );
-    const isRunning = hasRunningIndicator || !hasDoneIcon;
+    const isRunning = hasRunningIndicator && !hasDoneIcon;
     list.push({
       id: cid,
       role,
@@ -222,7 +221,10 @@ function scanSubagents(root = document) {
       const done = Boolean(
         chip.querySelector?.('[data-testid="agent-status-done"], [data-testid="agent-status-killed"], [data-testid="agent-status-canceled"]')
       );
-      const isRunning = !done;
+      const running = Boolean(
+        chip.querySelector?.('[data-testid="status-loading-spinner"], [data-testid="agent-status-running"], [class*="animate-spin"], [class*="animate-pulse"], [data-status="running"]')
+      );
+      const isRunning = running && !done;
       const key = `${role}:`;
       if (!subagents.has(key)) {
         subagents.set(key, {
@@ -296,17 +298,19 @@ function scanSubagents(root = document) {
   return [...subagents.values()];
 }
 
-function summaryFor(subagents = [], isTeamworkActive = false) {
+function summaryFor(subagents = []) {
   const list = Array.isArray(subagents) ? subagents : [];
   const hiddenCount = Number.isInteger(list.hiddenCount) && list.hiddenCount > 0 ? list.hiddenCount : 0;
   const total = list.length + hiddenCount;
-  const active = list.filter(s => s.isRunning).length;
-  const visible = Boolean(isTeamworkActive || total > 0);
+  const activeSubagents = list.filter(s => Boolean(s?.isRunning));
+  const active = activeSubagents.length;
+  const visible = active > 0;
   return {
     total,
     active,
     visible,
-    subagents: list
+    subagents: list,
+    activeSubagents
   };
 }
 

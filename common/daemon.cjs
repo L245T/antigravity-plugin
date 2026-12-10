@@ -60,6 +60,8 @@ const CONTEXT_BUDGET = fs.readFileSync(
   "utf8",
 );
 const transcriptReader = require("./transcript-reader.cjs");
+const cacheMaintenance = require("./cache-maintenance.cjs");
+const browserEngineInstall = require("./browser-engine-install.cjs");
 const CONTEXT_BUDGET_CJS = fs.readFileSync(
   path.join(BASE, "context-budget.cjs"),
   "utf8",
@@ -1063,7 +1065,12 @@ class Client {
         `globalThis.__AGAppSettings?.onSaved(${JSON.stringify(payload.requestId)},true,null,${JSON.stringify(next)},${JSON.stringify(this.patchStatus)})`,
         params.executionContextId,
       );
-      if (payload.action !== "viewChanged") log("preferences.saved");
+      if (
+        !["viewChanged", "refreshPower", "languageResolved"].includes(
+          payload.action,
+        )
+      )
+        log("preferences.saved");
     } catch (error) {
       if (UUID.test(payload?.requestId || ""))
         await this.evaluate(
@@ -1117,6 +1124,7 @@ class Client {
   }
   async onLibrary(params) {
     if (!pluginControl.enabled || pluginControl.busy) return;
+    touchMemoryActivity();
     const context = this.contexts.get(params.executionContextId);
     if (
       !context?.auxData?.isDefault ||
@@ -1197,6 +1205,7 @@ class Client {
   }
   async onTranscriptRequest(params) {
     if (!pluginControl.enabled || pluginControl.busy) return;
+    touchMemoryActivity();
     const context = this.contexts.get(params.executionContextId);
     if (
       !context?.auxData?.isDefault ||
@@ -1556,6 +1565,14 @@ async function poll() {
     if (state !== lastState) {
       lastState = state;
       log(state === "active" ? "service.active" : "service.waiting");
+      if (state === "waiting") releaseIdleMemory(true);
+    }
+    if (
+      state === "active" &&
+      Date.now() - lastMemoryActivityAt >= IDLE_MEMORY_PRUNE_MS &&
+      lastIdlePruneAt < lastMemoryActivityAt
+    ) {
+      releaseIdleMemory(false);
     }
   } catch (error) {
     if (
@@ -1578,15 +1595,45 @@ async function poll() {
         state === "waiting" ? "service.waiting" : "service.poll_failed",
         error,
       );
+      if (state === "waiting") releaseIdleMemory(true);
     }
   } finally {
     polling = false;
   }
 }
+const IDLE_MEMORY_PRUNE_MS = 10 * 60 * 1000;
+const DISK_MAINTENANCE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let lastMemoryActivityAt = Date.now();
+let lastIdlePruneAt = 0;
+let maintenanceTimer = null;
+function touchMemoryActivity() {
+  lastMemoryActivityAt = Date.now();
+}
+function releaseIdleMemory(aggressive = false) {
+  lastIdlePruneAt = Date.now();
+  transcriptReader.pruneCaches({ idle: true, aggressive });
+  loadViewerBundle.clear?.();
+  providerStatus.clearCache();
+  library.pruneIdleCache?.();
+}
+async function runDiskMaintenance() {
+  if (stopping) return;
+  try {
+    const gemini = await cacheMaintenance.pruneGeminiPartitionCache({
+      profileDir: platformPaths.profileDir,
+    });
+    if (gemini.removedFiles > 0) log("cache.gemini_pruned");
+  } catch (e) {
+    log("cache.gemini_prune_failed", e);
+  }
+  await computerUse.pruneStaleDrivers?.().catch(() => {});
+  await browserEngineInstall.pruneStaleEngines(CONFIG_DIR).catch(() => {});
+}
 async function shutdown() {
   if (stopping) return;
   stopping = true;
   clearInterval(interval);
+  clearInterval(maintenanceTimer);
   powerMonitor.stop();
   pluginUpdate?.close();
   clearTimeout(companionBroadcast);
@@ -1679,6 +1726,11 @@ let interval;
       .catch((error) => log("computer_use.driver_alignment_failed", error));
   }
   interval = setInterval(poll, 1500);
+  runDiskMaintenance().catch(() => {});
+  maintenanceTimer = setInterval(() => {
+    runDiskMaintenance().catch(() => {});
+  }, DISK_MAINTENANCE_INTERVAL_MS);
+  maintenanceTimer.unref?.();
   if (legacyBootstrap)
     require("./migration.cjs")
       .defer()

@@ -1,7 +1,7 @@
 /* Layout extension for the existing Gemini guest; no session or native API bridge. */
 (() => {
   'use strict';
-  const VERSION='1.2.23';
+  const VERSION='1.2.24';
   const i18n=globalThis.__AGPAI18n;
   const externalURL=globalThis.__AGPA_EXTERNAL_URL__;delete globalThis.__AGPA_EXTERNAL_URL__;
   const icon=globalThis.__AGPA_INLINE_ICON__;
@@ -28,9 +28,10 @@
   const signal='agpa-return-antigravity:'+crypto.randomUUID();
   let destroyed=false,tracked=null,installed=false,busy=false,rerun=false,themeTimer=null,refreshTimer=null,lastRefreshAt=Date.now(),firstLoadAt=Date.now(),lastActiveAt=0,lastKnownVisible=false,openingViaAction=false,refreshInFlight=false;
   const chatVisitedAt=new Map();
-  const AUTO_REFRESH_MIN_GAP_MS=900000;
-  const AUTO_REFRESH_INTERVAL_MS=900000;
+  const AUTO_REFRESH_MIN_GAP_MS=2700000;
+  const AUTO_REFRESH_INTERVAL_MS=3600000;
   const AUTO_REFRESH_IDLE_GRACE_MS=300000;
+  const AUTO_REFRESH_MAX_INACTIVE_MS=7200000;
   const CHAT_STALE_MS=300000;
   const unbind=[];
   const css=document.createElement('style');css.id='agpa-gemini-inline-styles';
@@ -83,7 +84,7 @@
   }
   function installInGuest(settings,createRules,validateExternal){
     const rules=createRules();
-    const VERSION='1.2.23';
+    const VERSION='1.2.24';
     const old=globalThis.__agpaInlineReturn;
     if(old?.version===VERSION){old.configure(settings);return old.status();}
     old?.destroy();
@@ -1074,8 +1075,9 @@
       if(sw.visible||document.visibilityState==='hidden')return {ok:false,reloaded:false};
       if(globalThis.__AGPA_POWER_STATE__?.onBattery)return {ok:false,reloaded:false};
       const now=Date.now();
+      if(!lastActiveAt||now-lastActiveAt>AUTO_REFRESH_MAX_INACTIVE_MS)return {ok:false,reloaded:false};
       if(now-lastRefreshAt<AUTO_REFRESH_MIN_GAP_MS)return {ok:false,reloaded:false};
-      if(lastActiveAt&&now-lastActiveAt<AUTO_REFRESH_IDLE_GRACE_MS)return {ok:false,reloaded:false};
+      if(now-lastActiveAt<AUTO_REFRESH_IDLE_GRACE_MS)return {ok:false,reloaded:false};
     }
     refreshInFlight=true;
     let reloaded=false;

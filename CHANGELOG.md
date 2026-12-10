@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.28.6
+
+- **Embedded Gemini disk cache control & automatic hygiene** (`common/cache-maintenance.cjs`, `common/gemini-inline.js` `1.2.24`, `common/daemon.cjs`, `common/distribution.json`):
+  - Slow down background Gemini guest auto-reloads from 15 min to 60 min (45 min minimum gap) and skip background full reloads whenever Gemini has not been used in the current session or has been inactive for > 2 hours, stopping idle cache churn while keeping click-to-open and manual `↻` refreshes instant.
+  - Run safe disk cache maintenance on daemon startup and every 6 hours to prune expired (> 7 days) and over-budget (> 150 MB, trimmed to 75% hysteresis target) files inside `Partitions/agpa-gemini/{Cache,Code Cache,GPUCache,DawnGraphiteCache,DawnWebGPUCache}` while preserving Chromium index metadata and never touching `Cookies`, `Local Storage`, `Session Storage`, or `Preferences`.
+- **Automatic cleanup of stale driver & browser engine versions** (`common/computer-use.cjs`, `common/browser-engine-install.cjs`, `common/daemon.cjs`):
+  - Automatically remove obsolete owned `computer-use/driver-*` and `browser/engine-*` directories after upgrading and during periodic daemon maintenance, keeping only the active installed version.
+- **Log rotation & `helper.log` noise reduction** (`macos/launcher.cjs`, `windows/launcher.cjs`, `common/daemon.cjs`):
+  - Rotate `helper.log` and `launcher.log` to a single `.1` backup once they reach 1 MB (capping total log size at ≤ 2 MB).
+  - Exclude periodic `refreshPower` and `languageResolved` syncs from logging `preferences.saved`.
+- **Bounded LRU & idle memory cache reclamation** (`common/transcript-reader.cjs`, `common/viewer-bundle.cjs`, `common/library.cjs`, `common/daemon.cjs`):
+  - Enforce true LRU limits across `transcriptCache` (32), `routedModelDbCache` (64), and `analyticsFileCache` (400), and release daemon RAM caches (`transcriptCache`, `routedModelDbCache`, `analyticsFileCache`, viewer bundle, provider status, and library scan cache) immediately when Antigravity enters `waiting` state or after 10 minutes of inactivity.
+- **Active-only Subagent titlebar badge** (`common/teamwork-badge.cjs`, `common/teamwork-badge.js` `1.0.4`):
+  - Hide the top-right Subagent pill whenever all subagents are inactive/completed, show only the live active count (and list only active subagents in the popover), and require an explicit running indicator in Overview DOM fallback mode.
+
 ## 1.28.5
 
 - **Hot-reload & daemon-restart resilience fixes** (`common/daemon.cjs`, `common/app-settings.js` `1.1.19`, `common/renderer.js` `1.11.8`, `macos/bootstrap.cjs`, `windows/install.ps1`):
