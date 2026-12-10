@@ -1,7 +1,7 @@
 /* Layout extension for the existing Gemini guest; no session or native API bridge. */
 (() => {
   'use strict';
-  const VERSION='1.2.22';
+  const VERSION='1.2.23';
   const i18n=globalThis.__AGPAI18n;
   const externalURL=globalThis.__AGPA_EXTERNAL_URL__;delete globalThis.__AGPA_EXTERNAL_URL__;
   const icon=globalThis.__AGPA_INLINE_ICON__;
@@ -26,12 +26,11 @@
   let showFullSidebar=false;
   let lastSnapshot={signedOut:false,activeId:'',items:[],ready:false};
   const signal='agpa-return-antigravity:'+crypto.randomUUID();
-  let destroyed=false,tracked=null,installed=false,busy=false,rerun=false,themeTimer=null,refreshTimer=null,lastRefreshAt=Date.now(),firstLoadAt=Date.now(),lastActiveAt=0,lastManualRefreshAt=0,lastKnownVisible=false,openingViaAction=false,sessionNeedsRefresh=false,refreshInFlight=false;
+  let destroyed=false,tracked=null,installed=false,busy=false,rerun=false,themeTimer=null,refreshTimer=null,lastRefreshAt=Date.now(),firstLoadAt=Date.now(),lastActiveAt=0,lastKnownVisible=false,openingViaAction=false,refreshInFlight=false;
   const chatVisitedAt=new Map();
   const AUTO_REFRESH_MIN_GAP_MS=900000;
   const AUTO_REFRESH_INTERVAL_MS=900000;
   const AUTO_REFRESH_IDLE_GRACE_MS=300000;
-  const STALE_IDLE_MS=300000;
   const CHAT_STALE_MS=300000;
   const unbind=[];
   const css=document.createElement('style');css.id='agpa-gemini-inline-styles';
@@ -84,7 +83,7 @@
   }
   function installInGuest(settings,createRules,validateExternal){
     const rules=createRules();
-    const VERSION='1.2.22';
+    const VERSION='1.2.23';
     const old=globalThis.__agpaInlineReturn;
     if(old?.version===VERSION){old.configure(settings);return old.status();}
     old?.destroy();
@@ -936,15 +935,14 @@
   function recordFreshLoad(targetId){
     const now=Date.now();
     lastRefreshAt=now;
-    sessionNeedsRefresh=false;
     chatVisitedAt.clear();
     const id=targetId||extractUrlChatId(safeGetURL());
     if(id)chatVisitedAt.set(id,now);
   }
-  function isIdleStale(now,wasVisible){
-    if(wasVisible)return false;
-    const idleRef=Math.max(lastActiveAt,lastManualRefreshAt)||firstLoadAt;
-    return now-idleRef>=STALE_IDLE_MS;
+  function isChatStale(chatId,now,isCurrentChat){
+    if(!chatId)return false;
+    const visitedAt=chatVisitedAt.get(chatId)||(isCurrentChat?(lastRefreshAt||firstLoadAt):0);
+    return !!(visitedAt&&now-visitedAt>=CHAT_STALE_MS);
   }
   async function inject(){
     if(destroyed||!tracked)return;
@@ -1087,7 +1085,6 @@
       const safe=!!(await isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').catch(()=>false));
       if(!safe)return {ok:true,reloaded:false,reason:'busy'};
       lastRefreshAt=Date.now();
-      if(force)lastManualRefreshAt=lastRefreshAt;
       if(typeof tracked.reload==='function'){
         if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(true,{minDuration:550,safetyMs:90000});
         tracked.reload();
@@ -1106,15 +1103,16 @@
     const sw=currentSwitchState();
     const wasVisible=lastKnownVisible;
     const now=Date.now();
-    const shouldRefreshOnShow=!openingViaAction&&sw.visible&&!wasVisible&&(sessionNeedsRefresh||isIdleStale(now,false));
+    const curId=sw.visible&&!wasVisible&&!openingViaAction?extractUrlChatId(safeGetURL()):'';
+    const shouldRefreshOnShow=!!(curId&&isChatStale(curId,now,true));
     lastKnownVisible=sw.visible;
     if(sw.visible||wasVisible)lastActiveAt=now;
     inject();
     if(shouldRefreshOnShow&&isTrustedGeminiGuest()){
-      sessionNeedsRefresh=true;
       isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').then(safe=>{
         if(!safe||destroyed||!currentSwitchState().visible||!isTrustedGeminiGuest())return;
-        if(forceFreshLoad(null,true))recordFreshLoad('');
+        if(extractUrlChatId(safeGetURL())!==curId)return;
+        if(forceFreshLoad(null,true))recordFreshLoad(curId);
       }).catch(()=>{});
     }else if(!sw.visible&&isTrustedGeminiGuest()){
       isolated('globalThis.__agpaInlineReturn?.syncNow?.()').catch(()=>{});
@@ -1150,14 +1148,9 @@
     },
     async openConversation(spec){
       if(destroyed)return false;
-      const wasVisible=currentSwitchState().visible;
       const now=Date.now();
       const targetHref=typeof spec?.href==='string'&&spec.href.startsWith('https://gemini.google.com/')?spec.href:null;
       const targetId=typeof spec?.id==='string'&&spec.id&&!spec.id.startsWith('dom:')?spec.id:'';
-      const idleStale=sessionNeedsRefresh||isIdleStale(now,wasVisible);
-      const visitedAt=targetId?chatVisitedAt.get(targetId):0;
-      const chatStale=!!(visitedAt&&now-visitedAt>=CHAT_STALE_MS);
-      if(idleStale)sessionNeedsRefresh=true;
       lastActiveAt=now;
       openingViaAction=true;
       try{
@@ -1178,7 +1171,8 @@
       const curUrl=safeGetURL();
       const curId=extractUrlChatId(curUrl);
       const sameUrl=!!(targetId&&curId===targetId);
-      if((idleStale||chatStale)&&(sameUrl||targetHref)){
+      const needsCloudRefresh=isChatStale(targetId,now,sameUrl);
+      if(needsCloudRefresh&&(sameUrl||targetHref)){
         const safe=!!(await isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').catch(()=>false));
         if(safe&&forceFreshLoad(targetHref,sameUrl)){
           recordFreshLoad(targetId);
@@ -1205,11 +1199,7 @@
     },
     async newChat(){
       if(destroyed)return false;
-      const wasVisible=currentSwitchState().visible;
-      const now=Date.now();
-      const idleStale=sessionNeedsRefresh||isIdleStale(now,wasVisible);
-      if(idleStale)sessionNeedsRefresh=true;
-      lastActiveAt=now;
+      lastActiveAt=Date.now();
       openingViaAction=true;
       try{
         globalThis.__AGLibrary?.close?.();
@@ -1221,13 +1211,6 @@
       if(!isTrustedGeminiGuest()){
         if(tracked){forceFreshLoad('https://gemini.google.com/app',false);recordFreshLoad('');return true;}
         return false;
-      }
-      if(idleStale){
-        const safe=!!(await isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').catch(()=>false));
-        if(safe&&forceFreshLoad('https://gemini.google.com/app',false)){
-          recordFreshLoad('');
-          return true;
-        }
       }
       try{return !!(await isolated('globalThis.__agpaInlineReturn?.newChat?.()'));}
       catch{return false;}

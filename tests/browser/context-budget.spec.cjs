@@ -866,3 +866,219 @@ test("response action toolbars show exact turn badges next to timestamps even in
   await page.evaluate(() => globalThis.__AGContextBudget.destroy());
   await expect(badges).toHaveCount(0);
 });
+
+test("subagent composer mirrors main progressive layout without duplicate rings or unsupported controls", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 640 });
+  const i18nCode = fs.readFileSync(
+    path.join(__dirname, "../../common/i18n.js"),
+    "utf8",
+  );
+  const locales = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../../common/locales.json"), "utf8"),
+  );
+  const budgetRules = fs.readFileSync(
+    path.join(__dirname, "../../common/context-budget.cjs"),
+    "utf8",
+  );
+  const budgetCode = fs.readFileSync(
+    path.join(__dirname, "../../common/context-budget.js"),
+    "utf8",
+  );
+  const mcRules = fs.readFileSync(
+    path.join(__dirname, "../../common/model-controls.cjs"),
+    "utf8",
+  );
+  const swarmRules = fs.readFileSync(
+    path.join(__dirname, "../../common/swarm.cjs"),
+    "utf8",
+  );
+  const mcCode = fs.readFileSync(
+    path.join(__dirname, "../../common/model-controls.js"),
+    "utf8",
+  );
+
+  const subagentHtml = `<!doctype html><html><head><style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 20px; font-family: system-ui, sans-serif; }
+    .surface-composer { width: 640px; display: flex; flex-direction: column; padding: 1px; border: 1px solid #ddd; border-radius: 16px; }
+    .surface-composer-card { display: flex; flex-direction: column; padding: 4px; border-radius: 15px; background: #fff; }
+    .agy-composer-footer { container-name: input-footer; container-type: inline-size; display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 4px; padding: 2px; }
+    .left-group { display: flex; min-width: 0; flex: 1; align-items: center; gap: 0; }
+    .right-group { flex-shrink: 0; display: flex; align-items: center; gap: 2px; }
+    .subagent-wrap { display: flex; align-items: center; gap: 0; min-width: 0; }
+    button { height: 28px; padding: 0 8px; border: 0; background: transparent; cursor: pointer; }
+  </style></head><body>
+    <div class="surface-composer">
+      <div class="surface-composer-card">
+        <div contenteditable="true" role="combobox">给Subagent发消息</div>
+        <div class="agy-composer-footer @container/input-footer">
+          <div class="left-group">
+            <button type="button" id="add-btn" class="@max-[400px]/input-footer:w-7">+</button>
+            <div class="subagent-wrap">
+              <div title="Subagent"><svg width="14" height="14"></svg><span>ict-soe</span></div>
+              <div class="empty-model-slot"><button type="button" data-testid="model-selector-trigger">Gemini 4 Neon High</button></div>
+            </div>
+          </div>
+          <div class="right-group">
+            <button type="button" id="mic-btn">Mic</button>
+            <button type="button" id="stop-btn" aria-label="Stop generation">Stop</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body></html>`;
+  await page.route("https://127.0.0.1:42001/c/subagent-worker", (route) =>
+    route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: subagentHtml,
+    }),
+  );
+  await page.goto("https://127.0.0.1:42001/c/subagent-worker");
+
+  await page.evaluate(
+    ({
+      i18nCode,
+      locales,
+      budgetRules,
+      budgetCode,
+      mcRules,
+      swarmRules,
+      mcCode,
+    }) => {
+      globalThis.__AGPA_TRANSLATIONS__ = locales;
+      globalThis.__AGPA_LANGUAGE__ = "zh";
+      eval(i18nCode);
+      const loadCjs = (src) => {
+        const mod = { exports: {} };
+        new Function("module", "exports", src)(mod, mod.exports);
+        return mod.exports;
+      };
+      globalThis.__AGPA_CONTEXT_BUDGET__ = loadCjs(budgetRules);
+      globalThis.__AGPA_MODEL_CONTROLS__ = loadCjs(mcRules);
+      globalThis.__AGPA_SWARM_FACTORY__ = loadCjs(swarmRules).createSwarmBridge;
+      eval(mcCode);
+      eval(budgetCode);
+      globalThis.__AGContextBudget.hydrateFromTranscript(
+        globalThis.__AGContextBudget.getActiveKey(),
+        {
+          maxChars: 12000,
+          maxTurns: 2,
+          steps: 4,
+          apiTokens: 48000,
+          latestTokPerSec: 128.4,
+          avgTokPerSec: 110.2,
+        },
+      );
+      globalThis.__AGContextBudget.refresh();
+    },
+    {
+      i18nCode,
+      locales,
+      budgetRules,
+      budgetCode,
+      mcRules,
+      swarmRules,
+      mcCode,
+    },
+  );
+
+  // Switch from main chat to subagent view: React removes model-selector-trigger while reusing footer
+  await page.evaluate(() => {
+    document.querySelector("[data-testid=model-selector-trigger]")?.remove();
+    globalThis.__AGContextBudget.refresh();
+  });
+  await page.waitForTimeout(160);
+
+  const measure = () =>
+    page.evaluate(() => {
+      const composer = document.querySelector(".surface-composer");
+      const card = document.querySelector(".surface-composer-card");
+      const footer = document.querySelector(".agy-composer-footer");
+      const addBtn = document.querySelector("#add-btn");
+      const subagent = document.querySelector('[title="Subagent"]');
+      const rightGroup = document.querySelector(".right-group");
+      const pills = [
+        ...document.querySelectorAll("[data-agpa-context-budget]"),
+      ];
+      const speeds = [...document.querySelectorAll("[data-agpa-speed-pill]")];
+      const footerRect = footer.getBoundingClientRect();
+      const addRect = addBtn.getBoundingClientRect();
+      const pillRect = pills[0]?.getBoundingClientRect();
+      const speedRect = speeds[0]?.getBoundingClientRect();
+      const subRect = subagent.getBoundingClientRect();
+      const rightRect = rightGroup.getBoundingClientRect();
+      return {
+        pillCount: pills.length,
+        speedCount: speeds.length,
+        swarmCount: document.querySelectorAll(".agpa-multi-agent").length,
+        composerDirectPills: [...composer.children].filter((c) =>
+          c.hasAttribute("data-agpa-context-budget"),
+        ).length,
+        cardDirectPills: [...card.children].filter((c) =>
+          c.hasAttribute("data-agpa-context-budget"),
+        ).length,
+        footerMode: footer.getAttribute("data-agpa-composer-footer"),
+        twoRow: footer.hasAttribute("data-agpa-footer-two-row"),
+        speedCompact: footer.hasAttribute("data-agpa-speed-compact"),
+        subagentMarked: subagent.hasAttribute("data-agpa-footer-subagent"),
+        row1SameLine:
+          Math.abs(addRect.top - pillRect.top) < 6 &&
+          Math.abs(addRect.top - speedRect.top) < 6,
+        subagentOnRow1: Math.abs(subRect.top - addRect.top) < 6,
+        subagentOnRow2: subRect.top > addRect.bottom - 2,
+        rightSameRowAsSubagent: Math.abs(rightRect.top - subRect.top) < 6,
+        rightAligned: Math.abs(footerRect.right - rightRect.right) < 8,
+        speedBeforeSubagent: speedRect.right < subRect.left - 20,
+        subagentLeftAligned: Math.abs(subRect.left - footerRect.left) < 10,
+      };
+    });
+
+  // Tier 0 (Wide 640px): single clean row — [+] [◯] [⏱ 128.4 tok/s] ↔ [🤖 ict-soe] [Mic] [Stop]
+  const wide = await measure();
+  expect(wide).toEqual({
+    pillCount: 1,
+    speedCount: 1,
+    swarmCount: 0,
+    composerDirectPills: 0,
+    cardDirectPills: 0,
+    footerMode: "subagent",
+    twoRow: false,
+    speedCompact: false,
+    subagentMarked: true,
+    row1SameLine: true,
+    subagentOnRow1: true,
+    subagentOnRow2: false,
+    rightSameRowAsSubagent: true,
+    rightAligned: true,
+    speedBeforeSubagent: true,
+    subagentLeftAligned: false,
+  });
+
+  // Tier 1 (Narrow 300px): smoothly wraps into 2 balanced rows like Main Agent
+  await page.evaluate(() => {
+    document.querySelector(".surface-composer").style.width = "300px";
+  });
+  await page.waitForTimeout(260);
+  const narrow = await measure();
+  expect(narrow.twoRow).toBe(true);
+  expect(narrow.speedCompact).toBe(false);
+  expect(narrow.row1SameLine).toBe(true);
+  expect(narrow.subagentOnRow2).toBe(true);
+  expect(narrow.subagentLeftAligned).toBe(true);
+  expect(narrow.rightSameRowAsSubagent).toBe(true);
+  expect(narrow.rightAligned).toBe(true);
+
+  // Tier 2 (Ultra-narrow 175px): Row 1 compacts speed pill to icon only, Row 2 keeps right buttons pinned right
+  await page.evaluate(() => {
+    document.querySelector(".surface-composer").style.width = "175px";
+  });
+  await page.waitForTimeout(260);
+  const ultraNarrow = await measure();
+  expect(ultraNarrow.twoRow).toBe(true);
+  expect(ultraNarrow.speedCompact).toBe(true);
+  expect(ultraNarrow.subagentOnRow2).toBe(true);
+  expect(ultraNarrow.rightSameRowAsSubagent).toBe(true);
+  expect(ultraNarrow.rightAligned).toBe(true);
+});

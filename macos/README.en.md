@@ -55,7 +55,7 @@ After installation, launch **Antigravity (Customized)** from:
 - **Dynamic Dock & monochrome menu bar tray icons**: Attaches briefly via local loopback inspector (`--inspect=127.0.0.1:0`, closed immediately after setup) to update the Dock icon (`app.dock.setIcon`) and monochrome macOS template menu bar icon (`setTemplateImage(true)`).
 - **Autostart & helper daemon**: Managed via user LaunchAgents (`com.antigravity-plugin.helper.plist` and `com.antigravity-plugin.autostart.plist`).
 - **External browser**: Detects Brave, Chrome, Edge, Vivaldi, Opera, and Chromium in `/Applications` and `~/Applications` and connects via Chrome DevTools MCP without extensions.
-- **Computer Use**: Downloads and verifies the official macOS universal `cua-driver` binary (`cua-driver-rs-0.73.0-darwin-universal-binary.tar.gz`) running via `cua-driver mcp --direct`, with one-click **Accessibility** and **Screen Recording** System Settings buttons. See [Computer Use Guide](../docs/en/COMPUTER_USE.md).
+- **Computer Use**: Downloads and verifies the official macOS universal `cua-driver` binary (`cua-driver-rs-0.73.6-darwin-universal-binary.tar.gz`) running via `cua-driver mcp --direct`, with one-click **Accessibility** and **Screen Recording** System Settings buttons. See [Computer Use Guide](../docs/en/COMPUTER_USE.md).
 - **Plugin updates**: Verified `darwin-universal` updates from `L245T/antigravity-plugin` with `launchctl` restart and rollback. See [Plugin Updates](../docs/en/UPDATES.md).
 
 ## Data Locations

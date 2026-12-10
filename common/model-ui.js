@@ -1,6 +1,6 @@
 /* Decorate native model/permission controls; never change their selection or policy. */
 (()=>{
- 'use strict';const VERSION='1.8.6';
+ 'use strict';const VERSION='1.8.7';
  if(globalThis.__AGModelUI?.version===VERSION)return;
  globalThis.__AGModelUI?.destroy();
  const i=globalThis.__AGPAI18n,providerFor=globalThis.__AGPAProviderFor,permissionFor=globalThis.__AGPAPermissionFor,migrateOrchestrator=globalThis.__AGPAMigrateOrchestrator,assets=globalThis.__AGPA_LAB_ICONS__;
@@ -685,6 +685,7 @@
  }
  const style=node('style',{text:`
  [data-agpa-picker-quota],[data-agpa-picker-quota-divider],[data-agpa-seen-new],[data-agpa-orchestrator-placeholder]{display:none!important}
+ [data-popover-popup] [data-testid=context-usage-panel]~:is([data-testid=model-quota-panel],:has([data-testid=model-quota-panel])){display:none!important}
  [data-agpa-picker-quota-shell]{padding-top:0!important;padding-bottom:0!important;margin-top:0!important;margin-bottom:0!important;min-height:0!important}
  [data-agpa-picker-quota-shell=none]{border-top-width:0!important;border-bottom-width:0!important}
  [data-agpa-picker-quota-shell=keep-bottom]{border-top-width:0!important}

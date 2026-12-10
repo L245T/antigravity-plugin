@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.28.4
+
+- **Eliminate Gemini cold reloads after long idle** (`common/gemini-inline.js` `1.2.23`):
+  - Replace the blanket 5-minute idle hard-reload latch with per-conversation cache freshness (`isChatStale`): clicking never-visited conversations, `+` New Chat, or the top-right `Gemini` button while parked on `/app` now stays instant via warm Angular SPA navigation (fetching fresh cloud messages over RPC without tearing down the webview), even after hours of idle time.
+  - Refresh from the cloud only when revisiting a conversation already cached in this SPA session (or currently open) after ≥ 5 minutes, while respecting `isSafeToReload()` draft protection and counting silent 15-minute background reloads toward freshness.
+- **Subagent composer progressive responsive layout & duplicate ring fix** (`common/model-controls.js` `1.6.18`, `common/context-budget.js` `1.5.9`):
+  - Deduplicate fallback composer host resolution to the innermost footer container and prune orphan context rings/speed pills, eliminating duplicate rings inside `.surface-composer-card` and `.surface-composer`.
+  - Mirror the Main Agent composer's progressive responsive layout (`ResizeObserver` + Web Animations FLIP) on Subagent / Swarm Worker composers—keeping only subagent-supported controls (`+`, `◯`, `⏱ tok/s`, read-only `🤖 subagent`, `🎤`, `⏹/↑`) with wide single-row alignment, narrow balanced 2-row wrapping, and ultra-narrow speed icon compaction.
+- **Accurate Subagent titlebar count & dual-theme contrast** (`common/teamwork-badge.cjs`, `common/teamwork-badge.js` `1.0.3`):
+  - Read exact subagent totals and live running status from Antigravity's native Redux `trajectorySummaries.indexes.byParent` (matching the Overview panel even when closed or collapsed past 8 rows), with Overview DOM and `subagent-group-collapsible` fallbacks while excluding `@coordinator` messages inside worker views.
+  - Replace the low-contrast dark-only `#d4b1ff` text and `👥` emoji with a crisp `currentColor` SVG icon and accessible Light (`#6d28d9`) / Dark (`#d8b4fe`) palettes across both the titlebar badge and popover.
+- **Upstream sync (`Riccardo-Vecchi/antigravity-plugin` `v1.25.0` & `1cb8ad6`)** (`common/computer-use-release.cjs`, `common/plugin-update.cjs`, `common/distribution.json`, `common/model-ui.js` `1.8.7`, `common/model-controls.cjs`):
+  - Update the reviewed Cua Driver to `0.73.6` with pinned Linux, Windows, and macOS universal SHA-256 checksums.
+  - Clear stale installation errors after a newer update check (`result.at >= prefs.lastChecked`) and move `macos/README.md` into the macOS-only distribution list for pre-macOS Windows/Linux client upgrade compatibility.
+  - Hide duplicate quota panels inside Antigravity's native context popup and include the native `[data-testid=context-usage-indicator]` in `layoutFor` flattening when native context override is disabled.
+
 ## 1.28.3
 
 - **Accurate throughput speed for pure-text & final-reply turns** (`common/transcript-reader.cjs`):

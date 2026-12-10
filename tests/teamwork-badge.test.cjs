@@ -250,3 +250,104 @@ test('teamwork-badge component attaches badge to toolbar and handles popover int
   assert.equal(toolbar.querySelector('[data-agpa-teamwork-badge]'), null, 'destroy removes badge');
   assert.equal(context.__AGTeamworkBadge, undefined, 'destroy deletes global instance');
 });
+
+test('scanSubagents reads exact subagent count and running status from native Redux trajectorySummaries', () => {
+  const parentId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const summaries = {};
+  const byParentBucket = {};
+  for (let i = 1; i <= 9; i++) {
+    const cid = `10000000-0000-4000-8000-00000000000${i}`;
+    byParentBucket[cid] = true;
+    summaries[cid] = {
+      status: i === 1 ? 1 : 2, // 1=IDLE (done), 2=RUNNING
+      notFullyIdle: i !== 1,
+      killed: false,
+      trajectoryMetadata: {
+        parentConversationId: parentId,
+        subagentSpec: {
+          role: `Chunk 0${i} 精校专员`,
+          typeName: 'self'
+        }
+      }
+    };
+  }
+  const fakeStore = {
+    getState: () => ({
+      trajectorySummaries: {
+        summaries,
+        indexes: {
+          byParent: {
+            [parentId]: byParentBucket
+          }
+        }
+      }
+    })
+  };
+  const rootEl = {
+    __reactContainer$test: {
+      memoizedProps: { value: { store: fakeStore } },
+      child: null,
+      sibling: null,
+      return: null
+    }
+  };
+  const root = {
+    defaultView: { location: { pathname: `/c/${parentId}`, hash: '', search: '' } },
+    getElementById: id => (id === 'root' ? rootEl : null),
+    querySelector: () => null,
+    querySelectorAll: () => []
+  };
+
+  const list = rules.scanSubagents(root);
+  const summary = rules.summaryFor(list, false);
+  assert.equal(summary.total, 9);
+  assert.equal(summary.active, 8);
+  assert.equal(summary.visible, true);
+  assert.equal(list[0].role, 'Chunk 01 精校专员');
+  assert.equal(list[0].isRunning, false);
+  assert.equal(list[8].role, 'Chunk 09 精校专员');
+  assert.equal(list[8].isRunning, true);
+});
+
+test('scanSubagents falls back to Overview DOM with overflow toggle and ignores @coordinator messages', () => {
+  const overviewNodes = Array.from({ length: 8 }, (_, i) => ({
+    getAttribute: attr => (attr === 'data-cascade-id' ? `child-${i + 1}` : null),
+    textContent: `Chunk 0${i + 2} 精校专员`,
+    querySelector: () => null
+  }));
+  const seeMoreBtn = { textContent: 'Show 1 more subagent' };
+  const overviewRoot = {
+    querySelector: () => null,
+    querySelectorAll: sel => {
+      if (sel === '[data-testid="subagent-node"]') return overviewNodes;
+      if (sel.includes('subagents-see-more-toggle')) return [seeMoreBtn];
+      return [];
+    }
+  };
+  const overviewList = rules.scanSubagents(overviewRoot);
+  const overviewSummary = rules.summaryFor(overviewList, false);
+  assert.equal(overviewSummary.total, 9);
+  assert.equal(overviewSummary.active, 8);
+
+  // Worker chat with only "Message from @coordinator" must NOT count coordinator as a subagent
+  const workerRoot = {
+    querySelector: () => null,
+    querySelectorAll: sel => {
+      if (sel.includes('button')) {
+        return [{ textContent: 'Message from @coordinator >', closest: () => ({ querySelector: () => null }) }];
+      }
+      return [];
+    }
+  };
+  const workerList = rules.scanSubagents(workerRoot);
+  assert.equal(workerList.length, 0);
+});
+
+test('teamwork-badge uses high-contrast light default and dark mode override colors', () => {
+  assert.ok(script.includes('color: #6d28d9;'), 'light mode badge uses high-contrast deep violet text');
+  assert.ok(
+    script.includes(':is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-teamwork-badge'),
+    'dark mode overrides badge palette cleanly'
+  );
+  assert.ok(script.includes('color: #d8b4fe;'), 'dark mode badge uses bright lavender text');
+});

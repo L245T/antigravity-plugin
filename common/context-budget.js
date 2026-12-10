@@ -1,7 +1,7 @@
 /* Visual Context Budget indicator and /compact recommendation. */
 (() => {
   'use strict';
-  const VERSION = '1.5.8';
+  const VERSION = '1.5.9';
   const initialOverride = globalThis.__AGPA_CONTEXT_OVERRIDE__ !== false;
   if (globalThis.__AGContextBudget?.version === VERSION) {
     globalThis.__AGContextBudget.setOverrideNative?.(initialOverride);
@@ -1731,49 +1731,131 @@
     }
 
     const triggers = document.querySelectorAll('[data-testid=model-selector-trigger]');
+    const isAncestor = (parent, child) => {
+      if (!parent || !child || parent === child) return false;
+      if (typeof parent.contains === 'function') return parent.contains(child);
+      let cur = child.parentElement;
+      while (cur) {
+        if (cur === parent) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    };
+    const dedupInnermost = (nodes) =>
+      nodes.filter((el, i) => nodes.every((other, j) => i === j || !isAncestor(el, other)));
+    const pruneExtra = (selector, kept) => {
+      for (const el of document.querySelectorAll(selector)) {
+        if (!kept.has(el)) el.remove();
+      }
+    };
+
     if (!triggers.length) {
-      const footers = document.querySelectorAll(
-        '[data-agpa-composer-footer], [class*="input-footer"], [class*="composer-actions"], [class*="surface-composer"], [data-testid*="remote-control"]'
-      );
-      for (const footer of footers) {
-        let pill = footer.querySelector('[data-agpa-context-budget]');
-        if (!pill) {
-          pill = createPill();
-          footer.append(pill);
+      const footerCandidates = Array.from(
+        document.querySelectorAll(
+          '[data-agpa-composer-footer], .agy-composer-footer, [class*="input-footer"], [class*="composer-actions"]'
+        )
+      ).filter((el) => {
+        if (!el) return false;
+        const tag = String(el.tagName || '').toUpperCase();
+        if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SPAN' || tag === 'SVG' || tag === 'PATH') return false;
+        const cls = typeof el.className === 'string' ? el.className : '';
+        if (
+          cls.includes('input-footer') &&
+          !cls.includes('@container/input-footer') &&
+          !/(?:^|\s)input-footer(?:\s|$)/.test(cls) &&
+          !cls.includes('agy-composer-footer') &&
+          !cls.includes('composer-actions') &&
+          !el.hasAttribute?.('data-agpa-composer-footer')
+        ) {
+          return false;
         }
+        return true;
+      });
+      const footers = dedupInnermost(footerCandidates);
+      const hosts = footers.length
+        ? footers.map((footer) => {
+            const directDivs = Array.from(footer.children || footer.childNodes || []).filter((ch) => {
+              if (!ch || String(ch.tagName || '').toUpperCase() !== 'DIV') return false;
+              return (
+                !ch.hasAttribute?.('data-agpa-context-budget') &&
+                !ch.hasAttribute?.('data-agpa-speed-pill') &&
+                !ch.hasAttribute?.('data-agpa-footer-break')
+              );
+            });
+            return directDivs.length >= 2 ? directDivs[0] : footer;
+          })
+        : dedupInnermost(
+            Array.from(
+              document.querySelectorAll('[data-testid*="remote-control"], .surface-composer-card, .surface-composer')
+            )
+          );
+
+      const keptPills = new Set();
+      const keptSpeeds = new Set();
+      for (const container of hosts) {
+        let pill = container.querySelector('[data-agpa-context-budget]');
+        if (!pill && hosts.length === 1) {
+          const existing = document.querySelector('[data-agpa-context-budget]');
+          if (existing && !keptPills.has(existing)) pill = existing;
+        }
+        if (!pill) pill = createPill();
+        if (pill.parentElement !== container) container.append(pill);
+        keptPills.add(pill);
         updatePill(pill, stats);
-        let speedPill = footer.querySelector('[data-agpa-speed-pill]');
+
+        let speedPill = container.querySelector('[data-agpa-speed-pill]');
+        if (!speedPill && hosts.length === 1) {
+          const existingSpeed = document.querySelector('[data-agpa-speed-pill]');
+          if (existingSpeed && !keptSpeeds.has(existingSpeed)) speedPill = existingSpeed;
+        }
         if (showSpeed) {
-          if (!speedPill) {
-            speedPill = createSpeedPill();
+          if (!speedPill) speedPill = createSpeedPill();
+          if (speedPill.previousElementSibling !== pill || speedPill.parentElement !== container) {
             pill.after(speedPill);
           }
+          keptSpeeds.add(speedPill);
           updateSpeedPill(speedPill, stats);
         } else {
           speedPill?.remove();
         }
       }
+      pruneExtra('[data-agpa-context-budget]', keptPills);
+      pruneExtra('[data-agpa-speed-pill]', keptSpeeds);
       return;
     }
 
+    const keptPills = new Set();
+    const keptSpeeds = new Set();
     for (const trigger of triggers) {
       const parent = trigger.parentElement;
-      let pill = parent?.querySelector('[data-agpa-context-budget]') || document.querySelector('[data-agpa-context-budget]');
+      let pill = parent?.querySelector('[data-agpa-context-budget]');
+      if (!pill && triggers.length === 1) {
+        const existing = document.querySelector('[data-agpa-context-budget]');
+        if (existing && !keptPills.has(existing)) pill = existing;
+      }
 
       if (!pill) pill = createPill();
       if (pill.nextElementSibling !== trigger && pill.parentElement !== parent) parent.insertBefore(pill,trigger);
       else if (pill.parentElement === parent && typeof pill.compareDocumentPosition === 'function' && (pill.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_PRECEDING)) parent.insertBefore(pill, trigger);
 
+      keptPills.add(pill);
       updatePill(pill, stats);
-      let speedPill = parent?.querySelector('[data-agpa-speed-pill]') || document.querySelector('[data-agpa-speed-pill]');
+      let speedPill = parent?.querySelector('[data-agpa-speed-pill]');
+      if (!speedPill && triggers.length === 1) {
+        const existingSpeed = document.querySelector('[data-agpa-speed-pill]');
+        if (existingSpeed && !keptSpeeds.has(existingSpeed)) speedPill = existingSpeed;
+      }
       if (showSpeed) {
         if (!speedPill) speedPill = createSpeedPill();
-        if (speedPill.previousElementSibling !== pill) pill.after(speedPill);
+        if (speedPill.previousElementSibling !== pill || speedPill.parentElement !== parent) pill.after(speedPill);
+        keptSpeeds.add(speedPill);
         updateSpeedPill(speedPill, stats);
       } else {
         speedPill?.remove();
       }
     }
+    pruneExtra('[data-agpa-context-budget]', keptPills);
+    pruneExtra('[data-agpa-speed-pill]', keptSpeeds);
   }
 
   function schedule(immediate = false) {
@@ -1803,6 +1885,16 @@
     }
     .agpa-context-pill { order:12; width:28px; padding:0; }
     .agpa-speed-pill { order:14; padding:0 7px; gap:4px; }
+    .agy-composer-footer:not([data-agpa-composer-footer]) .agpa-context-pill,
+    [class*="@container/input-footer"]:not([data-agpa-composer-footer]) .agpa-context-pill { margin-inline-start:4px; }
+    .agy-composer-footer:not([data-agpa-composer-footer]) .agpa-speed-pill,
+    [class*="@container/input-footer"]:not([data-agpa-composer-footer]) .agpa-speed-pill { margin-inline-start:2px; }
+    @container input-footer (max-width: 300px) {
+      .agy-composer-footer:not([data-agpa-composer-footer]) .agpa-speed-pill,
+      [class*="@container/input-footer"]:not([data-agpa-composer-footer]) .agpa-speed-pill { width:26px; padding:0; gap:0; }
+      .agy-composer-footer:not([data-agpa-composer-footer]) .agpa-speed-pill-val,
+      [class*="@container/input-footer"]:not([data-agpa-composer-footer]) .agpa-speed-pill-val { display:none; }
+    }
     .agpa-speed-gauge { flex-shrink:0; overflow:visible; }
     .agpa-speed-arc-bg { opacity:.26; }
     .agpa-speed-arc-val { stroke-dasharray:24.3; stroke-dashoffset:calc(24.3 * (1 - var(--agpa-speed-ratio, 0))); transition:stroke-dashoffset .55s cubic-bezier(.22,1,.36,1); }

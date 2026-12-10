@@ -45,7 +45,7 @@
 
 切換存取範圍後需按一下**應用存取權限更改**使其生效。變更前會先撤銷舊連接，再按新範圍啟動。選擇**整個桌面**並非無限制跳過審批模式，Antigravity原生的操作審批策略仍然生效。
 
-無論哪種模式，橋接層都只暴露經審核的GUI工具集（在0.73.0驅動中，「整個桌面」為17個工具，「選定的應用」為14個工具），明確排除直接Shell執行、任意腳本、檔案系統工具、處理程序終止與瀏覽器配置附加。不過，通過GUI操作應用仍可能修改檔案、帳號或已登入應用的狀態，且介面可見內容可能會發送給Antigravity目前模型處理。這些限制僅作用於本驅動，不影響Antigravity自身的獨立終端能力或系統中的其他處理程序。
+無論哪種模式，橋接層都只暴露經審核的GUI工具集（在0.73.6驅動中，「整個桌面」為17個工具，「選定的應用」為14個工具），明確排除直接Shell執行、任意腳本、檔案系統工具、處理程序終止與瀏覽器配置附加。不過，通過GUI操作應用仍可能修改檔案、帳號或已登入應用的狀態，且介面可見內容可能會發送給Antigravity目前模型處理。這些限制僅作用於本驅動，不影響Antigravity自身的獨立終端能力或系統中的其他處理程序。
 
 ## 🎚️ 啟用、停用與停止
 
@@ -75,7 +75,7 @@
 
 ## 🍎 macOS
 
-配置嚮導會自動下載並驗證官方macOS通用架構（Apple Silicon `arm64`與Intel `x64`）Cua Driver二進制包(`cua-driver-rs-0.73.0-darwin-universal-binary.tar.gz`)，並以直連模式(`cua-driver mcp --direct`)執行MCP橋接處理程序，無需額外安裝`CuaDriver.app`或桌面擴充功能。
+配置嚮導會自動下載並驗證官方macOS通用架構（Apple Silicon `arm64`與Intel `x64`）Cua Driver二進制包(`cua-driver-rs-0.73.6-darwin-universal-binary.tar.gz`)，並以直連模式(`cua-driver mcp --direct`)執行MCP橋接處理程序，無需額外安裝`CuaDriver.app`或桌面擴充功能。
 
 首次使用前，請在**系統設定 → 隱私與安全性**中為Antigravity授予以下兩項權限：
 
@@ -100,10 +100,10 @@ Windows目前已覆蓋適配器、配置、壓縮包結構和PowerShell語法測
 
 ## 🔧 安裝、隱私與相容性
 
-- **經審核驅動版本**：**0.73.0**，採用官方發佈包SHA-256嚴格驗證。如果同時啟用了電腦操作和外掛程式自動更新，且檢測到舊版受管驅動，背景助手會在啟動時升級到目前審核版本，同時保留原有存取範圍設定。
+- **經審核驅動版本**：**0.73.6**，採用官方發佈包SHA-256嚴格驗證。如果同時啟用了電腦操作和外掛程式自動更新，且檢測到舊版受管驅動，背景助手會在啟動時升級到目前審核版本，同時保留原有存取範圍設定。
 - **不執行遠程安裝腳本**：驅動是獨立的上游MIT許可依賴，不隨本外掛程式的0BSD許可重授權。本倉庫不分發驅動二進制或私人配置。SHA-256固定驗證用於確保檔案完整性，不等同於Sigstore簽名驗證。
 - **禁用遙測**：由外掛程式啟動的驅動調用均強制設定`CUA_DRIVER_RS_TELEMETRY_ENABLED=0`與`CUA_TELEMETRY_ENABLED=0`，且不影響使用者獨立安裝的其他Cua元件。
-- **本地存儲路徑**：相關檔案保存在外掛程式配置目錄下的`computer-use/`（macOS為`~/Library/Application Support/antigravity-plugin/computer-use/`），包含`state.json`、`capabilities.json`與`driver-0.73.0/`，可能含有本地應用路徑，切勿提交或分享。
+- **本地存儲路徑**：相關檔案保存在外掛程式配置目錄下的`computer-use/`（macOS為`~/Library/Application Support/antigravity-plugin/computer-use/`），包含`state.json`、`capabilities.json`與`driver-0.73.6/`，可能含有本地應用路徑，切勿提交或分享。
 - **MCP與技能合併**：嚮導安全合併`~/.gemini/config/mcp_config.json`，並將自帶技能安裝到`~/.gemini/config/skills/antigravity-plugin-computer-use/`。無關MCP條目與本地編輯過的技能均會保留；若發現無效JSON、符號連結、命名衝突或併發修改，配置會自動中止。
 - **原生MCP狀態重新整理**：通過受限的Antigravity原生狀態介面僅重新整理本外掛程式伺服器，並在原生Redux狀態結構變化時相容檢測或回退至手動重新整理。
 
@@ -118,4 +118,4 @@ Windows目前已覆蓋適配器、配置、壓縮包結構和PowerShell語法測
 - [Google Antigravity MCP文檔](https://antigravity.google/docs/mcp)
 - [Cua與Antigravity / Gemini使用指南](https://cua.ai/docs/cua-driver/guides/gemini)
 - [Cua權限模型說明](https://cua.ai/docs/cua-driver/guides/permissions)
-- [Cua Driver 0.73.0發佈頁](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.73.0)
+- [Cua Driver 0.73.6發佈頁](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.73.6)

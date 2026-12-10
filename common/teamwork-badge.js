@@ -1,7 +1,7 @@
 /* Top titlebar badge displaying active and completed subagents in Teamwork mode. */
 (() => {
   'use strict';
-  const VERSION = '1.0.2';
+  const VERSION = '1.0.3';
   if (globalThis.__AGTeamworkBadge?.version === VERSION) return;
   globalThis.__AGTeamworkBadge?.destroy();
 
@@ -9,8 +9,39 @@
   const i18n = globalThis.__AGPAI18n;
   const t = (key, values) => (i18n ? i18n.t(key, values) : key);
 
-  let stopped = false, timer = null, lastBadgeSignature = '';
+  let stopped = false, timer = null, pollTimer = null, lastBadgeSignature = '';
   let badge = null, popover = null, currentSummary = null;
+
+  function createAgentsIcon() {
+    if (typeof document.createElementNS !== 'function') {
+      return element('span', { class: 'agpa-team-icon', text: '👥' });
+    }
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('data-agpa-team-ui', '');
+    svg.setAttribute('class', 'agpa-team-icon');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.5');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    const paths = [
+      'M6 7.5a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5Z',
+      'M1.75 13a4.25 4.25 0 0 1 8.5 0',
+      'M11 7.25a1.85 1.85 0 1 0 0-3.7',
+      'M11.5 9.4a3.4 3.4 0 0 1 2.75 3.6'
+    ];
+    for (const d of paths) {
+      const p = document.createElementNS(NS, 'path');
+      p.setAttribute('d', d);
+      svg.append(p);
+    }
+    return svg;
+  }
 
   function element(tag, attributes = {}, ...children) {
     const node = document.createElement(tag);
@@ -81,18 +112,22 @@
 
         const info = element('div', { class: 'agpa-subagent-info' });
         const name = element('span', { class: 'agpa-subagent-name', text: sa.role });
-        const meta = element('span', {
-          class: 'agpa-subagent-meta',
-          text: sa.typeName ? `${sa.typeName} · ${sa.messagesCount} msg` : `${sa.messagesCount} msg`
-        });
-        info.append(name, meta);
+        const metaText = sa.messagesCount > 0
+          ? (sa.typeName ? `${sa.typeName} · ${sa.messagesCount} msg` : `${sa.messagesCount} msg`)
+          : (sa.typeName || '');
+        info.append(name);
+        if (metaText) info.append(element('span', { class: 'agpa-subagent-meta', text: metaText }));
 
         item.append(statusDot, info);
         item.addEventListener('click', () => {
           if (sa.element && sa.element.isConnected) {
-            sa.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            sa.element.classList.add('agpa-subagent-highlight');
-            setTimeout(() => sa.element.classList.remove('agpa-subagent-highlight'), 1800);
+            if (sa.element.getAttribute?.('data-testid') === 'subagent-node' && typeof sa.element.click === 'function') {
+              sa.element.click();
+            } else {
+              sa.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              sa.element.classList.add('agpa-subagent-highlight');
+              setTimeout(() => sa.element.classList.remove('agpa-subagent-highlight'), 1800);
+            }
           }
           closePopover();
         });
@@ -123,6 +158,16 @@
     const subagents = rules.scanSubagents(document);
     const summary = rules.summaryFor(subagents, isTeamworkActive);
     currentSummary = summary;
+
+    // Sync live polling only while active subagents are running so Redux status changes update even if Overview is closed
+    if (summary.active > 0 && !pollTimer && typeof setInterval === 'function') {
+      pollTimer = setInterval(() => {
+        if (!stopped) apply();
+      }, 2500);
+    } else if (summary.active === 0 && pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
 
     if (!summary.visible) {
       lastBadgeSignature = '';
@@ -158,9 +203,8 @@
 
     badge.replaceChildren();
 
-    // Icon
-    const icon = element('span', { class: 'agpa-team-icon', text: '👥' });
-    badge.append(icon);
+    // Crisp monochrome icon inheriting light/dark badge contrast
+    badge.append(createAgentsIcon());
 
     if (summary.active > 0) {
       badge.setAttribute('data-active', 'true');
@@ -217,31 +261,52 @@
     .agpa-teamwork-badge {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       height: 28px;
       padding: 0 10px;
-      border: 1px solid #a464f650;
+      border: 1px solid rgba(124, 58, 237, 0.28);
       border-radius: 999px;
-      background: #8f46df22;
-      color: #d4b1ff;
-      font: 500 12px/1 system-ui, sans-serif;
+      background: rgba(124, 58, 237, 0.09);
+      color: #6d28d9;
+      font: 500 12px/1 system-ui, -apple-system, sans-serif;
+      font-variant-numeric: tabular-nums;
       cursor: pointer;
       white-space: nowrap;
-      transition: all 180ms ease-out;
+      transition: background 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
       flex-shrink: 0;
-      box-shadow: inset 0 0 0 1px #9e5bef25;
     }
     .agpa-teamwork-badge:hover {
-      background: #8f46df35;
-      border-color: #a464f690;
-      color: #f1e4ff;
+      background: rgba(124, 58, 237, 0.16);
+      border-color: rgba(124, 58, 237, 0.45);
+      color: #5b21b6;
     }
     .agpa-teamwork-badge[data-active="true"] {
-      border-color: #ba86ff;
-      background: #8f46df38;
-      box-shadow: 0 0 12px rgba(164, 100, 246, 0.35);
+      border-color: rgba(124, 58, 237, 0.48);
+      background: rgba(124, 58, 237, 0.13);
+      color: #5b21b6;
+      box-shadow: 0 0 0 1px rgba(124, 58, 237, 0.08);
+    }
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-teamwork-badge {
+      border-color: rgba(192, 132, 252, 0.34);
+      background: rgba(168, 85, 247, 0.16);
+      color: #d8b4fe;
+    }
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-teamwork-badge:hover {
+      background: rgba(168, 85, 247, 0.25);
+      border-color: rgba(192, 132, 252, 0.58);
+      color: #f3e8ff;
+    }
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-teamwork-badge[data-active="true"] {
+      border-color: rgba(192, 132, 252, 0.62);
+      background: rgba(168, 85, 247, 0.22);
+      color: #e9d5ff;
+      box-shadow: 0 0 10px rgba(168, 85, 247, 0.28);
     }
     .agpa-team-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
       font-size: 13px;
       line-height: 1;
     }
@@ -249,26 +314,34 @@
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: #c595ff;
-      box-shadow: 0 0 6px #ba86ff;
-      animation: agpa-team-glow 1.5s infinite ease-in-out;
+      background: #7c3aed;
+      flex-shrink: 0;
+      animation: agpa-team-glow 1.6s infinite ease-in-out;
+    }
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-team-pulse {
+      background: #c084fc;
+      box-shadow: 0 0 6px rgba(192, 132, 252, 0.7);
     }
     @keyframes agpa-team-glow {
       0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.4; transform: scale(0.85); }
+      50% { opacity: 0.38; transform: scale(0.82); }
     }
     .agpa-team-popover {
       position: fixed;
       z-index: 2147483640;
-      width: 260px;
+      width: 268px;
       box-sizing: border-box;
       padding: 12px;
-      border: 1px solid #a464f660;
-      border-radius: 14px;
-      background: var(--card, #252525);
-      color: var(--foreground, #eee);
-      font: 12px/1.4 system-ui, sans-serif;
-      box-shadow: 0 10px 30px #0008, 0 0 16px rgba(164, 100, 246, 0.15);
+      border: 1px solid var(--border, rgba(10, 10, 12, 0.12));
+      border-radius: 12px;
+      background: var(--card, var(--background, #fff));
+      color: var(--foreground, #0a0a0c);
+      font: 12px/1.4 system-ui, -apple-system, sans-serif;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+    }
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-team-popover {
+      border-color: rgba(192, 132, 252, 0.3);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
     }
     .agpa-team-popover-header {
       display: flex;
@@ -278,30 +351,35 @@
     }
     .agpa-team-popover-header strong {
       font-size: 12px;
-      color: #d4afff;
+      font-weight: 600;
+      color: #6d28d9;
+    }
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-team-popover-header strong {
+      color: #d8b4fe;
     }
     .agpa-team-close {
       border: 0;
       background: transparent;
-      color: var(--secondary-foreground, #aaa);
+      color: var(--muted-foreground, #71717a);
       font: 16px/1 system-ui;
       cursor: pointer;
-      padding: 2px 4px;
-      border-radius: 4px;
+      padding: 2px 5px;
+      border-radius: 6px;
     }
     .agpa-team-close:hover {
-      color: #fff;
+      background: var(--secondary, rgba(10, 10, 12, 0.06));
+      color: var(--foreground, #0a0a0c);
     }
     .agpa-team-empty {
       margin: 8px 0;
       font-size: 11px;
-      color: var(--muted-foreground, #aaa);
+      color: var(--muted-foreground, #71717a);
     }
     .agpa-team-list {
       display: flex;
       flex-direction: column;
       gap: 4px;
-      max-height: 220px;
+      max-height: 240px;
       overflow-y: auto;
     }
     .agpa-team-item {
@@ -312,16 +390,20 @@
       padding: 6px 8px;
       border: 1px solid transparent;
       border-radius: 8px;
-      background: var(--secondary, #303030);
+      background: var(--secondary, rgba(10, 10, 12, 0.04));
       color: inherit;
       font: inherit;
       text-align: left;
       cursor: pointer;
-      transition: all 120ms ease;
+      transition: background 120ms ease, border-color 120ms ease;
     }
     .agpa-team-item:hover {
-      background: #8f46df25;
-      border-color: #a464f650;
+      background: rgba(124, 58, 237, 0.1);
+      border-color: rgba(124, 58, 237, 0.25);
+    }
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-team-item:hover {
+      background: rgba(168, 85, 247, 0.18);
+      border-color: rgba(192, 132, 252, 0.35);
     }
     .agpa-subagent-dot {
       width: 7px;
@@ -330,11 +412,17 @@
       flex-shrink: 0;
     }
     .agpa-subagent-dot.active {
-      background: #c595ff;
-      box-shadow: 0 0 6px #ba86ff;
+      background: #7c3aed;
+    }
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-subagent-dot.active {
+      background: #c084fc;
+      box-shadow: 0 0 6px rgba(192, 132, 252, 0.6);
     }
     .agpa-subagent-dot.done {
-      background: #41c878;
+      background: #16a34a;
+    }
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-subagent-dot.done {
+      background: #4ade80;
     }
     .agpa-subagent-info {
       display: flex;
@@ -349,11 +437,11 @@
       white-space: nowrap;
     }
     .agpa-subagent-meta {
-      font-size: 10px;
-      color: var(--muted-foreground, #aaa);
+      font-size: 10.5px;
+      color: var(--muted-foreground, #71717a);
     }
     .agpa-subagent-highlight {
-      outline: 2px solid #a464f6 !important;
+      outline: 2px solid #7c3aed !important;
       outline-offset: 2px !important;
       transition: outline 400ms ease;
     }
@@ -391,6 +479,10 @@
       if (timer) {
         clearTimeout(timer);
         timer = null;
+      }
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
       }
       lastBadgeSignature = '';
       closePopover();

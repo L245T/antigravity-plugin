@@ -1125,11 +1125,12 @@ test("Stale Gemini conversation content refreshes from cloud after long idle or 
       const origNow = Date.now;
       Date.now = () => fakeNow;
 
-      let currentUrl = "https://gemini.google.com/app/chat-a";
+      let currentUrl = "https://gemini.google.com/app";
       let safeToReload = true;
       let reloadCount = 0;
       const loadUrlCalls = [];
       const spaOpenCalls = [];
+      let newChatCalls = 0;
 
       const origCreate = document.createElement.bind(document);
       document.createElement = function (tag, opts) {
@@ -1161,6 +1162,7 @@ test("Stale Gemini conversation content refreshes from cloud after long idle or 
             return true;
           }
           if (code.includes("newChat")) {
+            newChatCalls++;
             currentUrl = "https://gemini.google.com/app";
             return true;
           }
@@ -1210,7 +1212,7 @@ test("Stale Gemini conversation content refreshes from cloud after long idle or 
       };
       globalThis.__AGGeminiSidebar.setSnapshot({
         signedOut: false,
-        activeId: "chat-a",
+        activeId: "",
         ready: true,
         items: [chatA, chatB, chatC],
       });
@@ -1219,9 +1221,26 @@ test("Stale Gemini conversation content refreshes from cloud after long idle or 
       const wv = document.querySelector("[data-agpa-gemini] webview");
       wv.dispatchEvent(new Event("dom-ready"));
 
-      // 1. Short gap (2 min): clicking already-loaded chat-a and then chat-b stays instant (no reload / no loadURL)
-      fakeNow += 2 * 60 * 1000;
+      // 1. Long idle (20 min) parked on preloaded /app New Chat:
+      //    - Top-right Gemini button opens instantly with ZERO reload
+      //    - Clicking '+' New Chat stays instant with ZERO loadURL
+      //    - Clicking a never-visited chat-a uses fast SPA navigation (zero cold reload!)
+      fakeNow += 20 * 60 * 1000;
+      document.querySelector("[data-agpa-open-gemini]").click();
+      await new Promise((r) => setTimeout(r, 30));
+      globalThis.__AGGeminiSwitch.hide();
+      await globalThis.__AGGeminiInline.newChat();
+      globalThis.__AGGeminiSwitch.hide();
       await globalThis.__AGGeminiInline.openConversation(chatA);
+      const afterIdleFromNewChat = {
+        reloadCount,
+        loadUrlCount: loadUrlCalls.length,
+        spaOpenCount: spaOpenCalls.length,
+        newChatCalls,
+      };
+
+      // 2. Short gap (2 min): switching to chat-b stays instant SPA
+      fakeNow += 2 * 60 * 1000;
       await globalThis.__AGGeminiInline.openConversation(chatB);
       const afterShortGap = {
         reloadCount,
@@ -1232,7 +1251,7 @@ test("Stale Gemini conversation content refreshes from cloud after long idle or 
       // Hide Gemini (switch back to Antigravity)
       globalThis.__AGGeminiSwitch.hide();
 
-      // 2. Long idle (6 min): clicking the SAME currently loaded chat-b reloads fresh from cloud without spinning
+      // 3. Long idle (6 min): clicking the SAME currently loaded chat-b reloads fresh from cloud without spinning
       fakeNow += 6 * 60 * 1000;
       await globalThis.__AGGeminiInline.openConversation(chatB);
       const afterIdleSameChat = {
@@ -1241,17 +1260,17 @@ test("Stale Gemini conversation content refreshes from cloud after long idle or 
         spinning: refreshBtn.getAttribute("data-spinning") === "true",
       };
 
-      // 3. Immediately switching to chat-c (fresh SPA session after reload) uses fast SPA without another full reload
-      fakeNow += 10 * 1000;
+      // 4. Hide Gemini for 8 min, click NEVER-VISITED chat-c -> fast SPA (zero cold loadURL!)
+      globalThis.__AGGeminiSwitch.hide();
+      fakeNow += 8 * 60 * 1000;
       await globalThis.__AGGeminiInline.openConversation(chatC);
-      const afterImmediateOtherChat = {
+      const afterIdleUnvisitedChat = {
         reloadCount,
         loadUrlCount: loadUrlCalls.length,
         spaOpenCount: spaOpenCalls.length,
       };
 
-      // 4. Stay inside Gemini for 6 min, then revisit previously-visited chat-b -> chatStale triggers fresh loadURL
-      fakeNow += 6 * 60 * 1000;
+      // 5. Revisit previously-visited chat-b after > 5 min -> chatStale triggers fresh loadURL
       await globalThis.__AGGeminiInline.openConversation(chatB);
       const afterRevisitStaleChat = {
         reloadCount,
@@ -1259,36 +1278,26 @@ test("Stale Gemini conversation content refreshes from cloud after long idle or 
         loadUrlCount: loadUrlCalls.length,
       };
 
-      // 5. Hide Gemini for 8 min, click DIFFERENT chat-a -> idleStale triggers fresh loadURL for chat-a
-      globalThis.__AGGeminiSwitch.hide();
-      fakeNow += 8 * 60 * 1000;
-      await globalThis.__AGGeminiInline.openConversation(chatA);
-      const afterIdleDifferentChat = {
-        reloadCount,
-        lastLoadUrl: loadUrlCalls[loadUrlCalls.length - 1],
-        loadUrlCount: loadUrlCalls.length,
-      };
-
-      // 6. Hide Gemini for 8 min WITH an unsent draft (safeToReload = false) -> preserves draft, then refreshes once safe
+      // 6. Hide Gemini for 8 min WITH an unsent draft (safeToReload = false) -> preserves draft on chat-b,
+      //    and refreshes chat-b once draft is cleared
       globalThis.__AGGeminiSwitch.hide();
       safeToReload = false;
       fakeNow += 8 * 60 * 1000;
       const reloadBeforeDraft = reloadCount;
       const loadUrlBeforeDraft = loadUrlCalls.length;
-      await globalThis.__AGGeminiInline.openConversation(chatA);
+      await globalThis.__AGGeminiInline.openConversation(chatB);
       const duringDraftBlock = {
         reloadDelta: reloadCount - reloadBeforeDraft,
         loadUrlDelta: loadUrlCalls.length - loadUrlBeforeDraft,
       };
-      // User clears/sends draft and clicks chat-c -> deferred sessionNeedsRefresh now refreshes!
       safeToReload = true;
-      await globalThis.__AGGeminiInline.openConversation(chatC);
+      await globalThis.__AGGeminiInline.openConversation(chatB);
       const afterDraftCleared = {
-        lastLoadUrl: loadUrlCalls[loadUrlCalls.length - 1],
+        reloadDelta: reloadCount - reloadBeforeDraft,
         loadUrlDelta: loadUrlCalls.length - loadUrlBeforeDraft,
       };
 
-      // 7. Hide Gemini for 8 min and reopen via top-right native Gemini button -> onViewChange refreshes content
+      // 7. Hide Gemini while parked on chat-b for 8 min and reopen via top-right native Gemini button -> refreshes chat-b
       globalThis.__AGGeminiSwitch.hide();
       fakeNow += 8 * 60 * 1000;
       const reloadBeforeNativeOpen = reloadCount;
@@ -1298,16 +1307,29 @@ test("Stale Gemini conversation content refreshes from cloud after long idle or 
         reloadDelta: reloadCount - reloadBeforeNativeOpen,
       };
 
+      // 8. Background 15-min auto-refresh reloads parked chat-b silently -> returning 2 min later does NOT reload again
+      globalThis.__AGGeminiSwitch.hide();
+      fakeNow += 16 * 60 * 1000;
+      await globalThis.__AGGeminiInline.refreshConversations({ force: false });
+      const reloadAfterBgRefresh = reloadCount;
+      fakeNow += 2 * 60 * 1000;
+      await globalThis.__AGGeminiInline.openConversation(chatB);
+      const afterFreshBgRefresh = {
+        reloadDelta: reloadCount - reloadAfterBgRefresh,
+        loadUrlDelta: loadUrlCalls.length - loadUrlBeforeDraft,
+      };
+
       Date.now = origNow;
       return {
+        afterIdleFromNewChat,
         afterShortGap,
         afterIdleSameChat,
-        afterImmediateOtherChat,
+        afterIdleUnvisitedChat,
         afterRevisitStaleChat,
-        afterIdleDifferentChat,
         duringDraftBlock,
         afterDraftCleared,
         afterNativeButtonIdleOpen,
+        afterFreshBgRefresh,
       };
     },
     {
@@ -1323,40 +1345,45 @@ test("Stale Gemini conversation content refreshes from cloud after long idle or 
     },
   );
 
-  expect(result.afterShortGap).toEqual({
+  expect(result.afterIdleFromNewChat).toEqual({
     reloadCount: 0,
     loadUrlCount: 0,
     spaOpenCount: 1,
+    newChatCalls: 1,
+  });
+  expect(result.afterShortGap).toEqual({
+    reloadCount: 0,
+    loadUrlCount: 0,
+    spaOpenCount: 2,
   });
   expect(result.afterIdleSameChat).toEqual({
     reloadCount: 1,
     loadUrlCount: 0,
     spinning: false,
   });
-  expect(result.afterImmediateOtherChat).toEqual({
+  expect(result.afterIdleUnvisitedChat).toEqual({
     reloadCount: 1,
     loadUrlCount: 0,
-    spaOpenCount: 2,
+    spaOpenCount: 3,
   });
   expect(result.afterRevisitStaleChat).toEqual({
     reloadCount: 1,
     lastLoadUrl: "https://gemini.google.com/app/chat-b",
     loadUrlCount: 1,
   });
-  expect(result.afterIdleDifferentChat).toEqual({
-    reloadCount: 1,
-    lastLoadUrl: "https://gemini.google.com/app/chat-a",
-    loadUrlCount: 2,
-  });
   expect(result.duringDraftBlock).toEqual({
     reloadDelta: 0,
     loadUrlDelta: 0,
   });
   expect(result.afterDraftCleared).toEqual({
-    lastLoadUrl: "https://gemini.google.com/app/chat-c",
-    loadUrlDelta: 1,
+    reloadDelta: 1,
+    loadUrlDelta: 0,
   });
   expect(result.afterNativeButtonIdleOpen).toEqual({
     reloadDelta: 1,
+  });
+  expect(result.afterFreshBgRefresh).toEqual({
+    reloadDelta: 0,
+    loadUrlDelta: 0,
   });
 });

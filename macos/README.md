@@ -57,7 +57,7 @@ chmod +x macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
   - `~/Library/LaunchAgents/com.antigravity-plugin.helper.plist`
   - `~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`
 - **外部浏览器**：自动发现`/Applications`与`~/Applications`中的Brave、Chrome、Edge、Vivaldi、Opera、Chromium，免扩展接入Chrome DevTools MCP。
-- **电脑操作(Computer use)**：自动下载并校验官方macOS通用架构驱动(`cua-driver-rs-0.73.0-darwin-universal-binary.tar.gz`)，以直连模式(`--direct`)运行，并在设置页内置**辅助功能**与**录屏与系统录音**快捷跳转按钮。详见[电脑操作指南](../docs/COMPUTER_USE.md)。
+- **电脑操作(Computer use)**：自动下载并校验官方macOS通用架构驱动(`cua-driver-rs-0.73.6-darwin-universal-binary.tar.gz`)，以直连模式(`--direct`)运行，并在设置页内置**辅助功能**与**录屏与系统录音**快捷跳转按钮。详见[电脑操作指南](../docs/COMPUTER_USE.md)。
 - **插件自动更新**：支持通过`L245T/antigravity-plugin`的`darwin-universal`发行包检查与安全更新，详见[插件更新说明](../docs/UPDATES.md)。
 
 ## 本地数据路径

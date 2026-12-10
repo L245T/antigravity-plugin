@@ -52,18 +52,20 @@ function layoutFor(model, permission) {
     footer = candidate;
   }
   if (!footer) return null;
+  const context = footer.querySelector?.('[data-testid=context-usage-indicator]') || null;
   if (permission) {
     if (!footer.contains(permission)) return null;
     const flatten = new Set();
-    for (const button of [model, permission])
+    for (const button of [model, permission, context].filter(Boolean))
       for (let parent = button.parentElement; parent && parent !== footer; parent = parent.parentElement) flatten.add(parent);
     const tail = [...permission.parentElement.children].filter(n =>
       n !== permission &&
+      !(context && typeof n.contains === 'function' && n.contains(context)) &&
       !n.hasAttribute?.('data-agpa-effort-ui') &&
       !n.hasAttribute?.('data-agpa-context-ui') &&
       !n.hasAttribute?.('data-agpa-context-budget') &&
       !n.hasAttribute?.('data-agpa-speed-pill'));
-    return {footer, flatten: [...flatten], tail};
+    return {footer, flatten: [...flatten], tail, context};
   }
   const flatten = new Set();
   let modelBranch = model;
@@ -71,15 +73,19 @@ function layoutFor(model, permission) {
     flatten.add(parent);
     modelBranch = parent;
   }
+  if (context) {
+    for (let parent = context.parentElement; parent && parent !== footer; parent = parent.parentElement) flatten.add(parent);
+  }
   const children = [...(footer.children || [])];
   const branchIndex = children.indexOf(modelBranch);
   const tail = branchIndex >= 0
     ? children.slice(branchIndex + 1).filter(n =>
+      !(context && typeof n.contains === 'function' && n.contains(context)) &&
       !n.hasAttribute?.('data-agpa-effort-ui') &&
       !n.hasAttribute?.('data-agpa-context-ui') &&
       !n.hasAttribute?.('data-agpa-context-budget'))
     : [];
-  return {footer, flatten: [...flatten], tail};
+  return {footer, flatten: [...flatten], tail, context};
 }
 
 module.exports = {selectionFor, optionsFor, layoutFor};
