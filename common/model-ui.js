@@ -1,6 +1,6 @@
 /* Decorate native model/permission controls; never change their selection or policy. */
 (()=>{
- 'use strict';const VERSION='1.8.7';
+ 'use strict';const VERSION='1.8.8';
  if(globalThis.__AGModelUI?.version===VERSION)return;
  globalThis.__AGModelUI?.destroy();
  const i=globalThis.__AGPAI18n,providerFor=globalThis.__AGPAProviderFor,permissionFor=globalThis.__AGPAPermissionFor,migrateOrchestrator=globalThis.__AGPAMigrateOrchestrator,assets=globalThis.__AGPA_LAB_ICONS__;
@@ -683,7 +683,7 @@
    if(match){event.preventDefault();event.stopImmediatePropagation();match.row.focus();}
   }
  }
- const style=node('style',{text:`
+ const style=document.createElement('style');style.id='agpa-model-ui-styles';style.dataset.agpaModelUi='';style.textContent=`
  [data-agpa-picker-quota],[data-agpa-picker-quota-divider],[data-agpa-seen-new],[data-agpa-orchestrator-placeholder]{display:none!important}
  [data-popover-popup] [data-testid=context-usage-panel]~:is([data-testid=model-quota-panel],:has([data-testid=model-quota-panel])){display:none!important}
  [data-agpa-picker-quota-shell]{padding-top:0!important;padding-bottom:0!important;margin-top:0!important;margin-bottom:0!important;min-height:0!important}
@@ -741,7 +741,7 @@
 
  .agpa-standalone-usage{box-sizing:border-box;position:fixed;z-index:10000;width:296px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:12px 14px;border:1px solid var(--border,rgba(10,10,12,.1));border-radius:12px;background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font:12px/1.45 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;box-shadow:0 10px 28px rgba(0,0,0,.11)}.agpa-standalone-usage header{display:flex;align-items:center;justify-content:space-between;color:var(--muted-foreground,#71717a);padding:0 0 8px;border-bottom:1px solid var(--border,rgba(10,10,12,.08));margin-bottom:8px;font-weight:500}.agpa-quota-refresh{border:0;background:transparent;color:inherit;cursor:pointer;font:16px/1 system-ui;padding:2px 5px;border-radius:6px}.agpa-quota-refresh:hover{background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c)}.agpa-quota-refresh:disabled{opacity:.4}.agpa-standalone-usage section+section{margin-top:10px;padding-top:10px;border-top:1px solid var(--border,rgba(10,10,12,.08))}.agpa-standalone-usage strong{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:0 0 6px;color:var(--foreground,#0a0a0c)}.agpa-quota-row{display:flex;flex-direction:column;gap:4px;padding:3px 0}.agpa-quota-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.agpa-quota-label{color:var(--secondary-foreground,#3f3f46);font-size:11.5px}.agpa-quota-meta{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap}.agpa-quota-value{font-weight:600;font-size:11.5px}.agpa-quota-meta small{font-size:10.5px;color:var(--muted-foreground,#71717a)}.agpa-quota-bar{height:4px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.08));overflow:hidden}.agpa-quota-bar-fill{display:block;height:100%;border-radius:999px;transition:width .25s ease}.agpa-quota-row[aria-disabled=true]{opacity:.5}.agpa-quota-dash-btn{margin-top:10px;padding:7px 2px 1px;width:100%;border:0;border-top:1px solid var(--border,rgba(10,10,12,.08));background:transparent;color:var(--muted-foreground,#71717a);display:flex;align-items:center;justify-content:space-between;font:500 11.5px/1.3 system-ui,-apple-system,sans-serif;cursor:pointer}.agpa-quota-dash-btn:hover{color:var(--foreground,#0a0a0c)}
  @media(max-width:640px){[data-agpa-model-list]{grid-template-columns:minmax(0,1fr) max-content}.agpa-model-setting{row-gap:6px}.agpa-model-actions{grid-column:1/-1;justify-content:flex-end}}
- `});document.head.append(style);
+ `;document.head.append(style);
  const watched=automationPickers+', '+orchestratorRows+', [data-testid=settings-button],[role=menu][data-nested],[data-testid=model-selector-trigger],[data-testid=model-selector-panel],[data-testid^=permissions-]';
  const observer=new MutationObserver(records=>{
   if(records.some(r=>{const target=r.target.nodeType===1?r.target:r.target.parentElement;if(target?.closest('[data-agpa-model-ui]'))return false;const nodes=[...r.addedNodes,...r.removedNodes];if(nodes.length&&nodes.every(n=>n.nodeType===1&&n.hasAttribute('data-agpa-model-ui')))return false;return target?.closest(watched)||nodes.some(n=>n.nodeType===1&&(n.matches(watched)||n.querySelector(watched)));}))schedule();

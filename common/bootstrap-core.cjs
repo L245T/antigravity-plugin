@@ -1,5 +1,6 @@
 "use strict";
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
@@ -166,22 +167,71 @@ function writeBootstrapState({
   sourceKind,
   platformKey,
 }) {
-  atomicWrite(
-    stateFile,
-    JSON.stringify(
-      {
-        version: 1,
-        platform: platformKey,
-        suite: readSuiteVersion(sourceDir),
-        fingerprint,
-        sourceKind,
-        syncedAt: new Date().toISOString(),
-      },
-      null,
-      2,
-    ) + "\n",
-    0o600,
-  );
+  const payload = {
+    version: 1,
+    platform: platformKey,
+    suite: readSuiteVersion(sourceDir),
+    fingerprint,
+    sourceKind,
+    syncedAt: new Date().toISOString(),
+  };
+  if (sourceKind !== "bundle" && sourceDir) {
+    payload.sourceDir = path.resolve(sourceDir);
+  }
+  atomicWrite(stateFile, JSON.stringify(payload, null, 2) + "\n", 0o600);
+}
+
+function isValidLocalSourceDir(candidate, runtimeDir) {
+  if (typeof candidate !== "string" || !candidate.trim()) return false;
+  const resolved = path.resolve(candidate.trim());
+  if (runtimeDir && resolved === path.resolve(runtimeDir)) return false;
+  return fs.existsSync(path.join(resolved, "common", "distribution.json"));
+}
+
+function resolveLocalSourceDir({
+  configDir,
+  runtimeDir,
+  platformKey,
+  home = os.homedir(),
+}) {
+  const saved = readJsonSafe(path.join(configDir, "bootstrap-state.json"));
+  if (
+    saved?.sourceKind !== "bundle" &&
+    isValidLocalSourceDir(saved?.sourceDir, runtimeDir)
+  ) {
+    return path.resolve(saved.sourceDir);
+  }
+  const install = readJsonSafe(path.join(configDir, "installation.json"));
+  if (
+    install?.sourceKind !== "bundle" &&
+    isValidLocalSourceDir(install?.sourceDir, runtimeDir)
+  ) {
+    return path.resolve(install.sourceDir);
+  }
+  if (platformKey === "macos") {
+    for (const appRoot of [
+      path.join(home, "Applications"),
+      "/Applications",
+    ]) {
+      const marker = path.join(
+        appRoot,
+        "Antigravity (Customized).app",
+        "Contents",
+        "Resources",
+        "source-sync.txt",
+      );
+      try {
+        const line = fs
+          .readFileSync(marker, "utf8")
+          .split(/\r?\n/)[0]
+          .trim();
+        if (isValidLocalSourceDir(line, runtimeDir)) {
+          return path.resolve(line);
+        }
+      } catch {}
+    }
+  }
+  return null;
 }
 
 module.exports = {
@@ -195,4 +245,5 @@ module.exports = {
   shouldSyncRuntime,
   copyManifestFiles,
   writeBootstrapState,
+  resolveLocalSourceDir,
 };

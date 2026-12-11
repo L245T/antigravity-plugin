@@ -42,7 +42,7 @@ async function detect({ env = process.env } = {}) {
     defaultBrowser,
   };
 }
-async function openDebug(id, { env = process.env } = {}) {
+async function openUrl(id, url, { env = process.env } = {}) {
   const spec = BROWSERS.find((b) => b.id === id);
   if (!spec) throw Error("Unsupported browser.");
   for (const name of spec.linux)
@@ -58,7 +58,7 @@ async function openDebug(id, { env = process.env } = {}) {
       const clean = { ...env };
       delete clean.ELECTRON_RUN_AS_NODE;
       delete clean.NODE_OPTIONS;
-      const child = spawn(executable, [spec.debugUrl], {
+      const child = spawn(executable, [url], {
         env: clean,
         detached: true,
         stdio: "ignore",
@@ -72,7 +72,12 @@ async function openDebug(id, { env = process.env } = {}) {
     }
   throw Error("Browser executable not found.");
 }
-module.exports = { detect, openDebug };
+async function openDebug(id, options = {}) {
+  const spec = BROWSERS.find((b) => b.id === id);
+  if (!spec) throw Error("Unsupported browser.");
+  return openUrl(id, spec.debugUrl, options);
+}
+module.exports = { detect, openDebug, openUrl };
 
 // Historical profile roots are retained solely for owned-path migration.
 module.exports.browsers = [

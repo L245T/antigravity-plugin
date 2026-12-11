@@ -7,6 +7,18 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { getPaths } = require("./platform-paths.cjs");
 const MAX_FRAME = 8 * 1024 * 1024;
+const CONNECTION_MODES = Object.freeze(["debugger", "playwright"]);
+function normalizePlaywrightToken(raw) {
+  if (typeof raw !== "string") return "";
+  let value = raw.trim();
+  if (!value) return "";
+  value = value.replace(/^export\s+/i, "");
+  value = value.replace(/^PLAYWRIGHT_MCP_EXTENSION_TOKEN\s*=\s*/i, "");
+  value = value.replace(/^(['"])(.*)\1$/, "$2").trim();
+  if (/[\r\n\0]/.test(value) || value.length > 512)
+    throw Error("Invalid extension token.");
+  return value;
+}
 function locations(
   configDir = getPaths().configDir,
   platform = process.platform,
@@ -160,6 +172,16 @@ async function createSettings(configDir) {
     )
       ? data.selectedBrowser
       : null,
+    connectionMode: CONNECTION_MODES.includes(data?.connectionMode)
+      ? data.connectionMode
+      : "debugger",
+    playwrightToken: (() => {
+      try {
+        return normalizePlaywrightToken(data?.playwrightToken || "");
+      } catch {
+        return "";
+      }
+    })(),
   };
   if (
     data &&
@@ -173,12 +195,16 @@ async function createSettings(configDir) {
     },
     async configure(next) {
       const value = { ...settings, ...next };
+      if ("playwrightToken" in Object(next))
+        value.playwrightToken = normalizePlaywrightToken(value.playwrightToken);
       if (
         typeof value.browserEnabled !== "boolean" ||
         (value.selectedBrowser !== null &&
           !require("./browser-setup.cjs").BROWSERS.some(
             (b) => b.id === value.selectedBrowser,
-          ))
+          )) ||
+        !CONNECTION_MODES.includes(value.connectionMode) ||
+        typeof value.playwrightToken !== "string"
       )
         throw Error("Invalid browser preference.");
       await save(loc.settings, value);
@@ -193,5 +219,7 @@ module.exports = {
   peer,
   connect,
   createSettings,
+  CONNECTION_MODES,
+  normalizePlaywrightToken,
   MAX_FRAME,
 };

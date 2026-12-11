@@ -17,6 +17,7 @@ async function setup(page, enabled = false) {
     globalThis.fake = {
       browser: {
         enabled: false,
+        connectionMode: "debugger",
         registered: false,
         selectedBrowser: "brave",
         available: [
@@ -26,12 +27,21 @@ async function setup(page, enabled = false) {
         engineAvailable: true,
         connected: false,
         connecting: false,
+        playwrightTokenSet: false,
+        playwrightTokenHint: "",
+        playwrightRuntimeAvailable: true,
+        playwrightStatusUrl:
+          "chrome-extension://mmlmfjhmonkocbjadbfplnigmagldckm/manage.html",
+        playwrightStoreUrl:
+          "https://chromewebstore.google.com/detail/playwright-mcp-bridge/mmlmfjhmonkocbjadbfplnigmagldckm",
       },
     };
+    globalThis.i18nStyleCalls = 0;
     globalThis.__AGPAI18n = {
       language: "en",
       t: (k) => k,
       set(n, k, v = {}, attr) {
+        if (n?.tagName === "STYLE") globalThis.i18nStyleCalls++;
         attr ? n.setAttribute(attr, k) : (n.textContent = k);
       },
       subscribe: () => () => {},
@@ -56,6 +66,26 @@ async function setup(page, enabled = false) {
       if (p.action === "selectBrowser") {
         globalThis.fake.browser.selectedBrowser = p.value;
         globalThis.fake.browser.connected = false;
+      }
+      if (p.action === "setConnectionMode") {
+        globalThis.fake.browser.connectionMode = p.value;
+        globalThis.fake.browser.connected = false;
+      }
+      if (p.action === "setPlaywrightToken") {
+        const clean = String(p.value || "")
+          .replace(/^PLAYWRIGHT_MCP_EXTENSION_TOKEN=/i, "")
+          .trim();
+        globalThis.fake.browser.playwrightTokenSet = !!clean;
+        globalThis.fake.browser.playwrightTokenHint = clean
+          ? "••••" + clean.slice(-4)
+          : "";
+        globalThis.fake.browser.testStatus = null;
+      }
+      if (p.action === "testBrowser") {
+        globalThis.fake.browser.testStatus = globalThis.fakeTestResult || {
+          ok: true,
+          mode: globalThis.fake.browser.connectionMode,
+        };
       }
       queueMicrotask(() =>
         globalThis.__AGCompanion.onResult(
@@ -119,8 +149,12 @@ test("browser choice persists through refresh and a connected state needs no set
   await expect(
     page.getByRole("button", { name: "Connect browser" }),
   ).toHaveCount(0);
-  await expect(page.locator("main")).toContainText(
-    "Control is released after the task",
+  await expect(page.locator("main")).toContainText("stays ready across tasks");
+  const disconnect = page.getByRole("button", { name: "Disconnect" });
+  await expect(disconnect).toBeVisible();
+  await disconnect.click();
+  expect(await page.evaluate(() => globalThis.requests.at(-1).action)).toBe(
+    "releaseBrowser",
   );
 });
 test("polling preserves an open picker and pending permission has a moving spinner", async ({
@@ -192,6 +226,12 @@ test("released browser is ready without claiming active control", async ({
   await expect(
     page.getByRole("button", { name: "Connect browser" }),
   ).toHaveCount(0);
+  const reconnect = page.getByRole("button", { name: "Reconnect" });
+  await expect(reconnect).toBeVisible();
+  await reconnect.click();
+  expect(await page.evaluate(() => globalThis.requests.at(-1).action)).toBe(
+    "connectBrowser",
+  );
 });
 
 test("Windows setup copies the selected browser address and waits for remote debugging before connecting", async ({
@@ -235,4 +275,78 @@ test("Windows setup copies the selected browser address and waits for remote deb
       globalThis.requests.some((r) => r.action === "connectBrowser"),
     ),
   ).toBe(true);
+});
+
+test("Playwright MCP Bridge mode switches cleanly, preserves in-progress token input during polling, and saves/clears tokens", async ({
+  page,
+}) => {
+  await setup(page, true);
+  const pwRadio = page.getByRole("radio", { name: "Playwright MCP" });
+  await expect(pwRadio).toHaveAttribute("aria-checked", "false");
+  await pwRadio.click();
+  await expect(pwRadio).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("[data-agpa-browser-connection]")).toHaveAttribute(
+    "data-agpa-browser-connection",
+    "permission",
+  );
+  await expect(page.locator("[role=status]")).toHaveCount(1);
+  await page.getByRole("button", { name: "Open manage page" }).click();
+  expect(await page.evaluate(() => globalThis.requests.at(-1).action)).toBe(
+    "openPlaywrightPage",
+  );
+  await page
+    .getByRole("button", { name: "Chrome Web Store", exact: true })
+    .click();
+  expect(await page.evaluate(() => globalThis.requests.at(-1).action)).toBe(
+    "openPlaywrightStore",
+  );
+  const tokenInput = page.locator("[data-agpa-playwright-token]");
+  await tokenInput.fill("PLAYWRIGHT_MCP_EXTENSION_TOKEN=my-secret-4321");
+  await page.evaluate(() =>
+    globalThis.__AGCompanion.receive(structuredClone(globalThis.fake)),
+  );
+  await expect(tokenInput).toHaveValue(
+    "PLAYWRIGHT_MCP_EXTENSION_TOKEN=my-secret-4321",
+  );
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("[data-agpa-browser-connection]")).toHaveAttribute(
+    "data-agpa-browser-connection",
+    "ready",
+  );
+  // Single unified status row shows auto-test pass state without duplicate status cards
+  await expect(page.locator("[role=status]")).toHaveCount(1);
+  await expect(page.locator("[data-agpa-browser-test-row]")).toHaveAttribute(
+    "data-agpa-browser-test-row",
+    "passed",
+  );
+  await expect(page.locator("main")).toContainText("Ready · Call succeeded");
+  await expect(page.locator("main")).not.toContainText(
+    "Ask Antigravity: Use my connected browser",
+  );
+  // Retesting with a failure shows failure state and reason on the same unified status row
+  await page.evaluate(() => {
+    globalThis.fakeTestResult = {
+      ok: false,
+      mode: "playwright",
+      error: "Extension not connected.",
+    };
+  });
+  const testBtn = page.getByRole("button", { name: "Test connection" });
+  const btnBox = await testBtn.boundingBox();
+  expect(btnBox.width).toBeLessThan(180);
+  expect(await page.evaluate(() => globalThis.i18nStyleCalls)).toBe(0);
+  await testBtn.click();
+  await expect(page.locator("[data-agpa-browser-test-row]")).toHaveAttribute(
+    "data-agpa-browser-test-row",
+    "failed",
+  );
+  await expect(page.locator("main")).toContainText("Call failed");
+  await expect(page.locator("main")).toContainText("Extension not connected.");
+  const clearBtn = page.getByRole("button", { name: "Clear" });
+  await expect(clearBtn).toBeVisible();
+  await clearBtn.click();
+  await expect(page.locator("[data-agpa-browser-connection]")).toHaveAttribute(
+    "data-agpa-browser-connection",
+    "permission",
+  );
 });

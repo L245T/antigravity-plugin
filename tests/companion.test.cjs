@@ -4,7 +4,11 @@ const test = require("node:test"),
   fs = require("node:fs/promises"),
   path = require("node:path"),
   os = require("node:os");
-const { createCompanion, SERVER } = require("../common/companion.cjs"),
+const {
+    createCompanion,
+    SERVER,
+    DEFAULT_IDLE_TIMEOUT_MS,
+  } = require("../common/companion.cjs"),
   {
     connect,
     createSettings,
@@ -12,7 +16,15 @@ const { createCompanion, SERVER } = require("../common/companion.cjs"),
   } = require("../common/companion-core.cjs");
 async function fixture(
   t,
-  { foreign = false, idleTimeout = 60000, request } = {},
+  {
+    foreign = false,
+    idleTimeout = 60000,
+    request,
+    testPlaywright,
+    getSessionLabel,
+    getSessionContext,
+    playwrightRequest,
+  } = {},
 ) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "agpa-comp-")),
     configDir = path.join(home, ".config/antigravity-plugin"),
@@ -33,6 +45,8 @@ async function fixture(
     opened = 0,
     closed = 0,
     created = 0;
+  const openedUrls = [];
+  const playwrightSpawns = [];
   const options = {
     home,
     configDir,
@@ -48,8 +62,39 @@ async function fixture(
       openDebug: async () => {
         opened++;
       },
+      openUrl: async (_id, url) => {
+        openedUrls.push(url);
+      },
     },
     resolve: async () => ({ entry: "/official/engine.js", version: "1.12.0" }),
+    resolveNpx: async () => ({
+      command: "/opt/homebrew/bin/npx",
+      dir: "/opt/homebrew/bin",
+    }),
+    getSessionLabel: getSessionLabel || (async () => "H3C Server Configuration Assistant"),
+    getSessionContext,
+    playwrightEngineFactory: (opts) => {
+      created++;
+      playwrightSpawns.push(opts);
+      return {
+        request: async (method, params, timeout) =>
+          playwrightRequest
+            ? playwrightRequest(method, params, timeout, opts)
+            : method === "initialize"
+              ? { protocolVersion: "2024-11-05", capabilities: { tools: {} } }
+              : method === "tools/list"
+                ? { tools: [{ name: "browser_tabs" }, { name: "browser_snapshot" }] }
+                : { content: [{ type: "text", text: "playwright ok" }] },
+        close() {
+          closed++;
+        },
+      };
+    },
+    testPlaywright:
+      testPlaywright ||
+      (async () => ({
+        ok: true,
+      })),
     probe: async () => ready,
     engineFactory: () => {
       created++;
@@ -84,6 +129,12 @@ async function fixture(
     },
     get created() {
       return created;
+    },
+    get openedUrls() {
+      return openedUrls;
+    },
+    get playwrightSpawns() {
+      return playwrightSpawns;
     },
   };
 }
@@ -191,6 +242,8 @@ test("settings migration drops old Activity state and retains only browser choic
   assert.deepEqual(s.settings, {
     browserEnabled: true,
     selectedBrowser: "edge",
+    connectionMode: "debugger",
+    playwrightToken: "",
   });
   await assert.rejects(fs.stat(path.join(loc.directory, "activity.json")), {
     code: "ENOENT",
@@ -264,4 +317,229 @@ test("startup and metadata requests never verify the browser in the background",
   await f.broker.snapshot();
   assert.equal(f.closed, 1);
   assert.equal(f.created, 1);
+});
+
+test("default idle timeout is 5 minutes and release_browser instructs agents not to auto-disconnect after tasks", async (t) => {
+  assert.equal(DEFAULT_IDLE_TIMEOUT_MS, 5 * 60 * 1000);
+  const f = await fixture(t);
+  await f.broker.perform("setupBrowser", true);
+  const list = await f.broker.rpc("tools/list", {});
+  const releaseTool = list.tools.find((tool) => tool.name === "release_browser");
+  assert.ok(releaseTool);
+  assert.match(releaseTool.description, /do NOT call it automatically/i);
+  assert.match(releaseTool.description, /explicitly asks/i);
+});
+
+test("switching to Playwright MCP mode routes through unified bridge with per-conversation AGY tab groups, live token updates, and auth guidance", async (t) => {
+  let testArgs = null;
+  let simulateAuthError = false;
+  let currentConv = { id: "conv-h3c", title: "H3C Server Configuration Assistant" };
+  const f = await fixture(t, {
+    getSessionContext: async () => currentConv,
+    testPlaywright: async (opts) => {
+      testArgs = opts;
+      return { ok: true };
+    },
+    playwrightRequest: async (method) => {
+      if (method === "tools/list")
+        return { tools: [{ name: "browser_tabs" }, { name: "browser_click" }] };
+      if (method === "tools/call" && simulateAuthError) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: 'Playwright extension did not connect within 30s after opening the connect page. Make sure the extension is installed in the Chrome profile "Default", and allow the connection on the connect page.',
+            },
+          ],
+        };
+      }
+      return { content: [{ type: "text", text: "pw-ok" }] };
+    },
+  });
+  await f.broker.perform("setupBrowser", true);
+  assert.equal(f.broker.consumeMcpRefreshNeeded(), true);
+  assert.equal(f.broker.consumeMcpRefreshNeeded(), false);
+  let s = await f.broker.perform("setConnectionMode", "playwright");
+  assert.equal(s.browser.connectionMode, "playwright");
+  assert.equal(s.browser.registered, true);
+  assert.equal(s.browser.playwrightTokenSet, false);
+  assert.equal(s.browser.playwrightRuntimeAvailable, true);
+  assert.equal(
+    s.browser.playwrightStatusUrl,
+    "chrome-extension://mmlmfjhmonkocbjadbfplnigmagldckm/manage.html",
+  );
+  await f.broker.perform("openPlaywrightPage", true);
+  await f.broker.perform("openPlaywrightStore", true);
+  assert.deepEqual(f.openedUrls, [
+    "chrome-extension://mmlmfjhmonkocbjadbfplnigmagldckm/manage.html",
+    "https://chromewebstore.google.com/detail/playwright-mcp-bridge/mmlmfjhmonkocbjadbfplnigmagldckm",
+  ]);
+  // Unified bridge stays registered in mcp_config.json without exposing token
+  let m = JSON.parse(await fs.readFile(f.mcp, "utf8"));
+  assert.equal(m.mcpServers[SERVER].env.ELECTRON_RUN_AS_NODE, "1");
+  assert.equal(
+    m.mcpServers[SERVER].env.PLAYWRIGHT_MCP_EXTENSION_TOKEN,
+    undefined,
+  );
+  // Saving token immediately takes effect on the next RPC without restarting Antigravity MCP
+  s = await f.broker.perform(
+    "setPlaywrightToken",
+    'export PLAYWRIGHT_MCP_EXTENSION_TOKEN="secret-token-9876"',
+  );
+  assert.equal(s.browser.playwrightTokenSet, true);
+  assert.equal(s.browser.playwrightTokenHint, "••••9876");
+  assert.equal(JSON.stringify(s).includes("secret-token-9876"), false);
+  const tested = await f.broker.perform("testBrowser", true);
+  assert.equal(tested.browser.testStatus.ok, true);
+  assert.equal(tested.browser.testStatus.mode, "playwright");
+  assert.ok(testArgs.args.includes("--close-tabs-on-disconnect"));
+  assert.ok(testArgs.args.includes("--background"));
+  assert.equal(testArgs.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN, "secret-token-9876");
+  // tools/list uses dedicated meta engine without creating a per-conversation tab group
+  const listed = await f.broker.rpc("tools/list", {});
+  assert.deepEqual(
+    listed.tools.map((tool) => tool.name),
+    ["browser_tabs", "browser_click"],
+  );
+  assert.equal(f.playwrightSpawns.length, 1);
+  // First conversation spawns its own blue AGY · H3C tab group
+  await f.broker.rpc("tools/call", {
+    name: "browser_tabs",
+    arguments: { action: "list" },
+  });
+  assert.equal(f.playwrightSpawns.length, 2);
+  const convASpawn = f.playwrightSpawns[1];
+  assert.equal(convASpawn.command, "/opt/homebrew/bin/npx");
+  assert.equal(convASpawn.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN, "secret-token-9876");
+  assert.ok(convASpawn.args.includes("--cdp-timeout"));
+  assert.ok(convASpawn.args.includes("180000"));
+  assert.ok(convASpawn.args.includes("--resume-session"));
+  assert.equal(
+    convASpawn.args[convASpawn.args.indexOf("--session-color") + 1],
+    "blue",
+  );
+  assert.match(
+    convASpawn.args[convASpawn.args.indexOf("--session-name") + 1],
+    /^AGY·H3C Server/,
+  );
+  // Second conversation spawns a separate purple tab group with its own title
+  currentConv = { id: "conv-uni", title: "某大学算力捐赠项目" };
+  await f.broker.rpc("tools/call", {
+    name: "browser_tabs",
+    arguments: { action: "list" },
+  });
+  assert.equal(f.playwrightSpawns.length, 3);
+  const convBSpawn = f.playwrightSpawns[2];
+  assert.equal(
+    convBSpawn.args[convBSpawn.args.indexOf("--session-color") + 1],
+    "purple",
+  );
+  assert.equal(
+    convBSpawn.args[convBSpawn.args.indexOf("--session-name") + 1],
+    "AGY·某大学算力捐赠项目",
+  );
+  // Returning to conversation A reuses its existing session (no extra spawn)
+  currentConv = { id: "conv-h3c", title: "H3C Server Configuration Assistant" };
+  simulateAuthError = true;
+  const authRes = await f.broker.rpc("tools/call", {
+    name: "browser_tabs",
+    arguments: { action: "list" },
+  });
+  assert.equal(f.playwrightSpawns.length, 3);
+  assert.equal(authRes.isError, true);
+  assert.match(authRes.content[0].text, /ask_question/i);
+  // Updating token resets all sessions so next call immediately uses the new token
+  await f.broker.perform("setPlaywrightToken", "next-token-4321");
+  simulateAuthError = false;
+  await f.broker.rpc("tools/call", {
+    name: "browser_tabs",
+    arguments: { action: "list" },
+  });
+  assert.equal(f.playwrightSpawns.length, 4);
+  assert.equal(
+    f.playwrightSpawns[3].env.PLAYWRIGHT_MCP_EXTENSION_TOKEN,
+    "next-token-4321",
+  );
+  // Switching back to debugger retains token and cleanly disables when turned off
+  s = await f.broker.perform("setConnectionMode", "debugger");
+  assert.equal(s.browser.connectionMode, "debugger");
+  assert.equal(s.browser.registered, true);
+  assert.equal(s.browser.playwrightTokenSet, true);
+  await f.broker.perform("setConnectionMode", "playwright");
+  await f.broker.perform("disableBrowser", true);
+  m = JSON.parse(await fs.readFile(f.mcp, "utf8"));
+  assert.equal(m.mcpServers[SERVER], undefined);
+});
+
+test("sliding RPC activity extends idle deadline and manual releaseBrowser disconnects without disabling", async (t) => {
+  const f = await fixture(t, { idleTimeout: 60 });
+  await f.broker.perform("setupBrowser", true);
+  f.setReady();
+  await f.broker.perform("connectBrowser", true);
+  await new Promise(setImmediate);
+  await new Promise((r) => setTimeout(r, 35));
+  await f.broker.rpc("ping", {});
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(f.closed, 0);
+  assert.equal((await f.broker.snapshot()).browser.active, true);
+  const released = await f.broker.perform("releaseBrowser", true);
+  assert.equal(released.browser.enabled, true);
+  assert.equal(released.browser.connected, true);
+  assert.equal(released.browser.active, false);
+  assert.equal(f.closed, 1);
+});
+
+test("stale engine auto-recovers once on transport failure and timeout closes wedged engine", async (t) => {
+  let attempt = 0;
+  const f = await fixture(t, {
+    request: async (method) => {
+      if (method !== "tools/call") return {};
+      attempt++;
+      if (attempt === 1) return { content: [{ type: "text", text: "ok1" }] };
+      if (attempt === 2) throw Error("Browser connection closed.");
+      if (attempt === 3) return { content: [{ type: "text", text: "recovered" }] };
+      if (attempt === 4)
+        throw Error(
+          "Browser request timed out. Check the browser permission prompt.",
+        );
+      return { content: [{ type: "text", text: "fresh" }] };
+    },
+  });
+  await f.broker.perform("setupBrowser", true);
+  f.setReady();
+  await f.broker.rpc("tools/call", { name: "list_pages" });
+  assert.equal(f.created, 1);
+  // Stale engine drops on attempt 2 -> automatically closes & retries on fresh engine (attempt 3)
+  const recovered = await f.broker.rpc("tools/call", { name: "take_snapshot" });
+  assert.equal(recovered.content[0].text, "recovered");
+  assert.equal(f.created, 2);
+  assert.equal(f.closed, 1);
+  assert.equal((await f.broker.snapshot()).browser.active, true);
+  // Timeout on attempt 4 closes the wedged engine so attempt 5 spawns cleanly
+  await assert.rejects(
+    f.broker.rpc("tools/call", { name: "take_snapshot" }),
+    /timed out/,
+  );
+  assert.equal(f.closed, 2);
+  const fresh = await f.broker.rpc("tools/call", { name: "take_snapshot" });
+  assert.equal(fresh.content[0].text, "fresh");
+  assert.equal(f.created, 3);
+});
+
+test("testBrowser reports failure details in Playwright mode and clears status on token change", async (t) => {
+  const f = await fixture(t, {
+    testPlaywright: async () => ({
+      ok: false,
+      error: "Extension token mismatch.",
+    }),
+  });
+  await f.broker.perform("setupBrowser", true);
+  await f.broker.perform("setConnectionMode", "playwright");
+  await f.broker.perform("setPlaywrightToken", "bad-token-1111");
+  const failed = await f.broker.perform("testBrowser", true);
+  assert.equal(failed.browser.testStatus.ok, false);
+  assert.equal(failed.browser.testStatus.error, "Extension token mismatch.");
+  const cleared = await f.broker.perform("setPlaywrightToken", "");
+  assert.equal(cleared.browser.testStatus, null);
 });

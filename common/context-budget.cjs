@@ -664,6 +664,64 @@ function computeInstructionTokensFromGroups(tokenGroups, usedTokens) {
   return instructions > 0 ? instructions : null;
 }
 
+function computeInstructionBreakdownFromGroups(tokenGroups) {
+  if (!Array.isArray(tokenGroups) || !tokenGroups.length) return null;
+  let baseTokens = 0;
+  let toolTokens = 0;
+  let ruleTokens = 0;
+  let hasBreakdown = false;
+  for (const g of tokenGroups) {
+    if (!g || typeof g !== 'object') continue;
+    const n = Number(g.numTokens ?? g.num_tokens ?? g.tokens ?? 0);
+    if (!Number.isFinite(n) || n <= 0) continue;
+    const type = g.type;
+    const typeStr = typeof type === 'string' ? type.trim() : '';
+    const nameStr = typeof g.name === 'string' ? g.name.trim() : '';
+    const label = `${typeStr} ${nameStr}`.trim();
+    if (
+      type === 7 ||
+      typeStr === 'CHAT_MESSAGES' ||
+      typeStr === 'TOKEN_TYPE_CHAT_MESSAGES' ||
+      /^(?:chat|conversation|messages)$/i.test(nameStr)
+    ) {
+      continue;
+    }
+    hasBreakdown = true;
+    if (
+      type === 2 ||
+      type === 3 ||
+      /(?:tool|mcp|function|declaration)/i.test(label)
+    ) {
+      toolTokens += n;
+    } else if (
+      type === 4 ||
+      type === 5 ||
+      type === 6 ||
+      /(?:rule|skill|workflow|memory|user_rule|workspace|guideline)/i.test(label)
+    ) {
+      ruleTokens += n;
+    } else {
+      baseTokens += n;
+    }
+  }
+  if (!hasBreakdown) return null;
+  const base = Math.round(baseTokens);
+  const tools = Math.round(toolTokens);
+  const rules = Math.round(ruleTokens);
+  const total = base + tools + rules;
+  if (!(total > 0)) return null;
+  return {
+    toolsCount: 0,
+    mcpCount: 0,
+    rulesCount: 0,
+    baseTokens: base,
+    toolTokens: tools,
+    ruleTokens: rules,
+    tokens: total,
+    source: 'native',
+  };
+}
+
 function extractUsageFromObject(obj, depth = 0, seen = new Set()) {
   if (!obj || typeof obj !== 'object' || depth > 6 || seen.has(obj)) return null;
   seen.add(obj);
@@ -788,14 +846,30 @@ function extractUsageFromObject(obj, depth = 0, seen = new Set()) {
   );
   const freeTokens = pickPos('freeTokens', 'free_tokens', 'remainingTokens', 'remaining_tokens', 'free');
   const toolTokensSum = sumToolTokensValue(obj.toolTokens ?? obj.tool_tokens);
+  const rawTokenGroups = obj.tokenGroups ?? obj.token_groups;
+  const groupBreakdown = computeInstructionBreakdownFromGroups(rawTokenGroups);
   const groupInstructionTokens =
     rawSystemTokens === null && toolTokensSum === 0
-      ? computeInstructionTokensFromGroups(obj.tokenGroups ?? obj.token_groups, usedTokens)
+      ? (computeInstructionTokensFromGroups(rawTokenGroups, usedTokens) ?? (groupBreakdown ? groupBreakdown.tokens : null))
       : null;
   const systemTokens =
     rawSystemTokens !== null || toolTokensSum > 0
       ? (rawSystemTokens || 0) + toolTokensSum
       : groupInstructionTokens;
+  const systemBreakdown =
+    groupBreakdown ||
+    (rawSystemTokens !== null && toolTokensSum > 0
+      ? {
+          toolsCount: 0,
+          mcpCount: 0,
+          rulesCount: 0,
+          baseTokens: rawSystemTokens,
+          toolTokens: toolTokensSum,
+          ruleTokens: 0,
+          tokens: rawSystemTokens + toolTokensSum,
+          source: 'native',
+        }
+      : null);
   const derivedLimit =
     maxContextTokens === null && usedTokens !== null && freeTokens !== null && usedTokens + freeTokens >= 10000
       ? usedTokens + freeTokens
@@ -818,6 +892,7 @@ function extractUsageFromObject(obj, depth = 0, seen = new Set()) {
       ...(resolvedLimit !== null && resolvedLimit >= 10000 ? { ceiling: resolvedLimit } : {}),
       ...(compactionThreshold !== null && compactionThreshold >= 10000 ? { compactionThreshold } : {}),
       ...(systemTokens !== null && systemTokens > 0 ? { systemTokens } : {}),
+      ...(systemBreakdown ? { systemBreakdown } : {}),
       ...(lastStepIndex !== null ? { lastStepIndex } : {}),
     };
   }
@@ -1396,6 +1471,10 @@ function readNativeContextData(doc = document, activeModel = null, convKey = '',
     fiberUsage?.systemTokens ??
     panelUsage?.systemTokens ??
     null;
+  const systemBreakdown =
+    fiberUsage?.systemBreakdown ??
+    panelUsage?.systemBreakdown ??
+    null;
   const percentage = domUsage?.percentage ?? panelUsage?.percentage ?? null;
 
   return {
@@ -1404,6 +1483,7 @@ function readNativeContextData(doc = document, activeModel = null, convKey = '',
     ...(ceiling !== null ? { ceiling } : {}),
     ...(compactionThreshold !== null ? { compactionThreshold } : {}),
     ...(systemTokens !== null ? { systemTokens } : {}),
+    ...(systemBreakdown ? { systemBreakdown } : {}),
     ...(percentage !== null ? { percentage } : {}),
     ...(fiberUsage?.lastStepIndex !== undefined ? { lastStepIndex: fiberUsage.lastStepIndex } : {}),
     ...(catalogLimits ? { catalogLimits } : {}),
@@ -2146,7 +2226,12 @@ function extractConversationStats(doc = document, storage = undefined) {
   entry.maxCodeChars = codeChars;
 
   const systemBaselineRaw = estimateSystemBaseline(doc);
-  const systemBaseline = (systemBaselineRaw && systemBaselineRaw.tokens > 0) ? systemBaselineRaw : (entry.systemBaseline || systemBaselineRaw);
+  const nativeBreakdown = nativeData?.systemBreakdown?.tokens > 0 ? nativeData.systemBreakdown : null;
+  const systemBaseline =
+    nativeBreakdown ||
+    (systemBaselineRaw && systemBaselineRaw.tokens > 0
+      ? systemBaselineRaw
+      : entry.systemBaseline || systemBaselineRaw);
   const systemTokens = nativeData?.systemTokens > 0
     ? nativeData.systemTokens
     : Math.max(systemBaselineRaw?.tokens || 0, entry.systemTokens || 0);

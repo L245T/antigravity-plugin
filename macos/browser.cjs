@@ -2,7 +2,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
-const { execFile } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const { promisify } = require("node:util");
 const run = promisify(execFile);
 const { BROWSERS } = require("../common/browser-setup.cjs");
@@ -72,4 +72,56 @@ async function detect({
   };
 }
 
-module.exports = { detect, BUNDLE_IDS };
+async function openUrl(
+  id,
+  url,
+  {
+    env = process.env,
+    home = os.homedir(),
+    roots = ["/Applications", path.join(home, "Applications")],
+    command = run,
+    spawnProcess = spawn,
+  } = {},
+) {
+  const spec = BROWSERS.find((b) => b.id === id);
+  if (!spec) throw Error("Unsupported browser.");
+  const executable = await executableFor(spec, { roots });
+  if (executable) {
+    const clean = { ...env };
+    delete clean.ELECTRON_RUN_AS_NODE;
+    delete clean.NODE_OPTIONS;
+    const child = spawnProcess(executable, [url], {
+      env: clean,
+      detached: true,
+      stdio: "ignore",
+    });
+    await new Promise((r, j) => {
+      child.once("spawn", r);
+      child.once("error", j);
+    });
+    child.unref();
+    const bundle = BUNDLE_IDS[id];
+    if (bundle) {
+      await command("/usr/bin/open", ["-b", bundle], {
+        env,
+        timeout: 3000,
+      }).catch(() => {});
+    }
+    return true;
+  }
+  const bundle = BUNDLE_IDS[id];
+  if (!bundle) throw Error("Browser executable not found.");
+  await command("/usr/bin/open", ["-b", bundle, url], {
+    env,
+    timeout: 5000,
+  });
+  return true;
+}
+
+async function openDebug(id, options = {}) {
+  const spec = BROWSERS.find((b) => b.id === id);
+  if (!spec) throw Error("Unsupported browser.");
+  return openUrl(id, spec.debugUrl, options);
+}
+
+module.exports = { detect, openDebug, openUrl, BUNDLE_IDS };

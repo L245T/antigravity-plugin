@@ -122,9 +122,23 @@ test("context popup has a coherent breakdown, expandable details and responsive 
   await expect(popup.locator(".agpa-context-free")).toContainText("~922k");
   await expect(popup.locator(".agpa-context-breakdown")).toBeHidden();
   await popup.screenshot({ path: "output/context-window-preview.png" });
+  const detailsToggle = popup.locator("[data-agpa-details-toggle]");
+  await expect(detailsToggle).toHaveAttribute("aria-expanded", "false");
   await popup.getByText("Usage details", { exact: true }).click();
+  await expect(popup.locator(".agpa-context-breakdown")).toBeHidden();
+  await detailsToggle.click();
+  await expect(detailsToggle).toHaveAttribute("aria-expanded", "true");
   await expect(popup.locator(".agpa-context-breakdown")).toBeVisible();
   await expect(popup.locator(".agpa-context-breakdown")).toContainText("~50k");
+  await expect(popup.locator(".agpa-context-breakdown")).toContainText(
+    "Instructions and tools:",
+  );
+  await expect(popup.locator(".agpa-context-breakdown")).toContainText(
+    "~2k tok",
+  );
+  await expect(popup.locator(".agpa-context-breakdown")).not.toContainText(
+    "Unavailable",
+  );
   await page.setViewportSize({ width: 280, height: 380 });
   await page.evaluate(() => {
     document.querySelector(".fixture-footer").style.width = "240px";
@@ -134,7 +148,7 @@ test("context popup has a coherent breakdown, expandable details and responsive 
   await expect(pill).toBeFocused();
   await expect(pill).toHaveAttribute("aria-expanded", "false");
   await pill.click();
-  await popup.getByText("Usage details", { exact: true }).click();
+  await popup.locator("[data-agpa-details-toggle]").click();
   await expect
     .poll(async () => {
       const box = await popup.boundingBox();
@@ -437,11 +451,105 @@ test("compacted responses show an end marker and clicking the wheel lists compac
   const pill = page.locator("[data-agpa-context-budget]");
   await pill.click();
   const popup = page.getByRole("dialog", { name: "Context window" });
+  const toggle = popup.locator("[data-agpa-compactions-toggle]");
+  await expect(toggle).toHaveText("Compacted 1×");
+  await expect(popup.locator(".agpa-context-compacted-badge")).toHaveCount(0);
   const chips = popup.locator(".agpa-context-compaction-chip");
+  await expect(chips).toHaveCount(0);
+  await toggle.click();
   await expect(chips).toHaveCount(1);
   await expect(chips.first()).toHaveText("#2");
   await chips.first().click();
   await expect(popup).toHaveCount(0);
+});
+
+test("many compacted turns collapse by default under the count pill and expand flush-left in ascending order", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.evaluate(() => {
+    history.replaceState(null, "", "/c/compactions-many");
+    globalThis.__AGContextBudget.hydrateFromTranscript("/c/compactions-many", {
+      maxTurns: 170,
+      apiTokens: 443500,
+      inputTokens: 3100,
+      cacheReadTokens: 438500,
+      outputTokens: 1900,
+      compactions: [
+        165, 11, 25, 32, 50, 63, 74, 78, 91, 110, 126, 138, 152,
+      ].map((turn) => ({ turn, count: 1 })),
+    });
+  });
+
+  await page.locator("[data-agpa-context-budget]").click();
+  const popup = page.getByRole("dialog", { name: "Context window" });
+  const chips = popup.locator(".agpa-context-compaction-chip");
+  const toggle = popup.locator("[data-agpa-compactions-toggle]");
+
+  // Collapsed by default: count pill sits on the Compacted turns row, not the top header
+  await expect(popup.locator(".agpa-context-compacted-badge")).toHaveCount(0);
+  await expect(chips).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toHaveText("Compacted 13×");
+
+  // Expanding reveals all 13 compacted turns flush-left in ascending order (#11 .. #165)
+  await toggle.click();
+  await expect(chips).toHaveCount(13);
+  await expect(chips.first()).toHaveText("#11");
+  await expect(chips.last()).toHaveText("#165");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toHaveText("Compacted 13×");
+  const rowBox = await popup.locator(".agpa-context-compactions").boundingBox();
+  const firstChipBox = await chips.first().boundingBox();
+  expect(Math.abs(firstChipBox.x - rowBox.x)).toBeLessThanOrEqual(2);
+
+  // Collapsing hides the chip list again
+  await toggle.click();
+  await expect(chips).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+  // Usage details toggle sits right-aligned directly below the compacted turns toggle
+  const detailsToggle = popup.locator("[data-agpa-details-toggle]");
+  const compToggleBox = await toggle.boundingBox();
+  const detailsToggleBox = await detailsToggle.boundingBox();
+  expect(
+    Math.abs(
+      compToggleBox.x +
+        compToggleBox.width -
+        (detailsToggleBox.x + detailsToggleBox.width),
+    ),
+  ).toBeLessThanOrEqual(2);
+
+  // Native instruction breakdown renders exact system prompt / tools / rules without "Unavailable"
+  await page.evaluate(() => {
+    const rules = globalThis.__AGPA_CONTEXT_BUDGET__;
+    const orig = rules.extractConversationStats;
+    rules.extractConversationStats = (doc) => ({
+      ...orig(doc),
+      systemTokens: 27200,
+      systemBaseline: {
+        baseTokens: 12000,
+        toolTokens: 13700,
+        ruleTokens: 1500,
+        tokens: 27200,
+        source: "native",
+      },
+    });
+    globalThis.__AGContextBudget.refresh();
+  });
+  await page.keyboard.press("Escape");
+  await page.locator("[data-agpa-context-budget]").click();
+  const refreshedPopup = page.getByRole("dialog", { name: "Context window" });
+  await refreshedPopup.locator("[data-agpa-details-toggle]").click();
+  const breakdown = refreshedPopup.locator(".agpa-context-breakdown");
+  await expect(breakdown).toBeVisible();
+  await expect(breakdown).toContainText("System prompt:");
+  await expect(breakdown).toContainText("~12k tok");
+  await expect(breakdown).toContainText("Tools:");
+  await expect(breakdown).toContainText("~13.7k tok");
+  await expect(breakdown).toContainText("Rules:");
+  await expect(breakdown).toContainText("~1.5k tok");
+  await expect(breakdown).not.toContainText("Unavailable");
 });
 
 test("speed pill displays live tok/s and opens session stats throughput sparkline", async ({
@@ -554,6 +662,17 @@ test("speed pill displays live tok/s and opens session stats throughput sparklin
       scrollLeft: el.scrollLeft,
     }));
   expect(scrollMetrics.scrollWidth).toBeGreaterThan(scrollMetrics.clientWidth);
+  const moreToggle = dialog.locator("[data-agpa-more-stats-toggle]");
+  await expect(dialog.locator(".agpa-context-breakdown")).toBeHidden();
+  await expect(moreToggle).toHaveAttribute("aria-expanded", "false");
+  await dialog.getByText("More stats", { exact: true }).click();
+  await expect(dialog.locator(".agpa-context-breakdown")).toBeHidden();
+  await moreToggle.click();
+  await expect(moreToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(dialog.locator(".agpa-context-breakdown")).toBeVisible();
+  await expect(dialog.locator(".agpa-context-breakdown")).toContainText(
+    "Model time",
+  );
 
   // Clamps gauge at max scale 110 tok/s
   await page.evaluate(() => {

@@ -1,7 +1,7 @@
 /* Browser choice and native consent; automation is provided by Chrome DevTools MCP. */
 (() => {
   "use strict";
-  const VERSION = "1.9.6";
+  const VERSION = "1.9.20";
   if (globalThis.__AGCompanion?.version === VERSION) return;
   globalThis.__AGCompanion?.destroy();
   const i18n = globalThis.__AGPAI18n,
@@ -16,6 +16,7 @@
     section,
     signature = "",
     busy = false,
+    testing = false,
     error = "",
     polling = false,
     destroyed = false;
@@ -46,13 +47,19 @@
     b.addEventListener("click", click);
     return b;
   }
-  function manualBrowserSetup(url) {
+  function manualBrowserSetup(
+    url,
+    label = "Browser settings address",
+    onOpen = null,
+  ) {
     const address = node("input", {
       type: "text",
       value: url,
       readonly: "",
-      "aria-label": i18n.t("Browser settings address"),
+      "aria-label": i18n.t(label),
     });
+    const actions = [];
+    if (onOpen) actions.push(button("Open", onOpen));
     const copy = button("Copy", async () => {
       try {
         await navigator.clipboard.writeText(url);
@@ -62,7 +69,39 @@
         address.select();
       }
     });
-    return node("div", { class: "agpa-comp-browser-address" }, address, copy);
+    actions.push(copy);
+    return node(
+      "div",
+      { class: "agpa-comp-browser-address" },
+      address,
+      ...actions,
+    );
+  }
+  function createModeSwitch(mode) {
+    const group = node("div", {
+      class: "agpa-comp-segmented",
+      role: "radiogroup",
+      "aria-label": i18n.t("Connection mode"),
+      "data-agpa-browser-mode": "",
+    });
+    for (const [id, label] of [
+      ["debugger", "Remote debugging"],
+      ["playwright", "Playwright MCP"],
+    ]) {
+      const option = node("button", {
+        type: "button",
+        role: "radio",
+        class: "agpa-comp-segment",
+        "aria-checked": String(mode === id),
+        "data-mode": id,
+        text: label,
+      });
+      option.addEventListener("click", () => {
+        if (mode !== id) act("setConnectionMode", id);
+      });
+      group.append(option);
+    }
+    return group;
   }
   function request(action, value = true) {
     return new Promise((resolve, reject) => {
@@ -105,6 +144,20 @@
       polling = false;
     }
   }
+  async function runBrowserTest() {
+    if (busy || testing || destroyed) return;
+    testing = true;
+    error = "";
+    render();
+    try {
+      accept(await request("testBrowser", true));
+    } catch (e) {
+      error = e.message;
+    } finally {
+      testing = false;
+      render();
+    }
+  }
   async function act(action, value = true) {
     if (busy) return;
     const previousEngineVersion = state.browser.engineVersion;
@@ -114,15 +167,30 @@
     busy = true;
     error = "";
     render();
+    let shouldAutoTest = false;
     try {
       accept(await request(action, value));
       if (
-        ["setupBrowser", "disableBrowser", "selectBrowser"].includes(action) ||
+        [
+          "setupBrowser",
+          "disableBrowser",
+          "selectBrowser",
+          "setConnectionMode",
+          "setPlaywrightToken",
+        ].includes(action) ||
         previousEngineVersion !== state.browser.engineVersion
       )
         await globalThis.__AGNativeMcp
           ?.refresh("antigravity-plugin-browser")
           .catch(() => {});
+      if (
+        action === "setPlaywrightToken" &&
+        typeof value === "string" &&
+        value.trim() &&
+        state.browser?.enabled &&
+        state.browser?.connectionMode === "playwright"
+      )
+        shouldAutoTest = true;
     } catch (e) {
       error = e.message;
     } finally {
@@ -130,9 +198,156 @@
       render();
       if (focus) section?.querySelector("[data-agpa-browser-toggle]")?.focus();
     }
+    if (shouldAutoTest) await runBrowserTest();
+  }
+  function richText(key, cls = "") {
+    const p = node("p", cls ? { class: cls } : {});
+    const translated = i18n.t(key);
+    const parts = String(translated).split(/(\*\*[^*]+\*\*)/g);
+    for (const part of parts) {
+      if (!part) continue;
+      if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+        const strong = document.createElement("strong");
+        strong.textContent = part.slice(2, -2);
+        p.append(strong);
+      } else {
+        p.append(document.createTextNode(part));
+      }
+    }
+    return p;
+  }
+  function inlineAction(label, onClick) {
+    const b = node("button", {
+      type: "button",
+      class: "agpa-comp-inline-action",
+      text: label,
+    });
+    b.addEventListener("click", onClick);
+    return b;
+  }
+  function buildPlaywrightStatusRow(b) {
+    const runtimeOk = b.playwrightRuntimeAvailable !== false;
+    const configured = runtimeOk && !!b.playwrightTokenSet && !!b.registered;
+    const ts = b.testStatus?.mode === "playwright" ? b.testStatus : null;
+    const connState = !runtimeOk
+      ? "permission"
+      : !configured
+        ? "permission"
+        : testing
+          ? "connecting"
+          : ts
+            ? ts.ok
+              ? "ready"
+              : "permission"
+            : "ready";
+    const testState = testing
+      ? "testing"
+      : ts
+        ? ts.ok
+          ? "passed"
+          : "failed"
+        : "idle";
+    const iconClass = !runtimeOk || !configured
+      ? "pending"
+      : testing
+        ? "agpa-comp-spinner"
+        : ts
+          ? ts.ok
+            ? "passed"
+            : "failed"
+          : "passed";
+    const iconText = !runtimeOk || !configured
+      ? "●"
+      : testing
+        ? ""
+        : ts
+          ? ts.ok
+            ? "✓"
+            : "✕"
+          : "✓";
+    const title = !runtimeOk
+      ? "Node.js (npx) required"
+      : !configured
+        ? "Extension token required"
+        : testing
+          ? "Testing browser call…"
+          : ts
+            ? ts.ok
+              ? "Ready · Call succeeded"
+              : "Call failed"
+            : "Configured (on demand)";
+    const descNode = !runtimeOk
+      ? node("p", {
+          class: "agpa-comp-muted",
+          text: "Install Node.js so Antigravity can run Playwright MCP Bridge automatically.",
+        })
+      : !configured
+        ? node("p", {
+            class: "agpa-comp-muted",
+            text: "Open Playwright MCP Bridge in Chrome and paste its token below to finish setup.",
+          })
+        : testing
+          ? node("p", {
+              class: "agpa-comp-muted",
+              text: "Verifying that Antigravity can invoke your browser.",
+            })
+          : ts && !ts.ok
+            ? node(
+                "p",
+                { class: "agpa-comp-muted agpa-comp-error" },
+                document.createTextNode(
+                  ts.error || i18n.t("Could not reach the browser."),
+                ),
+              )
+            : node("p", {
+                class: "agpa-comp-muted",
+                text: "Connects on demand for each browser task without repeated approval prompts.",
+              });
+    const actions = [];
+    if (!configured && b.playwrightStoreUrl) {
+      actions.push(
+        button("Chrome Web Store", () => act("openPlaywrightStore")),
+      );
+    }
+    if (configured) {
+      const testBtn = button(
+        testing ? "Testing…" : "Test connection",
+        () => runBrowserTest(),
+      );
+      testBtn.setAttribute("data-agpa-browser-test", "");
+      actions.push(testBtn);
+    }
+    return node(
+      "div",
+      {
+        class: "agpa-comp-connection",
+        role: "status",
+        "data-agpa-browser-connection": connState,
+        "data-agpa-browser-test-row": testState,
+      },
+      node(
+        "div",
+        { class: "agpa-comp-status-copy" },
+        node(
+          "div",
+          { class: "agpa-comp-status-heading" },
+          node("span", {
+            "aria-hidden": "true",
+            class: iconClass,
+            text: iconText,
+          }),
+          node("strong", { text: title }),
+        ),
+        descNode,
+      ),
+      ...(actions.length
+        ? [node("div", { class: "agpa-comp-actions" }, ...actions)]
+        : []),
+    );
   }
   function render() {
     if (destroyed) return;
+    if (style && !style.isConnected) document.head.append(style);
     const host = globalThis.__AGSettingsNavigation?.getPage("browser");
     if (!host) return;
     if (section?.parentElement !== host) {
@@ -146,15 +361,19 @@
     }
     if (!globalThis.__AGSettingsNavigation.isOpen("browser")) return;
     const b = state.browser,
-      key = JSON.stringify([b, busy, error, loaded, i18n.language]);
+      key = JSON.stringify([b, busy, testing, error, loaded, i18n.language]);
     if (signature === key) return;
     signature = key;
     const pickerWasOpen =
       section
         .querySelector("[data-agpa-browser-trigger]")
         ?.getAttribute("aria-expanded") === "true";
-    // Polling never destroys an open keyboard/pointer menu.
-    if (pickerWasOpen && !busy) {
+    const tokenInput = section.querySelector("[data-agpa-playwright-token]");
+    const editingToken =
+      !!tokenInput &&
+      (document.activeElement === tokenInput || !!tokenInput.value.trim());
+    // Polling never destroys an open keyboard/pointer menu or an in-progress token paste.
+    if ((pickerWasOpen || editingToken) && !busy) {
       signature = "";
       return;
     }
@@ -189,108 +408,301 @@
       ),
     ];
     if (loaded && b.enabled) {
-      const available = b.available || [];
-      if (available.length) {
-        const picker = createPicker({
-          items: available,
-          value: b.selectedBrowser,
-          icons,
-          label: i18n.t("Your browser"),
-          onChange: (id) => act("selectBrowser", id),
-        });
-        content.push(
+      const mode = b.connectionMode === "playwright" ? "playwright" : "debugger";
+      content.push(
+        node(
+          "div",
+          { class: "agpa-comp-mode-section" },
           node(
             "div",
-            { class: "agpa-comp-browser-choice" },
-            node("span", { text: "Your browser" }),
-            picker,
+            { class: "agpa-comp-browser-choice agpa-comp-mode-header" },
+            node(
+              "div",
+              { class: "agpa-comp-mode-title" },
+              node("span", { text: "Connection mode" }),
+              node("span", {
+                class: "agpa-comp-recommend-badge",
+                text: "Playwright recommended",
+              }),
+            ),
+            createModeSwitch(mode),
           ),
+          node(
+            "div",
+            { class: "agpa-comp-mode-notes" },
+            richText(
+              "**Remote debugging**: requires browser debugging enabled and re-prompts after idle disconnects.",
+              "agpa-comp-mode-hint",
+            ),
+            richText(
+              "**Playwright extension**: configure token once to **connect on demand without repeated prompts** and **isolate tab groups per conversation**.",
+              "agpa-comp-mode-hint",
+            ),
+          ),
+        ),
+      );
+      if (mode === "playwright") {
+        const tokenField = node("input", {
+          type: "password",
+          autocomplete: "off",
+          spellcheck: "false",
+          "data-agpa-playwright-token": "",
+          "aria-label": i18n.t("Extension token"),
+          placeholder: b.playwrightTokenSet
+            ? i18n.t("Saved ({hint}) — paste to replace", {
+                hint: b.playwrightTokenHint || "••••",
+              })
+            : i18n.t("Paste PLAYWRIGHT_MCP_EXTENSION_TOKEN"),
+        });
+        const saveToken = () => {
+          const raw = tokenField.value.trim();
+          if (!raw) {
+            tokenField.focus();
+            return;
+          }
+          tokenField.value = "";
+          act("setPlaywrightToken", raw);
+        };
+        tokenField.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            saveToken();
+          }
+        });
+        const saveBtn = button(
+          "Save",
+          saveToken,
+          b.playwrightTokenSet ? "" : "primary",
         );
-      }
-      if (!b.engineAvailable)
-        content.push(
-          node("p", {
-            class: "agpa-comp-notice",
-            text: "Update Antigravity to use its bundled browser tools.",
-          }),
-        );
-      else if (!available.length)
-        content.push(
-          node("p", {
-            class: "agpa-comp-notice",
-            text: "Install a Chromium-based browser, then reopen these settings.",
-          }),
-        );
-      else {
-        const manual =
-          b.platform === "win32" && !b.debugging && !b.connecting && b.debugUrl;
-        const label = b.connected
-          ? b.active === false
-            ? "Ready when needed"
-            : "Connected"
-          : b.connecting
-            ? "Connecting to your browser…"
-            : "Browser permission";
-        const description = b.connected
-          ? b.active === false
-            ? "Browser control has been released. Antigravity reconnects when you use a browser tool; your browser may ask you to approve again."
-            : "Antigravity is connected. Control is released after the task or after one minute without browser operations."
-          : b.connecting
-            ? "Approve the connection prompts in all browser windows, profiles and installed web apps (PWAs). The first connection may take longer while existing tabs are prepared."
-            : b.error === "browserPermission"
-              ? "Could not finish connecting. Check the browser permission prompt, then try again."
-              : manual
-                ? "Paste this address into your browser. Open Remote debugging and turn on Allow remote debugging for this browser instance."
-                : b.debugging && b.platform === "win32"
-                  ? "Select Connect browser, then approve the request in your browser."
-                  : "Open your browser’s remote-debugging page, turn on Allow remote debugging, and approve the browser’s connection prompt. This page updates automatically.";
-        const connectAction =
-          !manual && !b.connected
-            ? button(
-                b.connecting ? "Connecting…" : "Connect browser",
-                () => act("connectBrowser"),
-                "primary agpa-comp-connect",
-              )
-            : null;
+        const tokenActions = [saveBtn];
+        if (b.playwrightTokenSet)
+          tokenActions.push(
+            button("Clear", () => {
+              tokenField.value = "";
+              act("setPlaywrightToken", "");
+            }),
+          );
+        const helperLinks = [];
+        if (b.playwrightStatusUrl) {
+          helperLinks.push(
+            inlineAction("Open manage page", () => act("openPlaywrightPage")),
+          );
+          const copyLink = inlineAction("Copy URL", async () => {
+            try {
+              await navigator.clipboard.writeText(b.playwrightStatusUrl);
+              i18n.set(copyLink, "Copied");
+            } catch {}
+          });
+          helperLinks.push(copyLink);
+        }
         content.push(
           node(
             "div",
             {
-              class: "agpa-comp-connection",
-              role: "status",
-              "data-agpa-browser-connection": b.connected
-                ? "ready"
-                : b.connecting
-                  ? "connecting"
-                  : "permission",
+              class: "agpa-comp-stack",
+              "data-agpa-playwright-token-row": "",
             },
-            node("span", {
-              "aria-hidden": "true",
-              class: b.connected
-                ? "passed"
-                : b.connecting
-                  ? "agpa-comp-spinner"
-                  : "pending",
-              text: b.connected ? "✓" : b.connecting ? "" : "●",
-            }),
             node(
               "div",
-              {},
-              node("strong", { text: label }),
-              node("p", { class: "agpa-comp-muted", text: description }),
+              { class: "agpa-comp-label-row" },
+              node("span", {
+                class: "agpa-comp-muted",
+                text: "Extension token",
+              }),
+              ...(helperLinks.length
+                ? [node("div", { class: "agpa-comp-inline-links" }, ...helperLinks)]
+                : []),
             ),
-            ...(connectAction ? [connectAction] : []),
+            node(
+              "div",
+              { class: "agpa-comp-browser-address" },
+              tokenField,
+              ...tokenActions,
+            ),
           ),
         );
-        if (manual) content.push(manualBrowserSetup(b.debugUrl));
-        if (b.connected)
+        content.push(buildPlaywrightStatusRow(b));
+      } else {
+        const available = b.available || [];
+        if (available.length) {
+          const picker = createPicker({
+            items: available,
+            value: b.selectedBrowser,
+            icons,
+            label: i18n.t("Your browser"),
+            onChange: (id) => act("selectBrowser", id),
+          });
+          content.push(
+            node(
+              "div",
+              { class: "agpa-comp-browser-choice" },
+              node("span", { text: "Your browser" }),
+              picker,
+            ),
+          );
+        }
+        if (!b.engineAvailable)
           content.push(
             node("p", {
-              class: "agpa-comp-muted",
-              text: "Ask Antigravity: Use my connected browser to compare two open pages and summarize their differences.",
+              class: "agpa-comp-notice",
+              text: "Update Antigravity to use its bundled browser tools.",
             }),
           );
+        else if (!available.length)
+          content.push(
+            node("p", {
+              class: "agpa-comp-notice",
+              text: "Install a Chromium-based browser, then reopen these settings.",
+            }),
+          );
+        else {
+          const manual =
+            b.platform === "win32" && !b.debugging && !b.connecting && b.debugUrl;
+          const ts = b.testStatus?.mode === "debugger" ? b.testStatus : null;
+          const label = b.connected
+            ? testing
+              ? "Testing browser call…"
+              : ts
+                ? ts.ok
+                  ? b.active === false
+                    ? "Ready when needed"
+                    : "Ready · Call succeeded"
+                  : "Call failed"
+                : b.active === false
+                  ? "Ready when needed"
+                  : "Connected"
+            : b.connecting
+              ? "Connecting to your browser…"
+              : "Browser permission";
+          const descNode =
+            b.connected && ts && !ts.ok && !testing
+              ? node(
+                  "p",
+                  { class: "agpa-comp-muted agpa-comp-error" },
+                  document.createTextNode(
+                    ts.error || i18n.t("Could not reach the browser."),
+                  ),
+                )
+              : node("p", {
+                  class: "agpa-comp-muted",
+                  text: b.connected
+                    ? testing
+                      ? "Verifying that Antigravity can invoke your browser."
+                      : b.active === false
+                        ? "Browser control has been released. Antigravity reconnects automatically on the next browser task, or you can reconnect now."
+                        : "Antigravity is connected and stays ready across tasks. Control is released manually or after 5 minutes without browser operations."
+                    : b.connecting
+                      ? "Approve the connection prompts in all browser windows, profiles and installed web apps (PWAs). The first connection may take longer while existing tabs are prepared."
+                      : b.error === "browserPermission"
+                        ? "Could not finish connecting. Check the browser permission prompt, then try again."
+                        : manual
+                          ? "Paste this address into your browser. Open Remote debugging and turn on Allow remote debugging for this browser instance."
+                          : b.debugging && b.platform === "win32"
+                            ? "Select Connect browser, then approve the request in your browser."
+                            : "Open your browser’s remote-debugging page, turn on Allow remote debugging, and approve the browser’s connection prompt. This page updates automatically.",
+                });
+          const actions = [];
+          if (b.connected) {
+            const testBtn = button(
+              testing ? "Testing…" : "Test connection",
+              () => runBrowserTest(),
+            );
+            testBtn.setAttribute("data-agpa-browser-test", "");
+            actions.push(testBtn);
+            actions.push(
+              b.active === false
+                ? button("Reconnect", () => act("connectBrowser"))
+                : button("Disconnect", () => act("releaseBrowser")),
+            );
+          } else if (!manual) {
+            actions.push(
+              button(
+                b.connecting ? "Connecting…" : "Connect browser",
+                () => act("connectBrowser"),
+                "primary",
+              ),
+            );
+          }
+          const iconClass =
+            b.connected && testing
+              ? "agpa-comp-spinner"
+              : b.connected && ts && !ts.ok
+                ? "failed"
+                : b.connected
+                  ? "passed"
+                  : b.connecting
+                    ? "agpa-comp-spinner"
+                    : "pending";
+          const iconText =
+            b.connected && testing
+              ? ""
+              : b.connected && ts && !ts.ok
+                ? "✕"
+                : b.connected
+                  ? "✓"
+                  : b.connecting
+                    ? ""
+                    : "●";
+          content.push(
+            node(
+              "div",
+              {
+                class: "agpa-comp-connection",
+                role: "status",
+                "data-agpa-browser-connection": b.connected
+                  ? "ready"
+                  : b.connecting
+                    ? "connecting"
+                    : "permission",
+                ...(b.connected
+                  ? {
+                      "data-agpa-browser-test-row": testing
+                        ? "testing"
+                        : ts
+                          ? ts.ok
+                            ? "passed"
+                            : "failed"
+                          : "idle",
+                    }
+                  : {}),
+              },
+              node(
+                "div",
+                { class: "agpa-comp-status-copy" },
+                node(
+                  "div",
+                  { class: "agpa-comp-status-heading" },
+                  node("span", {
+                    "aria-hidden": "true",
+                    class: iconClass,
+                    text: iconText,
+                  }),
+                  node("strong", { text: label }),
+                ),
+                descNode,
+              ),
+              ...(actions.length
+                ? [node("div", { class: "agpa-comp-actions" }, ...actions)]
+                : []),
+            ),
+          );
+          if (manual) content.push(manualBrowserSetup(b.debugUrl));
+        }
       }
+      content.push(
+        node(
+          "div",
+          { class: "agpa-comp-tip", "data-agpa-browser-tip": "" },
+          node("span", {
+            class: "agpa-comp-tip-badge",
+            text: "Tip",
+          }),
+          node("p", {
+            class: "agpa-comp-tip-text",
+            text: "Agents may still default to the built-in browser. To use your external browser and existing logins, specify “use my external browser” or “use my Chrome” in your prompt.",
+          }),
+        ),
+      );
     }
     if (!loaded)
       content.push(node("p", { class: "agpa-comp-muted", text: "Checking…" }));
@@ -309,9 +721,13 @@
     section.replaceChildren(...content);
     for (const n of section.querySelectorAll("button"))
       n.disabled =
-        busy || !loaded || (b.connecting && n.classList.contains("primary"));
+        busy ||
+        !loaded ||
+        (testing && n.hasAttribute("data-agpa-browser-test")) ||
+        (b.connecting && n.classList.contains("primary"));
   }
-  const style = node("style", { text: "" });
+  const style = document.createElement("style");
+  style.id = "agpa-companion-styles";
   style.textContent = `
  .agpa-comp-section{display:flex;flex-direction:column;gap:0;font-size:13px;color:var(--foreground,#0a0a0c);border:1px solid var(--border,rgba(10,10,12,.08));border-radius:var(--agpa-card-radius,var(--nux-radius-lg,12px));background:transparent;overflow:hidden}
  .agpa-comp-section>*{box-sizing:border-box;width:100%;padding:var(--agpa-row-pad-top,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-right,calc(var(--spacing,.25rem) * 3)) var(--agpa-row-pad-bottom,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-left,calc(var(--spacing,.25rem) * 3))}
@@ -334,18 +750,43 @@
  .agpa-comp-enable-switch[aria-checked=true] .agpa-comp-switch-track{background:var(--agpa-switch-on-bg,var(--color-primary,var(--primary,#2f71e3)))}
  .agpa-comp-enable-switch[aria-checked=true] .agpa-comp-switch-thumb{transform:translate(var(--agpa-switch-on-x,calc(var(--agpa-switch-w,calc(var(--spacing,.25rem) * 11)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4)) - (var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4))) / 2)),-50%)}
  .agpa-comp-browser-choice{display:flex;align-items:center;justify-content:space-between;gap:16px}
+ .agpa-comp-mode-section{display:flex;flex-direction:column;gap:8px}
+ .agpa-comp-mode-header{width:100%}
+ .agpa-comp-mode-notes{display:grid;gap:4px;width:100%}
+ .agpa-comp-mode-title{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--agpa-row-title-size,14px);font-weight:var(--agpa-row-title-weight,400);color:var(--foreground,#0a0a0c)}
+ .agpa-comp-recommend-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.5;color:var(--primary,#2563eb);background:color-mix(in srgb,var(--primary,#2563eb) 12%,transparent)}
+ .agpa-comp-mode-hint{font-size:var(--agpa-row-desc-size,12.25px);color:var(--muted-foreground,#71717a);font-weight:400}
+ .agpa-comp-mode-hint strong{color:var(--foreground,#0a0a0c);font-weight:600}
  .agpa-comp-connection{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap}
- .agpa-comp-connection>span{align-self:flex-start;margin-top:2px;flex-shrink:0}
- .agpa-comp-connection>div{display:grid;gap:6px;flex:1;min-width:200px}
+ .agpa-comp-status-copy{display:grid;gap:4px;flex:1;min-width:200px}
+ .agpa-comp-status-heading{display:inline-flex;align-items:center;gap:8px;font-size:var(--agpa-row-title-size,14px);color:var(--foreground,#0a0a0c)}
+ .agpa-comp-status-heading>span{flex-shrink:0}
  .agpa-comp-connect{margin-left:auto;flex-shrink:0;align-self:center;white-space:nowrap}
  .agpa-comp-connection strong{font-weight:500}
- .passed{color:#16a34a}.pending{color:#d97706}
+ .passed{color:#16a34a}.pending{color:#d97706}.failed{color:#dc2626}
  .agpa-comp-notice{background:var(--muted,rgba(10,10,12,.03));border:0;border-radius:0}
+ .agpa-comp-tip{display:flex;flex-direction:column;align-items:flex-start;gap:6px;background:color-mix(in srgb,var(--primary,#2563eb) 6%,transparent)}
+ .agpa-comp-tip-badge{display:inline-flex;align-items:center;flex-shrink:0;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.5;color:var(--primary,#2563eb);background:color-mix(in srgb,var(--primary,#2563eb) 14%,transparent)}
+ .agpa-comp-tip-text{font-size:var(--agpa-row-desc-size,12.25px);color:var(--muted-foreground,#71717a);font-weight:400;line-height:1.5;width:100%}
  .agpa-comp-error{color:#dc2626}
  .agpa-comp-spinner{width:12px;height:12px;border:2px solid #8884;border-top-color:var(--primary,#2f75c3);border-radius:50%;animation:agpa-browser-spin .8s linear infinite}
  @keyframes agpa-browser-spin{to{transform:rotate(360deg)}}
  .agpa-comp-browser-address{display:flex;gap:8px;align-items:center}
  .agpa-comp-browser-address input{flex:1;min-width:0;padding:6px 10px;border-radius:8px;border:1px solid var(--border,rgba(10,10,12,.12));background:var(--background,#fff);color:var(--foreground,#0a0a0c);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
+ .agpa-comp-stack{display:flex;flex-direction:column;gap:6px}
+ .agpa-comp-actions{display:inline-flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto;min-width:0;flex-wrap:wrap}
+ .agpa-comp-label-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+ .agpa-comp-inline-links{display:inline-flex;align-items:center;gap:10px;flex-shrink:0}
+ .agpa-comp-inline-action{font-family:inherit;font-size:12px;font-weight:500;color:var(--primary,#2f75c3);background:transparent;border:0;padding:0;cursor:pointer;line-height:1.4}
+ .agpa-comp-inline-action:hover:not(:disabled){text-decoration:underline}
+ .agpa-comp-inline-action:disabled{opacity:.5;cursor:default}
+ .agpa-comp-inline-action:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:2px;border-radius:3px}
+ .agpa-comp-segmented{display:inline-flex;align-items:center;padding:2px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.06));gap:2px;margin-left:auto}
+ .agpa-comp-segment{font-family:inherit;font-size:12.5px;font-weight:500;line-height:1.35;color:var(--muted-foreground,#71717a);border:0;background:transparent;border-radius:999px;padding:4px 12px;cursor:pointer;white-space:nowrap;transition:background-color .15s ease,color .15s ease,box-shadow .15s ease}
+ .agpa-comp-segment:hover:not(:disabled){color:var(--foreground,#0a0a0c)}
+ .agpa-comp-segment[aria-checked=true]{background:var(--background,#fff);color:var(--foreground,#0a0a0c);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+ .agpa-comp-segment:disabled{opacity:.5;cursor:default}
+ .agpa-comp-segment:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
  .agpa-browser-picker{margin-left:auto}
  .agpa-browser-trigger{display:inline-flex;align-items:center;gap:8px;min-width:170px;text-align:left;background:var(--secondary,rgba(10,10,12,.06));border-radius:999px;padding:6px 12px}
  .agpa-browser-arrow{margin-left:auto;opacity:.65}

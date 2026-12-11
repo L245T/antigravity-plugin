@@ -165,6 +165,35 @@ test("native-workarounds recovers blank viewport and bottom scroll after confirm
   assert.equal(blankAdjusted, true);
   assert.ok(scrollerBlank.scrollTop < 900);
 
+  // Case 3: single running step pinned near top edge with huge blank spacer below it
+  const scrollerOrphanTop = {
+    isConnected: true,
+    scrollHeight: 2200,
+    clientHeight: 700,
+    scrollTop: 1500,
+    getBoundingClientRect: () => ({ top: 40, bottom: 740, height: 700 }),
+  };
+  f.setTreeNodes([
+    {
+      nodeValue: "Running tool step pinned at top",
+      parentElement: {
+        closest: () => null,
+        getBoundingClientRect: () => ({
+          top: 60,
+          bottom: 92,
+          width: 320,
+          height: 32,
+        }),
+      },
+    },
+  ]);
+  const orphanAdjusted = f.api.recoverScroll(scrollerOrphanTop, {
+    wasNearBottom: true,
+    prevScrollHeight: 2400,
+  });
+  assert.equal(orphanAdjusted, true);
+  assert.ok(scrollerOrphanTop.scrollTop < 1500);
+
   // Disabled state never mutates scrollTop
   f.api.setEnabled(false);
   const before = scrollerBlank.scrollTop;
@@ -1388,4 +1417,149 @@ test("native-workarounds matches 2.39 holiday-frost-dismiss-button (with Materia
   assert.equal(frostCanvas.hasAttribute("data-agpa-snow-canvas"), true);
 
   context.__AGNativeWorkarounds.destroy();
+});
+
+test("native-workarounds recovers blank viewport after composer send without interfering with normal sends or manual scroll", async () => {
+  const f = createDomFixture(true);
+
+  // 1. Composer mode leaves a normal visible send untouched
+  const normalScroller = {
+    isConnected: true,
+    scrollHeight: 2400,
+    clientHeight: 700,
+    scrollTop: 1700,
+    getBoundingClientRect: () => ({ top: 40, bottom: 740, height: 700 }),
+  };
+  f.setTreeNodes([
+    {
+      nodeValue: "New user prompt cleanly visible at top",
+      parentElement: {
+        closest: () => null,
+        getBoundingClientRect: () => ({
+          top: 56,
+          bottom: 96,
+          width: 380,
+          height: 40,
+        }),
+      },
+    },
+  ]);
+  const normalAdjusted = f.api.recoverScroll(normalScroller, {
+    mode: "composer",
+    wasNearBottom: true,
+    prevScrollHeight: 2000,
+  });
+  assert.equal(normalAdjusted, false);
+  assert.equal(normalScroller.scrollTop, 1700);
+
+  // 2. Composer mode recovers when all visible content overscrolls above viewport top,
+  //    even if a trailing zero-size hidden text node exists after it
+  const blankScroller = {
+    isConnected: true,
+    scrollHeight: 3200,
+    clientHeight: 700,
+    scrollTop: 2500,
+    getBoundingClientRect: () => ({ top: 40, bottom: 740, height: 700 }),
+  };
+  f.setTreeNodes([
+    {
+      nodeValue: "User prompt pushed above top edge",
+      parentElement: {
+        closest: () => null,
+        getBoundingClientRect: () => ({
+          top: -90,
+          bottom: -50,
+          width: 400,
+          height: 40,
+        }),
+      },
+    },
+    {
+      nodeValue: "Trailing invisible spacer text",
+      parentElement: {
+        closest: () => null,
+        getBoundingClientRect: () => ({
+          top: 0,
+          bottom: 0,
+          width: 0,
+          height: 0,
+        }),
+      },
+    },
+  ]);
+  const blankAdjusted = f.api.recoverScroll(blankScroller, {
+    mode: "composer",
+    wasNearBottom: true,
+    prevScrollHeight: 2800,
+  });
+  assert.equal(blankAdjusted, true);
+  assert.ok(blankScroller.scrollTop < 2500);
+
+  // 3. Pressing Enter inside the composer attaches scroll recovery to autoscroll-viewport
+  //    and stops immediately on manual wheel scroll
+  const scrollerEvents = new Map();
+  let lastBottom = -60;
+  const autoscrollVp = {
+    nodeType: 1,
+    isConnected: true,
+    clientHeight: 700,
+    clientWidth: 900,
+    scrollHeight: 3200,
+    scrollTop: 2500,
+    closest: () => null,
+    getBoundingClientRect: () => ({ top: 40, bottom: 740, height: 700 }),
+    addEventListener(type, fn) {
+      scrollerEvents.set(type, fn);
+    },
+    removeEventListener(type, fn) {
+      if (scrollerEvents.get(type) === fn) scrollerEvents.delete(type);
+    },
+  };
+  f.context.getComputedStyle = () => ({ overflowY: "auto" });
+  f.context.document.querySelector = (sel) =>
+    sel.includes("autoscroll-viewport") ? autoscrollVp : null;
+  f.setTreeNodes([
+    {
+      nodeValue: "Sent message",
+      parentElement: {
+        closest: () => null,
+        getBoundingClientRect: () => ({
+          top: lastBottom - 40,
+          bottom: lastBottom,
+          width: 360,
+          height: 40,
+        }),
+      },
+    },
+  ]);
+
+  const onKeyDown = f.docListeners.get("keydown");
+  const composerInput = {
+    nodeType: 1,
+    parentElement: null,
+    closest: (sel) => (sel.includes("surface-composer") ? {} : null),
+  };
+  onKeyDown({
+    key: "Enter",
+    shiftKey: false,
+    isComposing: false,
+    altKey: false,
+    target: composerInput,
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(
+    autoscrollVp.scrollTop < 2500,
+    "composer Enter recovery pulls overscrolled blank viewport back into view",
+  );
+  assert.equal(typeof scrollerEvents.get("wheel"), "function");
+
+  // Manual user wheel immediately cancels active recovery
+  scrollerEvents.get("wheel")();
+  assert.equal(scrollerEvents.has("wheel"), false);
+  const manualTop = autoscrollVp.scrollTop;
+  lastBottom = -120;
+  await new Promise((r) => setTimeout(r, 140));
+  assert.equal(autoscrollVp.scrollTop, manualTop);
+
+  f.api.destroy();
 });

@@ -1,7 +1,7 @@
 /* Visual Context Budget indicator and /compact recommendation. */
 (() => {
   'use strict';
-  const VERSION = '1.5.9';
+  const VERSION = '1.5.14';
   const initialOverride = globalThis.__AGPA_CONTEXT_OVERRIDE__ !== false;
   if (globalThis.__AGContextBudget?.version === VERSION) {
     globalThis.__AGContextBudget.setOverrideNative?.(initialOverride);
@@ -318,6 +318,26 @@
     span.setAttribute('aria-hidden', 'true');
     span.textContent = '⊟';
     return span;
+  }
+
+  function createChevronIcon() {
+    if (typeof document.createElementNS === 'function') {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 16 16');
+      svg.setAttribute('class', 'agpa-context-compaction-chevron');
+      svg.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', 'M4 6l4 4 4-4');
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', 'currentColor');
+      path.setAttribute('stroke-width', '1.8');
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-linejoin', 'round');
+      svg.append(path);
+      return svg;
+    }
+    return element('span', { class: 'agpa-context-compaction-chevron', 'aria-hidden': 'true', text: '⌄' });
   }
 
   function getViewportRoot(doc = document) {
@@ -1088,7 +1108,7 @@
     header.append(element('strong', { class: 'agpa-context-title', text: t('Context window') }));
     const compactions = Array.isArray(stats.compactions) ? stats.compactions : [];
     const totalCompactionCount = compactions.reduce((sum, c) => sum + (c.count || 1), 0);
-    if (totalCompactionCount > 0) {
+    if (preview && totalCompactionCount > 0) {
       header.append(element('span', {
         class: 'agpa-context-compacted-badge',
         text: t('Compacted {count}×', { count: String(totalCompactionCount) })
@@ -1199,40 +1219,84 @@
     }
 
     if (compactions.length > 0) {
-      const compRow = element('div', { class: 'agpa-context-row agpa-context-compactions' });
+      const orderedCompactions = [...compactions].sort((a, b) => (a.turn || 0) - (b.turn || 0));
+      let compactionsExpanded = false;
+      const compSection = element('div', { class: 'agpa-context-compactions' });
+      const compHeader = element('div', { class: 'agpa-context-row agpa-context-compactions-header' });
+      const iconSpan = element('span', { class: 'agpa-context-row-icon', 'aria-hidden': 'true' });
+      iconSpan.append(createCompactionIcon());
+      const labelSpan = element('span', { class: 'agpa-context-row-label', text: t('Compacted turns') });
+      const badgeLabel = t('Compacted {count}×', { count: String(totalCompactionCount) });
+      const toggle = element('button', {
+        type: 'button',
+        class: 'agpa-context-compaction-toggle',
+        'aria-expanded': 'false',
+        'aria-label': `${badgeLabel} · ${t('Expand')}`,
+        'data-agpa-compactions-toggle': ''
+      });
+      const toggleText = element('span', { text: badgeLabel });
+      toggle.append(toggleText, createChevronIcon());
+      compHeader.append(iconSpan, labelSpan, toggle);
       const chipList = element('div', {
         class: 'agpa-context-compactions-array',
         role: 'group',
-        'aria-label': t('Compacted turns')
+        'aria-label': t('Compacted turns'),
+        hidden: ''
       });
-      for (const c of compactions) {
-        const chipText = c.count > 1 ? `#${c.turn} ×${c.count}` : `#${c.turn}`;
-        const chip = element('button', {
-          type: 'button',
-          class: 'agpa-context-compaction-chip',
-          text: chipText,
-          title: t('Compacted during this response'),
-          'aria-label': t('Jump to turn #{turn}', { turn: String(c.turn) })
-        });
-        chip.addEventListener('click', () => {
-          jumpToCompactionTurn(stats, c.turn);
-          closePopup();
-        });
-        chipList.append(chip);
-      }
-      const labelSpan = element('span', { class: 'agpa-context-row-label', text: t('Compacted turns') });
-      const iconSpan = element('span', { class: 'agpa-context-row-icon', 'aria-hidden': 'true' });
-      iconSpan.append(createCompactionIcon());
-      compRow.append(iconSpan, labelSpan, chipList);
-      popup.append(compRow);
+      const renderCompactionChips = () => {
+        toggle.setAttribute('aria-expanded', String(compactionsExpanded));
+        toggle.setAttribute('aria-label', `${badgeLabel} · ${compactionsExpanded ? t('Collapse') : t('Expand')}`);
+        if (!compactionsExpanded) {
+          chipList.hidden = true;
+          chipList.replaceChildren();
+          return;
+        }
+        chipList.hidden = false;
+        chipList.replaceChildren();
+        for (const c of orderedCompactions) {
+          const chipText = c.count > 1 ? `#${c.turn} ×${c.count}` : `#${c.turn}`;
+          const chip = element('button', {
+            type: 'button',
+            class: 'agpa-context-compaction-chip',
+            text: chipText,
+            title: t('Compacted during this response'),
+            'aria-label': t('Jump to turn #{turn}', { turn: String(c.turn) })
+          });
+          chip.addEventListener('click', () => {
+            jumpToCompactionTurn(stats, c.turn);
+            closePopup();
+          });
+          chipList.append(chip);
+        }
+      };
+      toggle.addEventListener('click', () => {
+        compactionsExpanded = !compactionsExpanded;
+        renderCompactionChips();
+        if (popup && compSection.isConnected) placePopup(button);
+      });
+      compSection.append(compHeader, chipList);
+      popup.append(compSection);
     }
 
-    const details = element('details', { class: 'agpa-context-details' });
-    details.addEventListener('toggle', () => {
-      if (popup && details.isConnected) placePopup(button);
+    const details = element('div', { class: 'agpa-context-details' });
+    let detailsExpanded = false;
+    const detailsHeader = element('div', { class: 'agpa-context-row agpa-context-details-header' });
+    const detailsLabel = element('span', {
+      class: 'agpa-context-row-label agpa-context-details-label',
+      text: t('Usage details')
     });
-    details.append(element('summary', { text: t('Usage details') }));
-    if (stats.modelName) details.append(element('div', { class: 'agpa-context-model-note', text: stats.modelName }));
+    const detailsToggle = element('button', {
+      type: 'button',
+      class: 'agpa-context-compaction-toggle agpa-context-details-toggle',
+      'aria-expanded': 'false',
+      'aria-label': `${t('Usage details')} · ${t('Expand')}`,
+      'data-agpa-details-toggle': ''
+    });
+    const detailsToggleText = element('span', { text: t('Expand') });
+    detailsToggle.append(detailsToggleText, createChevronIcon());
+    detailsHeader.append(detailsLabel, detailsToggle);
+    const detailsBody = element('div', { class: 'agpa-context-details-body', hidden: '' });
+    if (stats.modelName) detailsBody.append(element('div', { class: 'agpa-context-model-note', text: stats.modelName }));
     const breakdown = element('div', { class: 'agpa-context-breakdown' });
     const tokenRow = (label, value) => row(t(label) + ':', format(value) + ' tok', '', 'agpa-context-detail-row');
     if (stats.cacheReadTokens > 0 || stats.inputTokens > 0 || stats.outputTokens > 0) {
@@ -1242,11 +1306,35 @@
     }
     if (stats.imageCount > 0) breakdown.append(tokenRow('Vision', stats.imageTokens || 0));
     if (stats.docCount > 0) breakdown.append(tokenRow('Documents', stats.docTokens || 0));
-    const baseline = stats.systemBaseline?.tokens > 0 && Math.abs(stats.systemBaseline.tokens - totals.instructions) < 1 ? stats.systemBaseline : null;
-    for (const [key, field] of [['System prompt','baseTokens'],['Tools','toolTokens'],['Rules','ruleTokens']]) {
-      breakdown.append(row(t(key) + ':', format(baseline && totals.instructions !== null ? Math.min(totals.instructions, baseline[field] || 0) : null), '', 'agpa-context-detail-row'));
+    const hasMatchingBaseline =
+      totals.instructions !== null &&
+      stats.systemBaseline?.tokens > 0 &&
+      Math.abs(stats.systemBaseline.tokens - totals.instructions) <= Math.max(1, totals.instructions * 0.05);
+    if (hasMatchingBaseline) {
+      const baseVal = Math.min(totals.instructions, stats.systemBaseline.baseTokens || 0);
+      const toolVal = Math.min(totals.instructions, stats.systemBaseline.toolTokens || 0);
+      const ruleVal = Math.min(totals.instructions, stats.systemBaseline.ruleTokens || 0);
+      breakdown.append(tokenRow('System prompt', baseVal), tokenRow('Tools', toolVal));
+      if (ruleVal > 0 || stats.systemBaseline.source !== 'native') {
+        breakdown.append(tokenRow('Rules', ruleVal));
+      }
+    } else if (totals.instructions !== null && totals.instructions > 0) {
+      breakdown.append(tokenRow('Instructions and tools', totals.instructions));
     }
-    details.append(breakdown);
+    if (!breakdown.children.length && totals.used > 0) {
+      breakdown.append(tokenRow('Conversation', totals.used));
+    }
+    detailsBody.append(breakdown);
+    detailsToggle.addEventListener('click', () => {
+      detailsExpanded = !detailsExpanded;
+      detailsBody.hidden = !detailsExpanded;
+      const actionLabel = detailsExpanded ? t('Collapse') : t('Expand');
+      detailsToggleText.textContent = actionLabel;
+      detailsToggle.setAttribute('aria-expanded', String(detailsExpanded));
+      detailsToggle.setAttribute('aria-label', `${t('Usage details')} · ${actionLabel}`);
+      if (popup && details.isConnected) placePopup(button);
+    });
+    details.append(detailsHeader, detailsBody);
     popup.append(details);
     if (stats.budget.level === 'elevated' || stats.budget.level === 'saturated') {
       const action = element('button', {
@@ -1436,18 +1524,41 @@
     cacheRow.classList.add('agpa-speed-kv-top');
     popup.append(cacheRow);
 
-    const more = element('details', { class: 'agpa-context-details' });
-    more.addEventListener('toggle', () => {
-      if (popup && more.isConnected) placePopup(button);
+    const more = element('div', { class: 'agpa-context-details' });
+    let moreExpanded = false;
+    const moreHeader = element('div', { class: 'agpa-context-row agpa-context-details-header' });
+    const moreLabel = element('span', {
+      class: 'agpa-context-row-label agpa-context-details-label',
+      text: t('More stats')
     });
-    more.append(element('summary', { text: t('More stats') }));
+    const moreToggle = element('button', {
+      type: 'button',
+      class: 'agpa-context-compaction-toggle agpa-context-details-toggle',
+      'aria-expanded': 'false',
+      'aria-label': `${t('More stats')} · ${t('Expand')}`,
+      'data-agpa-more-stats-toggle': ''
+    });
+    const moreToggleText = element('span', { text: t('Expand') });
+    moreToggle.append(moreToggleText, createChevronIcon());
+    moreHeader.append(moreLabel, moreToggle);
+    const moreBody = element('div', { class: 'agpa-context-details-body', hidden: '' });
     const extra = element('div', { class: 'agpa-context-breakdown' });
     extra.append(
       kv(t('Model time'), formatDuration(stats.modelDurationMs || 0)),
       kv(t('Tool time'), formatDuration(stats.toolDurationMs || 0)),
       kv(t('Errors'), String(stats.errorCount || 0))
     );
-    more.append(extra);
+    moreBody.append(extra);
+    moreToggle.addEventListener('click', () => {
+      moreExpanded = !moreExpanded;
+      moreBody.hidden = !moreExpanded;
+      const actionLabel = moreExpanded ? t('Collapse') : t('Expand');
+      moreToggleText.textContent = actionLabel;
+      moreToggle.setAttribute('aria-expanded', String(moreExpanded));
+      moreToggle.setAttribute('aria-label', `${t('More stats')} · ${actionLabel}`);
+      if (popup && more.isConnected) placePopup(button);
+    });
+    more.append(moreHeader, moreBody);
     popup.append(more);
 
     placePopup(button);
@@ -1940,7 +2051,7 @@
     .agpa-context-hero-pct {font-size:13px;font-weight:600;color:var(--context-color,var(--primary,#2f75c3));flex-shrink:0}
     .agpa-context-close {border:0;background:transparent;color:var(--muted-foreground,#71717a);font:16px/1 system-ui;cursor:pointer;padding:2px 4px;border-radius:6px}
     .agpa-context-close:hover {background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c)}
-    .agpa-context-close:focus-visible,.agpa-context-details summary:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
+    .agpa-context-close:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
     .agpa-context-used {font-size:11.5px;font-weight:400;color:var(--muted-foreground,#71717a)}
     .agpa-context-meter {display:flex;height:4px;border-radius:999px;overflow:hidden;background:var(--secondary,rgba(10,10,12,.08));margin-bottom:10px}
     .agpa-context-meter-used {display:block;height:100%;background:var(--context-color,var(--primary,#2f75c3))}
@@ -1983,8 +2094,10 @@
     .agpa-speed-svg {display:block;min-width:100%;height:56px;cursor:crosshair}
     .agpa-context-desc {margin:8px 0 0;font-size:11px;line-height:1.45;color:var(--muted-foreground,#71717a)}
     .agpa-context-estimate {margin-top:10px;padding-top:10px;border-top:1px solid var(--border,rgba(10,10,12,.08))}
-    .agpa-context-details {border-top:1px solid var(--border,rgba(10,10,12,.08));margin-top:10px;padding-top:9px}
-    .agpa-context-details summary {cursor:pointer;color:var(--muted-foreground,#71717a);font-size:11.5px;font-weight:500;user-select:none}
+    .agpa-context-details {border-top:1px solid var(--border,rgba(10,10,12,.08));margin-top:8px;padding-top:8px}
+    .agpa-context-details-header {align-items:center}
+    .agpa-context-details-label {color:var(--muted-foreground,#71717a);font-size:12px;font-weight:500;cursor:default;user-select:none}
+    .agpa-context-details-body[hidden] {display:none}
     .agpa-context-model-note {font-size:11px;color:var(--muted-foreground,#71717a);margin:6px 0 4px}
     .agpa-context-breakdown {margin-top:4px;padding:6px 10px;border-radius:10px;background:var(--muted,rgba(10,10,12,.03));border:1px solid var(--border,rgba(10,10,12,.06))}
     .agpa-context-breakdown .agpa-context-row {font-size:11.5px;min-height:22px}
@@ -2006,10 +2119,11 @@
     .agpa-context-compact-btn:hover {
       background: color-mix(in srgb, var(--foreground, #0a0a0c) 11%, transparent);
     }
-    .agpa-context-compactions {align-items:flex-start;margin-top:6px;padding-top:6px;border-top:1px solid var(--border,rgba(10,10,12,.08))}
-    .agpa-context-compactions .agpa-context-row-icon {width:14px;height:14px;border-radius:0;background:transparent;color:var(--primary,#2f75c3);padding-top:2px;font-size:12px}
-    .agpa-context-compactions .agpa-context-row-label {padding-top:1px}
-    .agpa-context-compactions-array {display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;max-width:170px}
+    .agpa-context-compactions {display:flex;flex-direction:column;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid var(--border,rgba(10,10,12,.08))}
+    .agpa-context-compactions-header {align-items:center}
+    .agpa-context-compactions .agpa-context-row-icon {width:14px;height:14px;border-radius:0;background:transparent;color:var(--primary,#2f75c3);font-size:12px}
+    .agpa-context-compactions-array {display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-start;width:100%;max-height:112px;overflow-y:auto;scrollbar-width:thin}
+    .agpa-context-compactions-array[hidden] {display:none}
     .agpa-context-compaction-chip {
       border:0;
       background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);
@@ -2021,6 +2135,24 @@
       background:color-mix(in srgb,var(--primary,#2f75c3) 20%,transparent);
     }
     .agpa-context-compaction-chip:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
+    .agpa-context-compaction-toggle {
+      margin-left:auto;border:0;background:transparent;padding:2px 0;
+      display:inline-flex;align-items:center;gap:4px;
+      color:var(--muted-foreground,#71717a);border-radius:6px;
+      font:500 12px/1.35 system-ui,-apple-system,sans-serif;cursor:pointer;
+      transition:color 120ms ease;
+    }
+    .agpa-context-compaction-toggle:hover {
+      color:var(--foreground,#0a0a0c);
+    }
+    .agpa-context-compaction-chevron {
+      width:14px;height:14px;flex-shrink:0;
+      transition:transform 160ms ease;
+    }
+    .agpa-context-compaction-toggle[aria-expanded=true] .agpa-context-compaction-chevron {
+      transform:rotate(180deg);
+    }
+    .agpa-context-compaction-toggle:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
     .agpa-compaction-marker {
       display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
       width:22px;height:22px;border-radius:6px;margin-inline:2px;

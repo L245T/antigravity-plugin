@@ -126,18 +126,25 @@ function syncRuntime({
     });
   }
 
+  const existingInstall =
+    core.readJsonSafe(path.join(configDir, "installation.json")) || {};
+  const nextInstall = {
+    version: 1,
+    appExe,
+    nativeIconsSupported: true,
+    runtimeDir,
+  };
+  if (sourceKind === "source" && sourceDir) {
+    nextInstall.sourceDir = path.resolve(sourceDir);
+    nextInstall.sourceKind = "source";
+  } else if (existingInstall.sourceDir) {
+    nextInstall.sourceDir = existingInstall.sourceDir;
+    if (existingInstall.sourceKind)
+      nextInstall.sourceKind = existingInstall.sourceKind;
+  }
   core.atomicWrite(
     path.join(configDir, "installation.json"),
-    JSON.stringify(
-      {
-        version: 1,
-        appExe,
-        nativeIconsSupported: true,
-        runtimeDir,
-      },
-      null,
-      2,
-    ) + "\n",
+    JSON.stringify(nextInstall, null, 2) + "\n",
     0o600,
   );
 

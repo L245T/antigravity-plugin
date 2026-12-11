@@ -1745,6 +1745,14 @@ test('compaction markers appear on compacted responses and popup displays clicka
   const popup = body.children.find(c => c.classList.contains('agpa-context-popup'));
   assert.ok(popup, 'popup opened');
 
+  let compToggle = null;
+  (function findToggle(node) {
+    if (node.hasAttribute?.('data-agpa-compactions-toggle')) compToggle = node;
+    for (const ch of node.children || []) findToggle(ch);
+  })(popup);
+  assert.ok(compToggle, 'compactions toggle rendered');
+  compToggle.dispatchEvent({ type: 'click', preventDefault: () => {}, stopPropagation: () => {} });
+
   const chips = [];
   (function walk(node) {
     if (node.classList?.contains('agpa-context-compaction-chip')) chips.push(node);
@@ -1956,6 +1964,13 @@ test('clicking compacted turn chip falls back to proportional viewport scroll wh
   const pill = footer.querySelector('[data-agpa-context-budget]');
   pill.dispatchEvent({ type: 'click', preventDefault: () => {}, stopPropagation: () => {} });
   const popup = body.children.find(c => c.classList.contains('agpa-context-popup'));
+  let compToggle = null;
+  (function findToggle(n) {
+    if (n.hasAttribute?.('data-agpa-compactions-toggle')) compToggle = n;
+    for (const ch of n.children || []) findToggle(ch);
+  })(popup);
+  assert.ok(compToggle, 'compactions toggle rendered');
+  compToggle.dispatchEvent({ type: 'click', preventDefault: () => {}, stopPropagation: () => {} });
   const chip = [];
   (function walk(n) {
     if (n.classList?.contains('agpa-context-compaction-chip')) chip.push(n);
@@ -2199,6 +2214,14 @@ test('compaction chips use role="group" container and preserve native button rol
   const popup = body.children.find(c => c.classList.contains('agpa-context-popup'));
   assert.ok(popup, 'popup opened');
 
+  let compToggle = null;
+  (function findToggle(n) {
+    if (n.hasAttribute?.('data-agpa-compactions-toggle')) compToggle = n;
+    for (const ch of n.children || []) findToggle(ch);
+  })(popup);
+  assert.ok(compToggle, 'compactions toggle rendered');
+  compToggle.click();
+
   let chipList = null;
   const chips = [];
   (function walk(n) {
@@ -2326,6 +2349,12 @@ test('jumpToCompactionTurn cancels on manual scroll, chat switch, and nativeCont
     const pill = footer.querySelector('[data-agpa-context-budget]');
     pill.click();
     const popup = body.children.find(c => c.classList.contains('agpa-context-popup'));
+    let compToggle = null;
+    (function findToggle(n) {
+      if (n.hasAttribute?.('data-agpa-compactions-toggle')) compToggle = n;
+      for (const ch of n.children || []) findToggle(ch);
+    })(popup);
+    compToggle.click();
     const chips = [];
     (function walk(n) {
       if (n.classList?.contains('agpa-context-compaction-chip')) chips.push(n);

@@ -247,3 +247,82 @@ test("Linux desktop controller initializes with cross-platform language and prew
   assert.equal(s.syncPlanningLanguage, true);
   assert.equal(s.geminiPrewarm, true);
 });
+
+test("writeBootstrapState persists sourceDir for source installs and resolveLocalSourceDir falls back across metadata files", (t) => {
+  const dir = makeTempDir(t, "agpa-hot-reload-src-");
+  const configDir = path.join(dir, "config");
+  const runtimeDir = path.join(dir, "runtime");
+  const home = path.join(dir, "home");
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.mkdirSync(runtimeDir, { recursive: true });
+  const stateFile = path.join(configDir, "bootstrap-state.json");
+
+  // 1. Source installs persist sourceDir into bootstrap-state.json
+  core.writeBootstrapState({
+    stateFile,
+    sourceDir: REPO_ROOT,
+    fingerprint: "abc",
+    sourceKind: "source",
+    platformKey: "macos",
+  });
+  const saved = core.readJsonSafe(stateFile);
+  assert.equal(saved.sourceDir, REPO_ROOT);
+  assert.equal(
+    core.resolveLocalSourceDir({
+      configDir,
+      runtimeDir,
+      platformKey: "macos",
+      home,
+    }),
+    REPO_ROOT,
+  );
+
+  // 2. Legacy bootstrap-state.json without sourceDir falls back to installation.json
+  delete saved.sourceDir;
+  fs.writeFileSync(stateFile, JSON.stringify(saved));
+  fs.writeFileSync(
+    path.join(configDir, "installation.json"),
+    JSON.stringify({ version: 1, sourceDir: REPO_ROOT, sourceKind: "source" }),
+  );
+  assert.equal(
+    core.resolveLocalSourceDir({
+      configDir,
+      runtimeDir,
+      platformKey: "macos",
+      home,
+    }),
+    REPO_ROOT,
+  );
+
+  // 3. Legacy macOS installs without installation.json sourceDir fall back to source-sync.txt
+  fs.rmSync(path.join(configDir, "installation.json"));
+  const marker = path.join(
+    home,
+    "Applications",
+    "Antigravity (Customized).app",
+    "Contents",
+    "Resources",
+    "source-sync.txt",
+  );
+  fs.mkdirSync(path.dirname(marker), { recursive: true });
+  fs.writeFileSync(marker, REPO_ROOT + "\n");
+  assert.equal(
+    core.resolveLocalSourceDir({
+      configDir,
+      runtimeDir,
+      platformKey: "macos",
+      home,
+    }),
+    REPO_ROOT,
+  );
+
+  // 4. Bundle installs never persist sourceDir
+  core.writeBootstrapState({
+    stateFile,
+    sourceDir: REPO_ROOT,
+    fingerprint: "def",
+    sourceKind: "bundle",
+    platformKey: "macos",
+  });
+  assert.equal(core.readJsonSafe(stateFile).sourceDir, undefined);
+});

@@ -347,6 +347,11 @@ test("calibrateContextLimits harvests TrajectoriesContextProvider, Redux catalog
   assert.equal(neonStats.tokens, 460600);
   assert.equal(neonStats.ceiling, 512000);
   assert.equal(neonStats.systemTokens, 25700);
+  assert.equal(neonStats.systemBaseline?.source, "native");
+  assert.equal(neonStats.systemBaseline?.baseTokens, 12000);
+  assert.equal(neonStats.systemBaseline?.toolTokens, 13700);
+  assert.equal(neonStats.systemBaseline?.ruleTokens, 0);
+  assert.equal(neonStats.systemBaseline?.tokens, 25700);
   assert.equal(neonStats.budget.percentage, 90);
 
   // 3. Switching to Claude Opus 5.5 on same conversation while trajectory still holds stale Neon step 63

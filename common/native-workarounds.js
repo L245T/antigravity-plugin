@@ -1,7 +1,7 @@
 /* Optional, reversible workarounds for known upstream Antigravity UI bugs. */
 (() => {
   "use strict";
-  const VERSION = "1.1.5";
+  const VERSION = "1.1.7";
   const initialEnabled = globalThis.__AGPA_NATIVE_WORKAROUNDS__ !== false;
   delete globalThis.__AGPA_NATIVE_WORKAROUNDS__;
   const initialFunctionalEnabled =
@@ -103,6 +103,8 @@
   let recoveryObserver = null;
   let recoveryTimer = null;
   let recoveryRaf = null;
+  let recoveryCheckTimers = [];
+  let recoveryScrollCleanup = null;
   let activeRecovery = null;
   const listeners = [];
 
@@ -157,6 +159,8 @@
       if (isScrollable(cur)) return cur;
       cur = cur.parentElement;
     }
+    const preferred = document.querySelector?.('[data-testid="autoscroll-viewport"]');
+    if (preferred && isScrollable(preferred)) return preferred;
     let best = null;
     let bestArea = 0;
     const root = document.querySelector("main") || document.body;
@@ -178,56 +182,100 @@
     }
     const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_TEXT);
     let node;
-    let lastEl = null;
+    let lastRect = null;
     while ((node = walker.nextNode())) {
       if (!node.nodeValue || !node.nodeValue.trim()) continue;
       const parent = node.parentElement;
       if (!parent) continue;
-      if (parent.closest?.("script,style,textarea,[contenteditable=true]")) continue;
-      lastEl = parent;
+      if (
+        parent.closest?.(
+          "script,style,textarea,[contenteditable=true],[hidden],[aria-hidden=true]",
+        )
+      ) {
+        continue;
+      }
+      if (typeof parent.getBoundingClientRect !== "function") continue;
+      const rect = parent.getBoundingClientRect();
+      if (rect && (rect.width > 0 || rect.height > 0)) {
+        lastRect = rect;
+      }
     }
-    if (!lastEl || typeof lastEl.getBoundingClientRect !== "function") return null;
-    const rect = lastEl.getBoundingClientRect();
-    return rect && (rect.width > 0 || rect.height > 0) ? rect : null;
+    return lastRect;
   }
 
   function recoverScroll(scroller, state = {}) {
     if (!enabled || destroyed || !scroller || !scroller.isConnected) return false;
+    const mode = state.mode === "composer" ? "composer" : "card";
     const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
     let adjusted = false;
-
-    // 1. If a confirmation card unmounted while user was near the bottom and scrollHeight shrank,
-    //    re-clamp cleanly to the bottom so newly streamed lines stay in view.
-    if (
-      state.wasNearBottom &&
-      typeof state.prevScrollHeight === "number" &&
-      state.prevScrollHeight - scroller.scrollHeight >= 60
-    ) {
-      const distance = maxScroll - scroller.scrollTop;
-      if (distance > 16 || scroller.scrollTop > maxScroll) {
-        scroller.scrollTop = maxScroll;
-        adjusted = true;
-      }
-    }
-
-    // 2. If the last visible text node ended up completely above the scroller viewport
-    //    (leaving the visible pane blank after card collapse/rerender), bring it back into view.
     const scrollerRect =
       typeof scroller.getBoundingClientRect === "function"
         ? scroller.getBoundingClientRect()
         : null;
-    const lastRect = findLastContentRect(scroller);
+    const initialLastRect = findLastContentRect(scroller);
+    const orphanTopLimit =
+      scrollerRect && scrollerRect.height > 80
+        ? scrollerRect.top + Math.min(180, Math.round(scrollerRect.height * 0.3))
+        : null;
+
+    // 1. In card mode, if a confirmation/question card unmounted while user was near the bottom
+    //    and scrollHeight shrank, clamp overscroll or re-anchor to bottom ONLY if doing so
+    //    won't push the last line into an orphan top void.
+    if (
+      mode === "card" &&
+      state.wasNearBottom &&
+      typeof state.prevScrollHeight === "number" &&
+      state.prevScrollHeight - scroller.scrollHeight >= 60
+    ) {
+      const overscrolled = scroller.scrollTop > maxScroll;
+      const deltaToBottom = maxScroll - scroller.scrollTop;
+      const projectedBottom =
+        initialLastRect && scrollerRect
+          ? initialLastRect.bottom - deltaToBottom
+          : null;
+      const wouldOrphanTop =
+        projectedBottom !== null &&
+        orphanTopLimit !== null &&
+        projectedBottom < orphanTopLimit;
+      if (overscrolled || (deltaToBottom > 16 && !wouldOrphanTop)) {
+        state.applyingScroll = true;
+        scroller.scrollTop = maxScroll;
+        state.applyingScroll = false;
+        adjusted = true;
+      }
+    }
+
+    // 2. If the last visible text node ended up completely above the viewport (blank screen after
+    //    sending a message or collapsing a card), or in card mode pinned near the very top edge
+    //    with a large blank spacer below it while hidden messages sit above, scroll back up.
+    const lastRect = adjusted ? findLastContentRect(scroller) : initialLastRect;
+    const topThreshold =
+      mode === "composer"
+        ? scrollerRect && scrollerRect.height > 80
+          ? scrollerRect.top + 32
+          : null
+        : orphanTopLimit;
     if (
       scrollerRect &&
       scrollerRect.height > 80 &&
       lastRect &&
-      lastRect.bottom < scrollerRect.top + 32 &&
+      topThreshold !== null &&
+      lastRect.bottom < topThreshold &&
       scroller.scrollTop > 0
     ) {
-      const deltaAbove = scrollerRect.top - lastRect.bottom;
-      const targetPadding = Math.min(180, Math.round(scroller.clientHeight * 0.45));
-      scroller.scrollTop = Math.max(0, scroller.scrollTop - deltaAbove - targetPadding);
-      adjusted = true;
+      const targetBottom =
+        mode === "composer"
+          ? scrollerRect.top +
+            Math.min(220, Math.round(scrollerRect.height * 0.38))
+          : scrollerRect.top +
+            Math.min(280, Math.round(scrollerRect.height * 0.55));
+      const shiftUp = Math.max(0, targetBottom - lastRect.bottom);
+      if (shiftUp > 12) {
+        state.applyingScroll = true;
+        scroller.scrollTop = Math.max(0, scroller.scrollTop - shiftUp);
+        state.applyingScroll = false;
+        adjusted = true;
+      }
     }
 
     if (typeof state.prevScrollHeight === "number") {
@@ -241,10 +289,18 @@
       recoveryObserver.disconnect();
       recoveryObserver = null;
     }
+    if (recoveryScrollCleanup) {
+      recoveryScrollCleanup();
+      recoveryScrollCleanup = null;
+    }
     if (recoveryTimer) {
       clearTimeout(recoveryTimer);
       recoveryTimer = null;
     }
+    for (const id of recoveryCheckTimers) {
+      clearTimeout(id);
+    }
+    recoveryCheckTimers = [];
     if (recoveryRaf) {
       cancelAnimationFrame(recoveryRaf);
       recoveryRaf = null;
@@ -252,7 +308,7 @@
     activeRecovery = null;
   }
 
-  function beginRecovery(origin) {
+  function beginRecovery(origin, options = {}) {
     if (!enabled || destroyed) return;
     const scroller = findScrollContainer(origin);
     if (!scroller) return;
@@ -260,8 +316,10 @@
     const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
     const state = {
       scroller,
+      mode: options.mode === "composer" ? "composer" : "card",
       prevScrollHeight: scroller.scrollHeight,
       wasNearBottom: maxScroll - scroller.scrollTop <= 220,
+      applyingScroll: false,
     };
     activeRecovery = state;
 
@@ -284,8 +342,57 @@
       childList: true,
       characterData: true,
     });
+    if (typeof scroller.addEventListener === "function") {
+      const onScroll = () => {
+        if (!activeRecovery || activeRecovery !== state || state.applyingScroll) {
+          return;
+        }
+        scheduleCheck();
+      };
+      const onUserScroll = () => {
+        if (activeRecovery === state) stopRecovery();
+      };
+      scroller.addEventListener("scroll", onScroll, { passive: true });
+      scroller.addEventListener("wheel", onUserScroll, { passive: true });
+      scroller.addEventListener("touchmove", onUserScroll, { passive: true });
+      recoveryScrollCleanup = () => {
+        scroller.removeEventListener?.("scroll", onScroll);
+        scroller.removeEventListener?.("wheel", onUserScroll);
+        scroller.removeEventListener?.("touchmove", onUserScroll);
+      };
+    }
     scheduleCheck();
-    recoveryTimer = setTimeout(stopRecovery, 2000);
+    recoveryCheckTimers.push(
+      setTimeout(runCheck, 120),
+      setTimeout(runCheck, 360),
+    );
+    recoveryTimer = setTimeout(stopRecovery, 2500);
+  }
+
+  function isComposerSendButton(button) {
+    if (!button || button.disabled) return false;
+    if (button.closest?.("[role=dialog],[data-agpa-gemini]")) return false;
+    if (button.closest?.('[data-testid="queued-messages-card"]')) return true;
+    if (!isInComposerSubmitZone(button)) return false;
+    if (
+      button.hasAttribute?.("data-agpa-context-budget") ||
+      button.hasAttribute?.("data-agpa-speed-pill") ||
+      button.closest?.("[data-agpa-context-ui],[data-agpa-model-ui]")
+    ) {
+      return false;
+    }
+    if (button.getAttribute?.("type") === "submit") return true;
+    const testId = (button.getAttribute?.("data-testid") || "").toLowerCase();
+    if (testId.includes("send")) return true;
+    const sig = [
+      button.getAttribute?.("aria-label") || "",
+      button.getAttribute?.("title") || "",
+      button.textContent || "",
+    ]
+      .join(" ")
+      .trim()
+      .toLowerCase();
+    return /\b(?:send|send now)\b|(?:发送|發送|立即发送|立即發送)/i.test(sig);
   }
 
   function isPromptActionButton(button) {
@@ -498,9 +605,26 @@
       }
     }
     if (!enabled) return;
+    const choiceOption = target?.closest?.(
+      "[role=radio],[role=option],[role=menuitemradio]",
+    );
+    if (
+      choiceOption &&
+      !choiceOption.closest?.("[role=dialog],[data-agpa-gemini]") &&
+      choiceOption.closest?.("[role=radiogroup],[role=listbox]")
+    ) {
+      beginRecovery(choiceOption);
+      return;
+    }
     const button = target?.closest?.("button,[role=button]");
-    if (!button || !isPromptActionButton(button)) return;
-    beginRecovery(button);
+    if (!button) return;
+    if (isPromptActionButton(button)) {
+      beginRecovery(button, { mode: "card" });
+      return;
+    }
+    if (isComposerSendButton(button)) {
+      beginRecovery(button, { mode: "composer" });
+    }
   }
 
   function handleKeyDown(event) {
@@ -514,7 +638,8 @@
     }
     const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
     if (!target || target.closest?.("[role=dialog],[data-agpa-gemini]")) return;
-    if (functionalEnabled && isInComposerSubmitZone(target)) {
+    const inComposer = isInComposerSubmitZone(target);
+    if (functionalEnabled && inComposer) {
       lastSubmitGesture = {
         mode: "composer",
         altKey: Boolean(event.altKey),
@@ -523,9 +648,13 @@
       scanComposerQueueGuards(target);
     }
     if (!enabled) return;
+    if (inComposer) {
+      beginRecovery(target, { mode: "composer" });
+      return;
+    }
     // Detect Enter pressed while focused inside an inline prompt/choice card (outside main composer)
     if (target.closest?.("[role=radiogroup],[role=listbox]")) {
-      beginRecovery(target);
+      beginRecovery(target, { mode: "card" });
     }
   }
 

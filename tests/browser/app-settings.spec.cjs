@@ -157,7 +157,30 @@ test("mixed setting rows inherit inner native row padding, avoid double dividers
     };
     const icon = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>";
     window.__AGPA_APP_ICON_ASSETS__ = { antigravity: icon, gemini: icon };
-    window.__agpaAppSettings = () => {};
+    window.__agpaAppSettingsCalls = [];
+    window.__agpaAppSettings = (raw) => {
+      const payload = JSON.parse(raw);
+      window.__agpaAppSettingsCalls.push(payload);
+      if (payload.action === "setGeminiSidebarLimit") {
+        window.__AGPA_CUR_LIMIT__ = payload.value;
+        queueMicrotask(() =>
+          window.__AGAppSettings.onSaved(payload.requestId, true, null, {
+            version: 2,
+            platform: "darwin",
+            taskbarIcon: "antigravity",
+            startupView: "antigravity",
+            autostart: false,
+            geminiPrewarm: true,
+            geminiSidebarLimit: payload.value,
+            geminiRestyle: true,
+            flowImage: { enabled: true, skillReady: true },
+            nativeWorkarounds: true,
+            nativeFunctionalWorkarounds: true,
+            contextIndicatorOverride: true,
+          }),
+        );
+      }
+    };
   });
   await page.evaluate(
     fs.readFileSync(
@@ -326,4 +349,238 @@ test("mixed setting rows inherit inner native row padding, avoid double dividers
   }, appSettingsSource);
   expect(reReported.length).toBe(1);
   expect(reReported[0].value).toBe("zh");
+});
+
+test("Plugin settings tab groups updates, Gemini, extensions, and fixes while Startup stays slim and Home usage lives in Appearance", async ({
+  page,
+}) => {
+  await page.route("https://native.test/", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html>
+<html>
+<head>
+<style>
+  :root { --border: rgba(10, 10, 12, 0.12); --foreground: #0a0a0c; --muted-foreground: #71717a; --background: #ffffff; --primary: #2f71e3; }
+  body { margin: 0; font-family: system-ui, sans-serif; }
+  .shell { position: relative; display: flex; width: 900px; height: 640px; }
+  .nav { width: 220px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+  .main { position: relative; flex: 1; }
+  .flex.w-full.h-full.overflow-auto.min-h-0 { width: 100%; height: 100%; overflow: auto; }
+  .p-6 { padding: 24px; }
+</style>
+</head>
+<body>
+  <div role="dialog" class="shell">
+    <div class="nav">
+      <div><button data-testid="settings-nav-item-App" class="nav-btn"><span>Application</span></button></div>
+      <div><button data-testid="settings-nav-item-Appearance" class="nav-btn"><span>Appearance</span></button></div>
+    </div>
+    <div class="main">
+      <div class="flex w-full h-full overflow-auto min-h-0">
+        <div class="p-6" data-panel="app"><h2>Application</h2><div></div></div>
+        <div class="p-6" data-panel="appearance">
+          <h2>Appearance</h2>
+          <div>
+            <h3>Conversation layout</h3>
+            <div class="divide-y">
+              <div data-setting-id="context-quota">
+                <div style="padding: 8px 12px; display: flex; justify-content: space-between;">
+                  <span>Context and quota indicator</span>
+                  <button type="button" role="switch" aria-checked="false"></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`,
+    }),
+  );
+  await page.goto("https://native.test/");
+  await page.evaluate(
+    (catalogs) => {
+      window.__AGPA_TRANSLATIONS__ = catalogs;
+    },
+    JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../../common/locales.json")),
+    ),
+  );
+  await page.evaluate(
+    fs.readFileSync(path.join(__dirname, "../../common/i18n.js"), "utf8"),
+  );
+  await page.evaluate(() => {
+    window.__agpaPluginUpdate = (raw) => {
+      const payload = JSON.parse(raw);
+      queueMicrotask(() =>
+        window.__AGPluginUpdates.onResult(payload.requestId, true, {
+          pluginEnabled: true,
+          current: "1.28.7",
+          automatic: true,
+        }),
+      );
+    };
+    window.__AGPA_APP_SETTINGS__ = {
+      version: 2,
+      platform: "darwin",
+      taskbarIcon: "antigravity",
+      startupView: "antigravity",
+      autostart: false,
+      geminiPrewarm: true,
+      geminiSidebarLimit: -1,
+      geminiRestyle: true,
+      flowImage: { enabled: true, skillReady: true },
+      nativeWorkarounds: true,
+      nativeFunctionalWorkarounds: true,
+      contextIndicatorOverride: true,
+    };
+    const icon = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>";
+    window.__AGPA_APP_ICON_ASSETS__ = { antigravity: icon, gemini: icon };
+    window.__agpaAppSettingsCalls = [];
+    window.__agpaAppSettings = (raw) => {
+      const payload = JSON.parse(raw);
+      window.__agpaAppSettingsCalls.push(payload);
+      if (payload.action === "setGeminiSidebarLimit") {
+        window.__AGPA_CUR_LIMIT__ = payload.value;
+        queueMicrotask(() =>
+          window.__AGAppSettings.onSaved(payload.requestId, true, null, {
+            version: 2,
+            platform: "darwin",
+            taskbarIcon: "antigravity",
+            startupView: "antigravity",
+            autostart: false,
+            geminiPrewarm: true,
+            geminiSidebarLimit: payload.value,
+            geminiRestyle: true,
+            flowImage: { enabled: true, skillReady: true },
+            nativeWorkarounds: true,
+            nativeFunctionalWorkarounds: true,
+            contextIndicatorOverride: true,
+          }),
+        );
+      }
+    };
+  });
+  await page.evaluate(
+    fs.readFileSync(
+      path.join(__dirname, "../../common/settings-navigation.js"),
+      "utf8",
+    ),
+  );
+  await page.evaluate(
+    fs.readFileSync(
+      path.join(__dirname, "../../common/plugin-update-settings.js"),
+      "utf8",
+    ),
+  );
+  await page.evaluate(
+    fs.readFileSync(
+      path.join(__dirname, "../../common/app-settings.js"),
+      "utf8",
+    ),
+  );
+
+  // 1. Startup section in Application only contains the 2 genuine startup items
+  const startup = page.locator("[data-panel=app] [data-agpa-startup-setting]");
+  await expect(startup).toBeVisible();
+  await expect(startup.locator(".agpa-native-row")).toHaveCount(2);
+  await expect(startup.locator("[data-agpa-startup-view]")).toHaveCount(3);
+  await expect(startup.locator("[data-agpa-autostart]")).toHaveCount(1);
+  await expect(
+    startup.locator(
+      "[data-agpa-gemini-prewarm],[data-agpa-flow-image-enabled],[data-agpa-native-workarounds],[data-agpa-home-usage]",
+    ),
+  ).toHaveCount(0);
+
+  // 2. Home usage overview toggle lives inside Appearance right after context override
+  const appearance = page.locator("[data-panel=appearance]");
+  await expect(
+    appearance.locator("[data-agpa-home-usage-setting]"),
+  ).toBeVisible();
+  const homeAfterContext = await page.evaluate(() => {
+    const ctx = document.querySelector("[data-agpa-context-override-setting]");
+    const home = document.querySelector("[data-agpa-home-usage-setting]");
+    return Boolean(ctx && home && ctx.nextElementSibling === home);
+  });
+  expect(homeAfterContext).toBe(true);
+
+  // 3. Dedicated Plugin nav item opens Plugin page with all 4 grouped cards in order
+  const pluginNav = page.locator("[data-agpa-plugin-nav=plugin]");
+  await expect(pluginNav).toBeVisible();
+  await pluginNav.click();
+  const pluginPage = page.locator("[data-agpa-plugin-page=plugin]");
+  await expect(pluginPage).toBeVisible();
+
+  const cardOrder = await page.evaluate(() => {
+    const inner = document.querySelector(
+      "[data-agpa-plugin-page=plugin] .agpa-settings-page-inner",
+    );
+    return [...inner.children]
+      .filter((el) => el.tagName === "SECTION")
+      .map((el) =>
+        [
+          "data-agpa-plugin-updates",
+          "data-agpa-gemini-settings",
+          "data-agpa-extensions-settings",
+          "data-agpa-compatibility-settings",
+        ].find((attr) => el.hasAttribute(attr)),
+      );
+  });
+  expect(cardOrder).toEqual([
+    "data-agpa-plugin-updates",
+    "data-agpa-gemini-settings",
+    "data-agpa-extensions-settings",
+    "data-agpa-compatibility-settings",
+  ]);
+  await expect(pluginPage.locator("[data-agpa-gemini-prewarm]")).toBeVisible();
+  const fusionToggle = pluginPage.locator("[data-agpa-gemini-fusion-enabled]");
+  await expect(fusionToggle).toBeChecked();
+  await expect(
+    pluginPage.locator("[data-agpa-gemini-sidebar-limit-row]"),
+  ).toBeVisible();
+  await expect(
+    pluginPage.locator("[data-agpa-gemini-restyle-row]"),
+  ).toBeVisible();
+  await fusionToggle.click();
+  await expect(fusionToggle).not.toBeChecked();
+  await expect(
+    pluginPage.locator("[data-agpa-gemini-sidebar-limit-row]"),
+  ).toBeHidden();
+  await expect(
+    pluginPage.locator("[data-agpa-gemini-restyle-row]"),
+  ).toBeHidden();
+  await expect(pluginPage.locator("[data-agpa-gemini-prewarm]")).toBeVisible();
+  await fusionToggle.click();
+  await expect(fusionToggle).toBeChecked();
+  await expect(
+    pluginPage.locator("[data-agpa-gemini-sidebar-limit-row]"),
+  ).toBeVisible();
+  const limitCalls = await page.evaluate(() =>
+    window.__agpaAppSettingsCalls
+      .filter((c) => c.action === "setGeminiSidebarLimit")
+      .map((c) => c.value),
+  );
+  expect(limitCalls).toEqual([0, -1]);
+  await expect(
+    pluginPage.locator("[data-agpa-flow-image-enabled]"),
+  ).toBeVisible();
+  await expect(
+    pluginPage.locator("[data-agpa-native-workarounds]"),
+  ).toBeVisible();
+  await expect(
+    pluginPage.locator("[data-agpa-native-functional-workarounds]"),
+  ).toBeVisible();
+  const fixDescs = pluginPage.locator(
+    "[data-agpa-compatibility-settings] .agpa-app-icon-description-multiline",
+  );
+  await expect(fixDescs).toHaveCount(2);
+  await expect(fixDescs.first()).toHaveCSS("white-space", "pre-line");
+  await expect(fixDescs.first()).toContainText("1)");
+  await expect(fixDescs.first()).toContainText("2)");
+  await expect(fixDescs.first()).toContainText("3)");
+  await expect(fixDescs.first()).toContainText("4)");
+  await expect(fixDescs.first()).toContainText("sending a message");
 });

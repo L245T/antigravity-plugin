@@ -58,12 +58,31 @@ async function main() {
           throw Error("Initialize first.");
         if (m.method === "initialize" && initialized)
           throw Error("Already initialized.");
-        const p = await transport(),
+        let result;
+        try {
+          const p = await transport();
           result = await p.request(
             "rpc",
             { method: m.method, params: m.params },
-            60000,
+            240000,
           );
+        } catch (err) {
+          if (
+            !/Local connection closed\.|Local message unavailable\./.test(
+              err?.message || "",
+            )
+          )
+            throw err;
+          connection?.close();
+          connection = null;
+          connecting = null;
+          const p = await transport();
+          result = await p.request(
+            "rpc",
+            { method: m.method, params: m.params },
+            240000,
+          );
+        }
         if (m.method === "initialize") initialized = true;
         reply(m.id, { result });
       } catch (e) {

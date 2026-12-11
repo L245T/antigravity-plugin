@@ -798,6 +798,10 @@ class Client {
         await this.evaluate(
           `globalThis.__AGPABrowserPicker=${createBrowserPicker.toString()};globalThis.__AGPA_BROWSER_ICONS__=${JSON.stringify(BROWSER_ICONS)};\n${COMPANION_UI}`,
         );
+      if (companion?.consumeMcpRefreshNeeded?.())
+        await this.evaluate(
+          `globalThis.__AGNativeMcp?.refresh("antigravity-plugin-browser").catch(()=>{})`,
+        ).catch(() => {});
       if (
         (await this.evaluate("globalThis.__AGWorkspace?.version")) !==
         versions.workspace
@@ -1382,6 +1386,12 @@ class Client {
           "disableBrowser",
           "selectBrowser",
           "connectBrowser",
+          "releaseBrowser",
+          "setConnectionMode",
+          "setPlaywrightToken",
+          "openPlaywrightPage",
+          "openPlaywrightStore",
+          "testBrowser",
         ].includes(payload.action)
       )
         throw Error("Invalid companion request.");
@@ -1392,6 +1402,16 @@ class Client {
           )
         )
           throw Error("Invalid browser.");
+      } else if (payload.action === "setConnectionMode") {
+        if (
+          !require("./companion-core.cjs").CONNECTION_MODES.includes(
+            payload.value,
+          )
+        )
+          throw Error("Invalid browser connection mode.");
+      } else if (payload.action === "setPlaywrightToken") {
+        if (typeof payload.value !== "string" || payload.value.length > 512)
+          throw Error("Invalid extension token.");
       } else if (payload.value !== true) throw Error("Invalid value.");
       const result = await companion.perform(payload.action, payload.value);
       await this.evaluate(
@@ -1796,13 +1816,12 @@ async function syncLocalSourceIfPresent() {
           : "linux";
     const stateFile = path.join(CONFIG_DIR, "bootstrap-state.json");
     const saved = bootstrapCore.readJsonSafe(stateFile);
-    const sourceDir = saved?.sourceDir;
-    if (
-      !sourceDir ||
-      saved?.sourceKind === "bundle" ||
-      path.resolve(sourceDir) === path.resolve(platformPaths.installDir) ||
-      !fs.existsSync(path.join(sourceDir, "common", "distribution.json"))
-    ) {
+    const sourceDir = bootstrapCore.resolveLocalSourceDir({
+      configDir: CONFIG_DIR,
+      runtimeDir: platformPaths.installDir,
+      platformKey,
+    });
+    if (!sourceDir) {
       return false;
     }
     const decision = bootstrapCore.shouldSyncRuntime({
@@ -1816,9 +1835,20 @@ async function syncLocalSourceIfPresent() {
           : platformKey === "windows"
             ? "windows/launcher.cjs"
             : "common/daemon.cjs",
-      sourceKind: saved.sourceKind || "source",
+      sourceKind: "source",
     });
-    if (!decision.sync) return false;
+    if (!decision.sync) {
+      if (saved && saved.sourceDir !== sourceDir) {
+        bootstrapCore.writeBootstrapState({
+          stateFile,
+          sourceDir,
+          fingerprint: decision.fingerprint,
+          sourceKind: "source",
+          platformKey,
+        });
+      }
+      return false;
+    }
     bootstrapCore.copyManifestFiles({
       sourceDir,
       runtimeDir: platformPaths.installDir,
@@ -1831,7 +1861,7 @@ async function syncLocalSourceIfPresent() {
       stateFile,
       sourceDir,
       fingerprint,
-      sourceKind: saved.sourceKind || "source",
+      sourceKind: "source",
       platformKey,
     });
     const receiptPath = path.join(
@@ -1845,6 +1875,7 @@ async function syncLocalSourceIfPresent() {
         .receipt(platformPaths.installDir, platformPaths.platform, nextVer)
         .catch(() => {});
     }
+    log("service.hot_reload_synced");
     return true;
   } catch (e) {
     log("service.hot_reload_sync_failed", e);
@@ -1915,7 +1946,57 @@ let interval;
     );
     return;
   }
+  async function getBrowserSessionContext() {
+    const activeClient = [...clients.values()].find((c) => c.origin);
+    if (!activeClient) return { id: "", title: "" };
+    try {
+      const raw = await activeClient.evaluate(`(() => {
+        const generic = /^(Antigravity|Gemini|New Conversation|新建对话|新增對話)$/i;
+        const cleanTitle = (value) => String(value || '')
+          .replace(/\\s+/g, ' ')
+          .replace(/\\s+(?:\\d+\\s*[smhdw]|\\d+\\s*(?:秒|分钟|小时|天)前|刚刚|just now)$/i, '')
+          .trim();
+        let id = '';
+        let title = '';
+        const selected = document.querySelector('[data-testid="conversation-row-sidebar"][data-selected="true"], [data-testid*="conversation-item"][data-selected="true"], [data-testid*="conversation-row"][aria-selected="true"]');
+        if (selected) {
+          id = selected.getAttribute('data-conversation-id') || selected.getAttribute('data-id') || selected.getAttribute('data-sidebar-row-id') || selected.getAttribute('data-cascade-id') || '';
+          const link = selected.querySelector('a[href*="/c/"]')?.getAttribute('href') || '';
+          const match = link.match(/\\/c\\/([a-zA-Z0-9_-]+)/);
+          if (!id && match) id = match[1];
+          const primaryText = selected.querySelector('span,p,div')?.textContent || selected.textContent || '';
+          const candidate = cleanTitle(primaryText);
+          if (candidate && !generic.test(candidate)) title = candidate;
+        }
+        if (!id) {
+          const pathMatch = (location.pathname || '').match(/\\/c\\/([a-zA-Z0-9_-]+)/);
+          if (pathMatch) id = pathMatch[1];
+        }
+        if (!title) {
+          const toolbar = document.querySelector('[data-testid="pane-titlebar-toolbar"]');
+          const bar = toolbar?.closest('header, [class*="titlebar"], div');
+          const heading = bar?.querySelector('h1,h2,h3,[data-testid*="title"],span.truncate');
+          const fromBar = cleanTitle(heading?.textContent || '');
+          if (fromBar && !generic.test(fromBar)) title = fromBar;
+        }
+        if (!title) {
+          const docTitle = cleanTitle((document.title || '').replace(/\\s*[-—–|·]\\s*Antigravity$/i, ''));
+          if (docTitle && !generic.test(docTitle)) title = docTitle;
+        }
+        return JSON.stringify({ id, title });
+      })()`);
+      if (typeof raw === "string") {
+        const parsed = JSON.parse(raw);
+        return {
+          id: typeof parsed?.id === "string" ? parsed.id : "",
+          title: typeof parsed?.title === "string" ? parsed.title : "",
+        };
+      }
+    } catch {}
+    return { id: "", title: "" };
+  }
   companion = await require("./companion.cjs").createCompanion({
+    getSessionContext: getBrowserSessionContext,
     onChange: () => {
       if (companionBroadcast) return;
       companionBroadcast = setTimeout(async () => {

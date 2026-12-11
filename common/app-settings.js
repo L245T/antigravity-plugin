@@ -1,7 +1,7 @@
 /* Local application appearance and startup preferences in native Settings. */
 (() => {
   "use strict";
-  const VERSION = "1.1.20";
+  const VERSION = "1.1.22";
   const i18n = globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_APP_SETTINGS__ || {
     version: 2,
@@ -29,12 +29,43 @@
     batteryPowerRow = null,
     batteryPowerFallbackSection = null,
     contextOverrideRow = null,
+    homeUsageRow = null,
+    homeUsageFallbackSection = null,
     startupSection = null,
+    geminiSection = null,
+    extensionsSection = null,
+    compatibilitySection = null,
     shortcutSection = null,
     scheduled = false,
     destroyed = false,
     busy = false,
     lastView = null;
+  const GEMINI_LAST_LIMIT_KEY = "agpa.gemini.lastSidebarLimit.v1";
+  const UI_FIXES_DESC =
+    "Fixed:\n1) macOS media viewer top buttons blocked by titlebar drag\n2) Blank or overscrolled chat viewport after closing confirmation/choice cards or sending a message\n3) Sidebar right-click opening the localized DOM three-dots menu (preserving translations and project icon editing)\n4) Hiding the seasonal Hide snow / frost button on hover (right-click the top snow zone to reveal)\nIf issues occur, update to the latest Antigravity or turn this off.";
+  const FUNCTIONAL_FIXES_DESC =
+    "Fixed:\n1) When Queued messages is set to Queue, sending a message while a model question is waiting for selection preserves the active question and appends the message to the queue instead of cancelling it (Alt+Enter or Send Now still interrupts)\nIf issues occur, update to the latest Antigravity or turn this off.";
+  let lastEnabledGeminiLimit = -1;
+  try {
+    const savedLimit = Number.parseInt(
+      localStorage.getItem(GEMINI_LAST_LIMIT_KEY) || "",
+      10,
+    );
+    if (
+      Number.isInteger(savedLimit) &&
+      savedLimit !== 0 &&
+      savedLimit >= -1 &&
+      savedLimit <= 100
+    ) {
+      lastEnabledGeminiLimit = savedLimit;
+    }
+  } catch {}
+  if (
+    Number.isInteger(state.geminiSidebarLimit) &&
+    state.geminiSidebarLimit !== 0
+  ) {
+    lastEnabledGeminiLimit = state.geminiSidebarLimit;
+  }
   const pending = new Map();
   const expandedAppearanceAdvanced = new WeakSet();
   let shortcutDraft,
@@ -49,14 +80,15 @@
     i18n.attrs(n, attrs);
     return n;
   }
-  const styles = node("style", {
-    id: "agpa-app-settings-styles",
-    text: `
+  const styles = document.createElement("style");
+  styles.id = "agpa-app-settings-styles";
+  styles.textContent = `
   .agpa-app-icon-section {display:flex;flex-direction:column;gap:8px;margin-top:20px;color:var(--foreground,#0a0a0c)}
   .agpa-app-icon-section > h3 {display:inline-flex;align-items:center;gap:6px;font-size:var(--agpa-section-title-size,14px);font-weight:var(--agpa-section-title-weight,500);line-height:1.4;margin:0;color:var(--foreground,#0a0a0c)}
   .agpa-app-icon-section > h3::after {content:var(--agpa-plugin-badge,"(plugin)") / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3)}
   .agpa-native-card {display:flex;flex-direction:column;border:1px solid var(--border,rgba(10,10,12,.08));border-radius:var(--agpa-card-radius,var(--nux-radius-lg,12px));background:transparent;overflow:hidden}
   .agpa-native-row {box-sizing:border-box;width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:var(--agpa-row-pad-top,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-right,calc(var(--spacing,.25rem) * 3)) var(--agpa-row-pad-bottom,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-left,calc(var(--spacing,.25rem) * 3))}
+  .agpa-native-row[hidden] {display:none}
   .agpa-native-row + .agpa-native-row {border-top:1px solid var(--border,rgba(10,10,12,.08))}
   .agpa-appearance-power-row:not(:first-child):not([data-agpa-in-divide-y]) {border-top:1px solid var(--border,rgba(10,10,12,.08))}
   .agpa-appearance-power-row .agpa-native-row-title {display:inline-flex;align-items:center;gap:6px}
@@ -65,6 +97,7 @@
   .agpa-native-row-copy {display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
   .agpa-native-row-title {font-size:var(--agpa-row-title-size,14px);font-weight:var(--agpa-row-title-weight,400);line-height:1.4;color:var(--foreground,#0a0a0c);margin:0}
   .agpa-app-icon-description,.agpa-app-icon-status {font-size:var(--agpa-row-desc-size,12.25px);line-height:1.45;color:var(--muted-foreground,#71717a);margin:0}
+  .agpa-app-icon-description-multiline {white-space:pre-line;line-height:1.6}
   .agpa-app-icon-status:empty {display:none}
   .agpa-app-icon-options {display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.06));flex-shrink:0;max-width:100%;flex-wrap:wrap}
   .agpa-app-icon-option {display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:5px 12px;border:0;border-radius:999px;background:transparent;color:var(--secondary-foreground,#3f3f46);font:500 12.5px/1.35 system-ui,-apple-system,sans-serif;cursor:pointer;transition:background .15s,color .15s,box-shadow .15s;white-space:nowrap}
@@ -99,8 +132,7 @@
   .agpa-stepper input {width:40px;height:26px;padding:0;border:0;border-radius:999px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font:500 12.5px/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px var(--border,rgba(10,10,12,.06));-moz-appearance:textfield}
   .agpa-stepper input::-webkit-inner-spin-button,.agpa-stepper input::-webkit-outer-spin-button {-webkit-appearance:none;margin:0}
   .agpa-stepper input:focus-visible,.agpa-stepper button:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
- `,
-  });
+ `;
   document.head.append(styles);
   function paint() {
     if (typeof i18n.setPreference === "function")
@@ -133,47 +165,74 @@
       autostart.checked = !!state.autostart;
       autostart.disabled = busy;
     }
-    const prewarm = startupSection?.querySelector("[data-agpa-gemini-prewarm]");
+    const limitVal = Number.isInteger(state.geminiSidebarLimit)
+      ? state.geminiSidebarLimit
+      : -1;
+    const fusionEnabled = limitVal !== 0;
+    if (fusionEnabled) {
+      lastEnabledGeminiLimit = limitVal;
+      try {
+        localStorage.setItem(GEMINI_LAST_LIMIT_KEY, String(limitVal));
+      } catch {}
+    }
+    const fusionToggle = geminiSection?.querySelector(
+      "[data-agpa-gemini-fusion-enabled]",
+    );
+    if (fusionToggle) {
+      fusionToggle.checked = fusionEnabled;
+      fusionToggle.disabled = busy;
+    }
+    const sidebarLimitRow = geminiSection?.querySelector(
+      "[data-agpa-gemini-sidebar-limit-row]",
+    );
+    if (sidebarLimitRow) sidebarLimitRow.hidden = !fusionEnabled;
+    const restyleRow = geminiSection?.querySelector(
+      "[data-agpa-gemini-restyle-row]",
+    );
+    if (restyleRow) restyleRow.hidden = !fusionEnabled;
+    const prewarm = geminiSection?.querySelector("[data-agpa-gemini-prewarm]");
     if (prewarm) {
       prewarm.checked = state.geminiPrewarm !== false;
       prewarm.disabled = busy;
     }
-    const sidebarLimitSelect = startupSection?.querySelector(
+    const sidebarLimitSelect = geminiSection?.querySelector(
       "[data-agpa-gemini-sidebar-limit]",
     );
     if (sidebarLimitSelect) {
-      const limitVal = Number.isInteger(state.geminiSidebarLimit)
-        ? state.geminiSidebarLimit
-        : -1;
-      const valStr = String(limitVal);
+      const displayLimit = fusionEnabled ? limitVal : lastEnabledGeminiLimit;
+      const valStr = String(displayLimit);
       if (
         ![...sidebarLimitSelect.options].some((opt) => opt.value === valStr)
       ) {
         const customOpt = document.createElement("option");
         customOpt.value = valStr;
-        i18n.set(customOpt, "Top {n} chats", { n: limitVal });
+        i18n.set(customOpt, "Top {n} chats", { n: displayLimit });
         sidebarLimitSelect.append(customOpt);
       }
       sidebarLimitSelect.value = valStr;
-      sidebarLimitSelect.disabled = busy;
+      sidebarLimitSelect.disabled = busy || !fusionEnabled;
     }
-    const restyle = startupSection?.querySelector("[data-agpa-gemini-restyle]");
+    const restyle = geminiSection?.querySelector("[data-agpa-gemini-restyle]");
     if (restyle) {
       restyle.checked = state.geminiRestyle !== false;
-      restyle.disabled = busy;
+      restyle.disabled = busy || !fusionEnabled;
     }
-    const flowToggle = startupSection?.querySelector(
+    const flowToggle = extensionsSection?.querySelector(
       "[data-agpa-flow-image-enabled]",
     );
     if (flowToggle) {
       flowToggle.checked = Boolean(state.flowImage?.enabled);
       flowToggle.disabled = busy;
     }
-    const flowOpenBtn = startupSection?.querySelector("[data-agpa-flow-open]");
+    const flowOpenBtn = extensionsSection?.querySelector(
+      "[data-agpa-flow-open]",
+    );
     if (flowOpenBtn) {
       flowOpenBtn.disabled = busy;
     }
-    const flowMeta = startupSection?.querySelector("[data-agpa-flow-status]");
+    const flowMeta = extensionsSection?.querySelector(
+      "[data-agpa-flow-status]",
+    );
     if (flowMeta) {
       const fi = state.flowImage || {};
       if (fi.error === "serverConflict") {
@@ -197,14 +256,14 @@
         i18n.set(flowMeta, "");
       }
     }
-    const workarounds = startupSection?.querySelector(
+    const workarounds = compatibilitySection?.querySelector(
       "[data-agpa-native-workarounds]",
     );
     if (workarounds) {
       workarounds.checked = state.nativeWorkarounds !== false;
       workarounds.disabled = busy;
     }
-    const functionalWorkarounds = startupSection?.querySelector(
+    const functionalWorkarounds = compatibilitySection?.querySelector(
       "[data-agpa-native-functional-workarounds]",
     );
     if (functionalWorkarounds) {
@@ -226,7 +285,7 @@
       contextOverride.checked = state.contextIndicatorOverride !== false;
       contextOverride.disabled = busy;
     }
-    const homeUsage = startupSection?.querySelector("[data-agpa-home-usage]");
+    const homeUsage = homeUsageRow?.querySelector("[data-agpa-home-usage]");
     if (homeUsage) {
       homeUsage.checked =
         globalThis.__AGUsageDashboard?.getHomeEnabled?.() !== false;
@@ -290,7 +349,17 @@
               ? contextOverrideRow
               : action === "setTaskbarIcon"
                 ? section
-                : startupSection
+                : action === "setGeminiPrewarm" ||
+                    action === "setGeminiSidebarLimit" ||
+                    action === "setGeminiRestyle"
+                  ? geminiSection
+                  : action === "setFlowImageEnabled" ||
+                      action === "openFlowWindow"
+                    ? extensionsSection
+                    : action === "setNativeWorkarounds" ||
+                        action === "setNativeFunctionalWorkarounds"
+                      ? compatibilitySection
+                      : startupSection
     )?.querySelector("[role=status]");
     if (status) i18n.set(status, "Applying…");
     const requestId = crypto.randomUUID();
@@ -431,8 +500,9 @@
           parent.children.length >= 2 &&
           !cur.hasAttribute("data-agpa-battery-power-setting") &&
           !cur.hasAttribute("data-agpa-context-override-setting") &&
+          !cur.hasAttribute("data-agpa-home-usage-setting") &&
           !cur.closest(
-            "[data-agpa-app-icon-setting],[data-agpa-language-setting],[data-agpa-battery-power-setting],[data-agpa-context-override-setting]",
+            "[data-agpa-app-icon-setting],[data-agpa-language-setting],[data-agpa-battery-power-setting],[data-agpa-context-override-setting],[data-agpa-home-usage-setting]",
           ) &&
           cur.querySelector(
             "button,input,select,[role=switch],[role=combobox],[role=radiogroup]",
@@ -446,7 +516,7 @@
     return null;
   }
   const PLUGIN_SETTING_SELECTOR =
-    "[data-agpa-app-icon-setting],[data-agpa-language-setting],[data-agpa-battery-power-setting],[data-agpa-context-override-setting],[data-agpa-startup-setting],[data-agpa-shortcut-setting],[data-agpa-sidebar-setting],[data-agpa-plugin-updates],[data-agpa-computer-use-setting],[data-agpa-computer-use],[data-agpa-browser-setting],[data-agpa-external-browser],[data-agpa-companion]";
+    "[data-agpa-app-icon-setting],[data-agpa-language-setting],[data-agpa-battery-power-setting],[data-agpa-context-override-setting],[data-agpa-home-usage-setting],[data-agpa-startup-setting],[data-agpa-gemini-settings],[data-agpa-extensions-settings],[data-agpa-compatibility-settings],[data-agpa-shortcut-setting],[data-agpa-sidebar-setting],[data-agpa-plugin-updates],[data-agpa-computer-use-setting],[data-agpa-computer-use],[data-agpa-browser-setting],[data-agpa-external-browser],[data-agpa-companion]";
   function findPaddedNativeRow(el) {
     if (!el || typeof globalThis.getComputedStyle !== "function") return null;
     const isPadded = (cs) => {
@@ -713,6 +783,9 @@
     const appearance = nativeSection("Appearance"),
       application = nativeSection("App"),
       shortcuts = nativeSection("Shortcuts");
+    const pluginPage =
+      globalThis.__AGSettingsNavigation?.getPage?.("plugin") || null;
+    const pluginHost = pluginPage || application;
     if (appearance && !section) {
       section = node(
         "section",
@@ -955,6 +1028,41 @@
           choose("setContextIndicatorOverride", e.target.checked),
         );
     }
+    if (appearance && !homeUsageRow) {
+      homeUsageRow = node(
+        "div",
+        {
+          class: "agpa-native-row agpa-appearance-power-row",
+          "data-agpa-home-usage-setting": "",
+        },
+        node(
+          "label",
+          { class: "agpa-autostart-row" },
+          node(
+            "div",
+            { class: "agpa-native-row-copy" },
+            node("span", {
+              class: "agpa-native-row-title",
+              text: "Show local usage overview on new conversations",
+            }),
+            node("p", {
+              class: "agpa-app-icon-description",
+              text: "Display a compact local usage summary and activity heatmap above the new-chat composer.",
+            }),
+          ),
+          node("input", {
+            type: "checkbox",
+            "data-agpa-home-usage": "",
+            "aria-label": "Show local usage overview on new conversations",
+          }),
+        ),
+      );
+      homeUsageRow
+        .querySelector("[data-agpa-home-usage]")
+        .addEventListener("change", (e) =>
+          globalThis.__AGUsageDashboard?.setHomeEnabled?.(e.target.checked),
+        );
+    }
     if (application && !startupSection) {
       startupSection = node(
         "section",
@@ -1016,6 +1124,34 @@
               }),
             ),
           ),
+        ),
+        node("p", {
+          class: "agpa-app-icon-status",
+          role: "status",
+          "aria-live": "polite",
+        }),
+      );
+      startupSection
+        .querySelector("[data-agpa-autostart]")
+        .addEventListener("change", (e) =>
+          choose("setAutostart", e.target.checked),
+        );
+    }
+    if (pluginHost && !geminiSection) {
+      geminiSection = node(
+        "section",
+        {
+          class: "agpa-app-icon-section",
+          "data-agpa-gemini-settings": "",
+          "aria-labelledby": "agpa-gemini-settings-title",
+        },
+        node("h3", {
+          id: "agpa-gemini-settings-title",
+          text: "Gemini integration",
+        }),
+        node(
+          "div",
+          { class: "agpa-native-card" },
           node(
             "div",
             { class: "agpa-native-row" },
@@ -1027,23 +1163,26 @@
                 { class: "agpa-native-row-copy" },
                 node("span", {
                   class: "agpa-native-row-title",
-                  text: "Preload Gemini silently on startup",
+                  text: "Enable Gemini integration",
                 }),
                 node("p", {
                   class: "agpa-app-icon-description",
-                  text: "Warm up Gemini in the background when Antigravity starts so switching is instant.",
+                  text: "Sync Gemini conversations into the left sidebar with a docked split view. When turned off, Gemini chats are hidden from the sidebar and only the standalone Gemini entry remains.",
                 }),
               ),
               node("input", {
                 type: "checkbox",
-                "data-agpa-gemini-prewarm": "",
-                "aria-label": "Preload Gemini silently on startup",
+                "data-agpa-gemini-fusion-enabled": "",
+                "aria-label": "Enable Gemini integration",
               }),
             ),
           ),
           node(
             "div",
-            { class: "agpa-native-row" },
+            {
+              class: "agpa-native-row",
+              "data-agpa-gemini-sidebar-limit-row": "",
+            },
             node(
               "div",
               { class: "agpa-native-row-copy" },
@@ -1070,12 +1209,14 @@
                 i18n.set(opt, "Top {n} chats", { n });
                 return opt;
               }),
-              node("option", { value: "0", text: "Disabled" }),
             ),
           ),
           node(
             "div",
-            { class: "agpa-native-row" },
+            {
+              class: "agpa-native-row",
+              "data-agpa-gemini-restyle-row": "",
+            },
             node(
               "label",
               { class: "agpa-autostart-row" },
@@ -1098,6 +1239,88 @@
               }),
             ),
           ),
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "label",
+              { class: "agpa-autostart-row" },
+              node(
+                "div",
+                { class: "agpa-native-row-copy" },
+                node("span", {
+                  class: "agpa-native-row-title",
+                  text: "Preload Gemini silently on startup",
+                }),
+                node("p", {
+                  class: "agpa-app-icon-description",
+                  text: "Warm up Gemini in the background when Antigravity starts so switching is instant.",
+                }),
+              ),
+              node("input", {
+                type: "checkbox",
+                "data-agpa-gemini-prewarm": "",
+                "aria-label": "Preload Gemini silently on startup",
+              }),
+            ),
+          ),
+        ),
+        node("p", {
+          class: "agpa-app-icon-status",
+          role: "status",
+          "aria-live": "polite",
+        }),
+      );
+      geminiSection
+        .querySelector("[data-agpa-gemini-fusion-enabled]")
+        .addEventListener("change", (e) => {
+          const nextLimit = e.target.checked
+            ? lastEnabledGeminiLimit !== 0
+              ? lastEnabledGeminiLimit
+              : -1
+            : 0;
+          choose("setGeminiSidebarLimit", nextLimit);
+        });
+      geminiSection
+        .querySelector("[data-agpa-gemini-prewarm]")
+        .addEventListener("change", (e) =>
+          choose("setGeminiPrewarm", e.target.checked),
+        );
+      geminiSection
+        .querySelector("[data-agpa-gemini-sidebar-limit]")
+        .addEventListener("change", (e) => {
+          const parsed = Number.parseInt(String(e.target.value), 10);
+          if (Number.isInteger(parsed)) {
+            if (parsed !== 0) {
+              lastEnabledGeminiLimit = parsed;
+              try {
+                localStorage.setItem(GEMINI_LAST_LIMIT_KEY, String(parsed));
+              } catch {}
+            }
+            choose("setGeminiSidebarLimit", parsed);
+          }
+        });
+      geminiSection
+        .querySelector("[data-agpa-gemini-restyle]")
+        .addEventListener("change", (e) =>
+          choose("setGeminiRestyle", e.target.checked),
+        );
+    }
+    if (pluginHost && !extensionsSection) {
+      extensionsSection = node(
+        "section",
+        {
+          class: "agpa-app-icon-section",
+          "data-agpa-extensions-settings": "",
+          "aria-labelledby": "agpa-extensions-settings-title",
+        },
+        node("h3", {
+          id: "agpa-extensions-settings-title",
+          text: "Extensions",
+        }),
+        node(
+          "div",
+          { class: "agpa-native-card" },
           node(
             "div",
             { class: "agpa-native-row agpa-native-row-stack" },
@@ -1137,6 +1360,37 @@
               }),
             ),
           ),
+        ),
+        node("p", {
+          class: "agpa-app-icon-status",
+          role: "status",
+          "aria-live": "polite",
+        }),
+      );
+      extensionsSection
+        .querySelector("[data-agpa-flow-image-enabled]")
+        .addEventListener("change", (e) =>
+          choose("setFlowImageEnabled", e.target.checked),
+        );
+      extensionsSection
+        .querySelector("[data-agpa-flow-open]")
+        .addEventListener("click", () => choose("openFlowWindow", true));
+    }
+    if (pluginHost && !compatibilitySection) {
+      compatibilitySection = node(
+        "section",
+        {
+          class: "agpa-app-icon-section",
+          "data-agpa-compatibility-settings": "",
+          "aria-labelledby": "agpa-compatibility-settings-title",
+        },
+        node("h3", {
+          id: "agpa-compatibility-settings-title",
+          text: "Native compatibility & fixes",
+        }),
+        node(
+          "div",
+          { class: "agpa-native-card" },
           node(
             "div",
             { class: "agpa-native-row" },
@@ -1151,8 +1405,9 @@
                   text: "Fix known native UI bugs",
                 }),
                 node("p", {
-                  class: "agpa-app-icon-description",
-                  text: "Fixed: 1) macOS media viewer top buttons blocked by titlebar drag; 2) blank chat viewport after confirmation cards collapse; 3) sidebar right-click opening the localized DOM row/project menu (preserving i18n and custom project Edit); 4) hiding Hide snow on hover (right-click top snow zone to reveal). If issues occur, update to the latest Antigravity or turn this off.",
+                  class:
+                    "agpa-app-icon-description agpa-app-icon-description-multiline",
+                  text: UI_FIXES_DESC,
                 }),
               ),
               node("input", {
@@ -1176,39 +1431,15 @@
                   text: "Fix known native functional bugs",
                 }),
                 node("p", {
-                  class: "agpa-app-icon-description",
-                  text: "Fixed: 1) when Queued messages is set to Queue, sending a message while a model question is waiting for selection preserves the active question and appends the message to the queue instead of cancelling the question and sending immediately out of order (Alt+Enter or Send Now still interrupts). If issues occur, update to the latest Antigravity or turn this off.",
+                  class:
+                    "agpa-app-icon-description agpa-app-icon-description-multiline",
+                  text: FUNCTIONAL_FIXES_DESC,
                 }),
               ),
               node("input", {
                 type: "checkbox",
                 "data-agpa-native-functional-workarounds": "",
                 "aria-label": "Fix known native functional bugs",
-              }),
-            ),
-          ),
-          node(
-            "div",
-            { class: "agpa-native-row" },
-            node(
-              "label",
-              { class: "agpa-autostart-row" },
-              node(
-                "div",
-                { class: "agpa-native-row-copy" },
-                node("span", {
-                  class: "agpa-native-row-title",
-                  text: "Show local usage overview on new conversations",
-                }),
-                node("p", {
-                  class: "agpa-app-icon-description",
-                  text: "Display a compact local usage summary and activity heatmap above the new-chat composer.",
-                }),
-              ),
-              node("input", {
-                type: "checkbox",
-                "data-agpa-home-usage": "",
-                "aria-label": "Show local usage overview on new conversations",
               }),
             ),
           ),
@@ -1219,49 +1450,15 @@
           "aria-live": "polite",
         }),
       );
-      startupSection
-        .querySelector("[data-agpa-autostart]")
-        .addEventListener("change", (e) =>
-          choose("setAutostart", e.target.checked),
-        );
-      startupSection
-        .querySelector("[data-agpa-gemini-prewarm]")
-        .addEventListener("change", (e) =>
-          choose("setGeminiPrewarm", e.target.checked),
-        );
-      startupSection
-        .querySelector("[data-agpa-gemini-sidebar-limit]")
-        .addEventListener("change", (e) => {
-          const parsed = Number.parseInt(String(e.target.value), 10);
-          if (Number.isInteger(parsed)) choose("setGeminiSidebarLimit", parsed);
-        });
-      startupSection
-        .querySelector("[data-agpa-gemini-restyle]")
-        .addEventListener("change", (e) =>
-          choose("setGeminiRestyle", e.target.checked),
-        );
-      startupSection
-        .querySelector("[data-agpa-flow-image-enabled]")
-        .addEventListener("change", (e) =>
-          choose("setFlowImageEnabled", e.target.checked),
-        );
-      startupSection
-        .querySelector("[data-agpa-flow-open]")
-        .addEventListener("click", () => choose("openFlowWindow", true));
-      startupSection
+      compatibilitySection
         .querySelector("[data-agpa-native-workarounds]")
         .addEventListener("change", (e) =>
           choose("setNativeWorkarounds", e.target.checked),
         );
-      startupSection
+      compatibilitySection
         .querySelector("[data-agpa-native-functional-workarounds]")
         .addEventListener("change", (e) =>
           choose("setNativeFunctionalWorkarounds", e.target.checked),
-        );
-      startupSection
-        .querySelector("[data-agpa-home-usage]")
-        .addEventListener("change", (e) =>
-          globalThis.__AGUsageDashboard?.setHomeEnabled?.(e.target.checked),
         );
     }
     if (shortcuts && !shortcutSection) {
@@ -1437,8 +1634,9 @@
     if (appearance) {
       ensureAppearanceAdvancedExpanded(appearance);
     }
+    let nativeContextRow = null;
     if (contextOverrideRow && appearance) {
-      const nativeContextRow = findAppearanceCardRow(
+      nativeContextRow = findAppearanceCardRow(
         appearance,
         /^(?:Context and quota indicator|Context & quota indicator|上下文与配额指示器|上下文與配額指示器)$/i,
       );
@@ -1451,12 +1649,104 @@
         contextOverrideRow.remove();
       }
     }
+    if (homeUsageRow && appearance) {
+      const homeAnchorRow =
+        (contextOverrideRow?.isConnected && contextOverrideRow) ||
+        nativeContextRow ||
+        findAppearanceCardRow(
+          appearance,
+          /^(?:Conversation width|对话宽度|對話寬度)$/i,
+        );
+      if (homeAnchorRow) {
+        if (homeUsageFallbackSection?.isConnected) {
+          homeUsageFallbackSection.remove();
+        }
+        if (homeAnchorRow.nextElementSibling !== homeUsageRow) {
+          homeAnchorRow.after(homeUsageRow);
+        }
+        syncNativeRowPadding(homeUsageRow, nativeContextRow || homeAnchorRow);
+      } else {
+        if (!homeUsageFallbackSection) {
+          homeUsageFallbackSection = node(
+            "section",
+            {
+              class: "agpa-app-icon-section",
+              "data-agpa-home-usage-fallback": "",
+            },
+            node("div", { class: "agpa-native-card" }),
+          );
+        }
+        const card =
+          homeUsageFallbackSection.querySelector(".agpa-native-card");
+        if (homeUsageRow.parentElement !== card) {
+          card.append(homeUsageRow);
+        }
+        homeUsageRow.style.paddingTop = "";
+        homeUsageRow.style.paddingRight = "";
+        homeUsageRow.style.paddingBottom = "";
+        homeUsageRow.style.paddingLeft = "";
+        homeUsageRow.removeAttribute("data-agpa-in-divide-y");
+        if (homeUsageFallbackSection.parentElement !== appearance) {
+          (batteryPowerFallbackSection?.parentElement === appearance
+            ? batteryPowerFallbackSection
+            : languageSection?.parentElement === appearance
+              ? languageSection
+              : section?.parentElement === appearance
+                ? section
+                : appearance.children[0]
+          )?.after(homeUsageFallbackSection);
+        }
+      }
+    }
     if (
       startupSection &&
       application &&
       startupSection.parentElement !== application
     )
       application.children[0]?.after(startupSection);
+    if (
+      pluginHost &&
+      geminiSection &&
+      extensionsSection &&
+      compatibilitySection
+    ) {
+      if (pluginPage) {
+        const anchor =
+          pluginPage.querySelector("[data-agpa-plugin-updates]") ||
+          pluginPage.querySelector(".agpa-settings-page-title");
+        if (anchor) {
+          if (anchor.nextElementSibling !== geminiSection) {
+            anchor.after(geminiSection);
+          }
+        } else if (geminiSection.parentElement !== pluginPage) {
+          pluginPage.append(geminiSection);
+        }
+        if (geminiSection.nextElementSibling !== extensionsSection) {
+          geminiSection.after(extensionsSection);
+        }
+        if (extensionsSection.nextElementSibling !== compatibilitySection) {
+          extensionsSection.after(compatibilitySection);
+        }
+      } else if (application) {
+        const anchor =
+          startupSection?.parentElement === application
+            ? startupSection
+            : application.children[0];
+        if (anchor) {
+          if (anchor.nextElementSibling !== geminiSection) {
+            anchor.after(geminiSection);
+          }
+        } else if (geminiSection.parentElement !== application) {
+          application.append(geminiSection);
+        }
+        if (geminiSection.nextElementSibling !== extensionsSection) {
+          geminiSection.after(extensionsSection);
+        }
+        if (extensionsSection.nextElementSibling !== compatibilitySection) {
+          extensionsSection.after(compatibilitySection);
+        }
+      }
+    }
 
     paint();
   }
@@ -1519,6 +1809,7 @@
     attributeFilter: ["open", "data-agpa-docked"],
   });
   window.addEventListener("focus", focus);
+  window.addEventListener("agpa:settings-page", schedule);
   let lastReportedLanguage = null;
   function reportLanguage(force = false) {
     if (destroyed) return;
@@ -1590,6 +1881,7 @@
       untranslate();
       observer.disconnect();
       window.removeEventListener("focus", focus);
+      window.removeEventListener("agpa:settings-page", schedule);
       for (const p of pending.values()) {
         clearTimeout(p.timer);
         p.reject(Error("Application appearance service stopped."));
@@ -1600,7 +1892,12 @@
       batteryPowerRow?.remove();
       batteryPowerFallbackSection?.remove();
       contextOverrideRow?.remove();
+      homeUsageRow?.remove();
+      homeUsageFallbackSection?.remove();
       startupSection?.remove();
+      geminiSection?.remove();
+      extensionsSection?.remove();
+      compatibilitySection?.remove();
       shortcutSection?.remove();
       styles.remove();
       delete globalThis.__AGAppSettings;

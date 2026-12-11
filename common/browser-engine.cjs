@@ -142,7 +142,7 @@ function connectPort(port) {
       socket.destroy();
       resolve(ok);
     }
-    socket.setTimeout(800, () => finish(false));
+    socket.setTimeout(1500, () => finish(false));
     socket.once("error", () => finish(false));
     socket.once("connect", () => finish(true));
   });
@@ -197,9 +197,10 @@ function createEngine({
     child?.kill();
     onClose();
   }
-  function send(method, params, timeout = 45000) {
+  function send(method, params, timeout = 120000) {
     return new Promise((resolve, reject) => {
-      if (closed || !child) {
+      if (closed || !child || child.killed || child.exitCode !== null) {
+        stop();
         reject(Error("Browser connection closed."));
         return;
       }
@@ -226,6 +227,7 @@ function createEngine({
         if (e) {
           clearTimeout(timer);
           pending.delete(id);
+          stop();
           reject(e);
         }
       });
@@ -285,14 +287,23 @@ function createEngine({
             : p.resolve(message.result);
         }
       });
-      initialized = await send("initialize", {
-        protocolVersion: "2024-11-05",
-        capabilities: {},
-        clientInfo: {
-          name: "antigravity-plugin",
-          version: require("./versions.cjs").suite,
-        },
-      });
+      try {
+        initialized = await send("initialize", {
+          protocolVersion: "2024-11-05",
+          capabilities: {},
+          clientInfo: {
+            name: "antigravity-plugin",
+            version: require("./versions.cjs").suite,
+          },
+        });
+      } catch (e) {
+        stop();
+        throw e;
+      }
+      if (closed || !child || child.killed || child.exitCode !== null) {
+        stop();
+        throw Error("Browser connection closed.");
+      }
       child.stdin.write(
         JSON.stringify({
           jsonrpc: "2.0",
@@ -311,4 +322,157 @@ function createEngine({
     },
   };
 }
-module.exports = { resolveEngine, profileRoot, probeEndpoint, createEngine };
+function createPlaywrightEngine({
+  command,
+  args = [],
+  env = {},
+  spawnProcess = spawn,
+  onClose = () => {},
+}) {
+  let child,
+    starting,
+    initialized,
+    closed = false,
+    next = 0,
+    buffer = Buffer.alloc(0);
+  const pending = new Map();
+  function rejectAll(error) {
+    for (const p of pending.values()) {
+      clearTimeout(p.timer);
+      p.reject(error);
+    }
+    pending.clear();
+  }
+  function stop() {
+    if (closed) return;
+    closed = true;
+    rejectAll(Error("Browser connection closed."));
+    child?.stdin.destroy();
+    child?.kill();
+    onClose();
+  }
+  function send(method, params, timeout = 210000) {
+    return new Promise((resolve, reject) => {
+      if (closed || !child || child.killed || child.exitCode !== null) {
+        stop();
+        reject(Error("Browser connection closed."));
+        return;
+      }
+      if (pending.size >= 32) {
+        reject(Error("Too many browser requests."));
+        return;
+      }
+      const id = ++next,
+        line = JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n";
+      if (Buffer.byteLength(line) > MAX) {
+        reject(Error("Browser request too large."));
+        return;
+      }
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(
+          Error(
+            "Browser request timed out. Check the Playwright extension authorization prompt in Chrome.",
+          ),
+        );
+      }, timeout);
+      pending.set(id, { resolve, reject, timer });
+      child.stdin.write(line, (e) => {
+        if (e) {
+          clearTimeout(timer);
+          pending.delete(id);
+          stop();
+          reject(e);
+        }
+      });
+    });
+  }
+  async function start() {
+    if (closed) throw Error("Browser connection closed.");
+    if (initialized) return initialized;
+    starting ||= (async () => {
+      const mergedEnv = { ...process.env, ...env };
+      delete mergedEnv.ELECTRON_RUN_AS_NODE;
+      delete mergedEnv.NODE_OPTIONS;
+      delete mergedEnv.NODE_INSPECT_RESUME_ON_START;
+      child = spawnProcess(command, args, {
+        env: mergedEnv,
+        stdio: ["pipe", "pipe", "ignore"],
+        windowsHide: true,
+      });
+      child.on("error", () => stop());
+      child.on("exit", () => stop());
+      child.stdin.on("error", () => stop());
+      child.stdout.on("data", (chunk) => {
+        buffer = Buffer.concat([buffer, chunk]);
+        if (buffer.length > MAX) {
+          stop();
+          return;
+        }
+        for (;;) {
+          const end = buffer.indexOf(10);
+          if (end < 0) break;
+          const line = buffer.subarray(0, end).toString("utf8").trim();
+          buffer = buffer.subarray(end + 1);
+          if (!line) continue;
+          let message;
+          try {
+            message = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          const p = pending.get(message.id);
+          if (!p) continue;
+          pending.delete(message.id);
+          clearTimeout(p.timer);
+          message.error
+            ? p.reject(Error(message.error.message || "Browser tool failed."))
+            : p.resolve(message.result);
+        }
+      });
+      try {
+        initialized = await send(
+          "initialize",
+          {
+            protocolVersion: "2024-11-05",
+            capabilities: {},
+            clientInfo: {
+              name: "AGY",
+              version: require("./versions.cjs").suite,
+            },
+          },
+          60000,
+        );
+      } catch (e) {
+        stop();
+        throw e;
+      }
+      if (closed || !child || child.killed || child.exitCode !== null) {
+        stop();
+        throw Error("Browser connection closed.");
+      }
+      child.stdin.write(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          method: "notifications/initialized",
+        }) + "\n",
+      );
+      return initialized;
+    })();
+    return starting;
+  }
+  return {
+    close: stop,
+    async request(method, params, timeout) {
+      const init = await start();
+      return method === "initialize" ? init : send(method, params, timeout);
+    },
+  };
+}
+module.exports = {
+  resolveEngine,
+  profileRoot,
+  probeEndpoint,
+  createEngine,
+  createPlaywrightEngine,
+};

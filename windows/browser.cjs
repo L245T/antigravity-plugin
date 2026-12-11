@@ -1,7 +1,7 @@
 "use strict";
 const fs = require("node:fs/promises"),
   path = require("node:path");
-const { execFile } = require("node:child_process"),
+const { execFile, spawn } = require("node:child_process"),
   { promisify } = require("node:util"),
   run = promisify(execFile);
 const { BROWSERS } = require("../common/browser-setup.cjs");
@@ -47,4 +47,25 @@ async function detect({ env = process.env } = {}) {
       "other",
   };
 }
-module.exports = { detect };
+async function openUrl(id, url, { env = process.env } = {}) {
+  const spec = BROWSERS.find((b) => b.id === id);
+  if (!spec) throw Error("Unsupported browser.");
+  const executable = await executableFor(spec, env);
+  if (!executable) throw Error("Browser executable not found.");
+  const clean = { ...env };
+  delete clean.ELECTRON_RUN_AS_NODE;
+  delete clean.NODE_OPTIONS;
+  const child = spawn(executable, [url], {
+    env: clean,
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  await new Promise((r, j) => {
+    child.once("spawn", r);
+    child.once("error", j);
+  });
+  child.unref();
+  return true;
+}
+module.exports = { detect, openUrl };

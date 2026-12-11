@@ -1,7 +1,7 @@
 /* Small, reversible additions to the native Settings navigation. */
 (() => {
  'use strict';
- const VERSION = '1.3.4';
+ const VERSION = '1.3.5';
  if (globalThis.__AGSettingsNavigation?.version === VERSION) return;
  globalThis.__AGSettingsNavigation?.destroy();
  const i18n = globalThis.__AGPAI18n;
@@ -29,6 +29,7 @@
   'Jetski Chat': 'M21 11a8 8 0 0 1-8 8H7l-5 3 2-6a8 8 0 1 1 17-5Z',
   'Provide Feedback': 'M21 11a8 8 0 0 1-8 8H7l-5 3 2-6a8 8 0 1 1 17-5ZM12 7v6M9 10h6',
   folder: 'M3 6h7l2 3h9v11H3z',
+  plugin: 'M19.4 14.9C20.2 14.5 21 13.7 21 12.5a2.5 2.5 0 0 0-2.5-2.5H17V7a2 2 0 0 0-2-2h-2.5V3.5a2.5 2.5 0 0 0-5 0V5H5a2 2 0 0 0-2 2v3h1.5a2.5 2.5 0 0 1 0 5H3v3a2 2 0 0 0 2 2h3v-1.5a2.5 2.5 0 0 1 5 0V20h2a2 2 0 0 0 2-2v-3h1.5c.3 0 .6 0 .9-.1Z',
   computer: 'm4 3 6.5 18 3.2-7.3L21 10.5Z',
   browser: 'M3 4h18v16H3zM3 9h18M6 6.5h.01M9 6.5h.01M12 6.5h.01',
   chevron: 'm9 5 7 7-7 7',
@@ -39,7 +40,7 @@
   const p = document.createElementNS(NS, 'path'); p.setAttribute('d', paths[name] || paths.folder); svg.append(p); return svg;
  }
  const pages = new Map(), navigations = new Map();
- const definitions = [['computer','Computer use','computer'],['browser','External browser','browser']];
+ const definitions = [['plugin','Plugin','plugin'],['computer','Computer use','computer'],['browser','External browser','browser']];
  let active = false, host, dialog, nativeFrame, projectButton, scheduled = false, stopped = false;
  let browserSection, browserVisible = false;
  function browserIsVisible() { return !!browserSection?.isConnected && !active && browserSection.checkVisibility(); }
@@ -69,6 +70,9 @@
   [data-agpa-external-browser]>h3{display:inline-flex;align-items:center;gap:6px;font-size:var(--agpa-section-title-size,14px);font-weight:var(--agpa-section-title-weight,500);line-height:1.4;color:var(--foreground,#0a0a0c);margin:0}
   [data-agpa-external-browser]>h3::after,.agpa-settings-page-title h2::after{content:var(--agpa-plugin-badge,"(plugin)") / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3);flex-shrink:0}
   [data-agpa-plugin-nav]>span::after{content:var(--agpa-plugin-nav-badge," (plugin)") / "";font-size:11px;font-weight:400;opacity:.68}
+  [data-agpa-plugin-nav=plugin]>span::after,[data-agpa-plugin-page=plugin] .agpa-settings-page-title h2::after{content:none}
+  [data-agpa-plugin-page=plugin] .agpa-app-icon-section,[data-agpa-plugin-page=plugin] .agpa-plugin-update-section{margin-top:0}
+  [data-agpa-plugin-page=plugin] .agpa-app-icon-section>h3::after,[data-agpa-plugin-page=plugin] .agpa-plugin-update-section>h3::after{content:none}
   [data-agpa-cu-nav-wrapper][hidden]{display:none!important}
   .agpa-settings-page{position:absolute;inset:0;overflow:auto;background:var(--background,#fff);z-index:2}
   .agpa-settings-page[hidden]{display:none}
@@ -179,6 +183,7 @@
     const inner=document.createElement('div');inner.className='agpa-settings-page-inner';const header=document.createElement('div');header.className='agpa-settings-page-title';const title=document.createElement('h2'),label=document.createElement('span');i18n.set(label,labelKey);title.append(icon(iconKey),label);header.append(title);inner.append(header);page.append(inner);host.append(page);pages.set(key,page);
    }
    if(active)nativeFrame.setAttribute('data-agpa-native-settings-hidden','');
+   notifyPage();
   }
   if (browserSection && active === 'browser') setActive(false);
   else if (browserIsVisible() !== browserVisible) notifyPage();
