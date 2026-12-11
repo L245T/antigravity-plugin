@@ -1,0 +1,615 @@
+"use strict";
+const net = require("node:net");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const os = require("node:os");
+const crypto = require("node:crypto");
+const { getPaths } = require("./platform-paths.cjs");
+const { read, parse, atomic } = require("./computer-use.cjs");
+const { peer, privateRead } = require("./companion-core.cjs");
+const { targetMimeForPath } = require("./flow-dom.cjs");
+
+const SERVER = "antigravity-plugin-google-flow";
+const TOOLS = Object.freeze([
+  "flow_generate_image",
+  "flow_open_window",
+  "flow_status",
+]);
+const ALLOWED_RATIOS = new Set(["1:1", "16:9", "9:16", "4:3", "3:4"]);
+const RPC_METHODS = new Set([
+  "initialize",
+  "ping",
+  "tools/list",
+  "tools/call",
+  "resources/list",
+  "resources/templates/list",
+  "prompts/list",
+]);
+
+const TOOL_DEFINITIONS = Object.freeze([
+  {
+    name: "flow_generate_image",
+    description:
+      "Generate an image via Google Flow (Nano Banana / Imagen) using the user's shared embedded Gemini browser session and Google Flow quota instead of Antigravity quota. Saves the generated image to disk and returns the saved absolute file path.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        prompt: {
+          type: "string",
+          description: "Detailed image generation prompt.",
+        },
+        output_path: {
+          type: "string",
+          description:
+            "Optional absolute file path where the generated image should be saved (e.g. /path/to/image.png).",
+        },
+        aspect_ratio: {
+          type: "string",
+          enum: ["1:1", "16:9", "9:16", "4:3", "3:4"],
+          description: "Optional target aspect ratio.",
+        },
+        model: {
+          type: "string",
+          description:
+            "Optional model label to select inside Google Flow (e.g. Nano Banana).",
+        },
+        show_window: {
+          type: "boolean",
+          description:
+            "If true, opens the embedded Google Flow window visibly while generating.",
+        },
+      },
+      required: ["prompt"],
+      additionalProperties: false,
+    },
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+  },
+  {
+    name: "flow_open_window",
+    description:
+      "Open the embedded Google Flow window (sharing the signed-in Gemini session) inside Antigravity so the user can sign in, accept terms, complete verification, or inspect credits.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: "flow_status",
+    description:
+      "Inspect the current state of the embedded Google Flow window and integration.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+]);
+
+function locations(
+  configDir = getPaths().configDir,
+  platform = process.platform,
+) {
+  const directory = path.join(configDir, "flow-image");
+  const digest = crypto
+    .createHash("sha256")
+    .update(configDir)
+    .digest("hex")
+    .slice(0, 24);
+  const unixEndpoint = path.join(directory, "bridge.sock");
+  return {
+    directory,
+    token: path.join(directory, "ipc-token"),
+    stateFile: path.join(directory, "state.json"),
+    outputsDir: path.join(directory, "outputs"),
+    endpoint:
+      platform === "win32"
+        ? "\\\\.\\pipe\\antigravity-plugin-flow-" + digest
+        : Buffer.byteLength(unixEndpoint) >= 96
+          ? path.join(os.tmpdir(), "agpa-f-" + digest.slice(0, 16) + ".sock")
+          : unixEndpoint,
+  };
+}
+
+function extensionForMime(mimeType) {
+  const m = String(mimeType || "").toLowerCase();
+  if (m.includes("jpeg") || m.includes("jpg")) return ".jpg";
+  if (m.includes("webp")) return ".webp";
+  return ".png";
+}
+
+function sanitizeOutputPath(rawPath, outputsDir, mimeType, platform = process.platform) {
+  const p = platform === "win32" ? path.win32 : path.posix;
+  const ext = extensionForMime(mimeType);
+  if (!rawPath) {
+    return path.join(
+      outputsDir,
+      `flow-${Date.now()}-${crypto.randomBytes(3).toString("hex")}${ext}`,
+    );
+  }
+  if (
+    typeof rawPath !== "string" ||
+    rawPath.length > 4096 ||
+    /[\x00-\x1f]/.test(rawPath) ||
+    !p.isAbsolute(rawPath)
+  ) {
+    throw Error("output_path must be an absolute path.");
+  }
+  const normalized = path.resolve(rawPath);
+  return path.extname(normalized) ? normalized : normalized + ext;
+}
+
+async function connectFlowIpc({
+  configDir = getPaths().configDir,
+  platform = process.platform,
+  onClose = () => {},
+} = {}) {
+  const loc = locations(configDir, platform);
+  const token = (await privateRead(loc.token)).trim();
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    throw Error("Google Flow bridge is unavailable. Enable it in Settings.");
+  }
+  const socket = net.createConnection(loc.endpoint);
+  await new Promise((resolve, reject) => {
+    socket.once("connect", resolve);
+    socket.once("error", reject);
+  });
+  const p = peer(socket, () => {}, onClose);
+  try {
+    await p.request("auth", { token }, 5000);
+  } catch (e) {
+    p.close();
+    throw e;
+  }
+  return p;
+}
+
+async function createFlowImageManager({
+  configDir = getPaths().configDir,
+  home = os.homedir(),
+  runtime = process.execPath,
+  platform = process.platform,
+  invokeRenderer = async () => ({
+    ok: false,
+    code: "noWindow",
+    message: "No active Antigravity window is attached.",
+  }),
+  onChange = () => {},
+  enableIpc = true,
+} = {}) {
+  const loc = locations(configDir, platform);
+  const mcpFile = path.join(home, ".gemini", "config", "mcp_config.json");
+  const skillFile = path.join(
+    home,
+    ".gemini",
+    "config",
+    "skills",
+    SERVER,
+    "SKILL.md",
+  );
+  const mcpScript = path.join(__dirname, "flow-image-mcp.cjs");
+  const skillTemplatePath = path.join(__dirname, "flow-image-skill.md");
+
+  let state = { version: 1, enabled: false, skillHash: "" };
+  let lastError = null;
+  let closed = false;
+  let mutation = Promise.resolve();
+  let jobChain = Promise.resolve();
+  let server = null;
+  const peers = new Set();
+
+  function mutate(fn) {
+    const next = mutation.then(fn);
+    mutation = next.catch(() => {});
+    return next;
+  }
+
+  function owned(entry) {
+    return (
+      entry?.command === runtime &&
+      Array.isArray(entry.args) &&
+      entry.args.length === 1 &&
+      entry.args[0] === mcpScript
+    );
+  }
+
+  async function loadState() {
+    try {
+      const parsed = parse(await read(loc.stateFile));
+      if (parsed.version === 1) {
+        state = {
+          version: 1,
+          enabled: parsed.enabled === true,
+          skillHash: typeof parsed.skillHash === "string" ? parsed.skillHash : "",
+        };
+      }
+    } catch {}
+  }
+
+  async function saveState(next) {
+    await fs.mkdir(loc.directory, { recursive: true, mode: 0o700 });
+    await atomic(loc.stateFile, JSON.stringify(next, null, 2) + "\n");
+    state = next;
+  }
+
+  async function syncMcp(enabled) {
+    for (let i = 0; ; i++) {
+      try {
+        const previous = await read(mcpFile);
+        const data = parse(previous);
+        if (
+          data.mcpServers !== undefined &&
+          (!data.mcpServers ||
+            typeof data.mcpServers !== "object" ||
+            Array.isArray(data.mcpServers))
+        ) {
+          throw Error("invalidConfig");
+        }
+        data.mcpServers ||= {};
+        const current = data.mcpServers[SERVER];
+        if (current && !owned(current)) throw Error("serverConflict");
+        if (enabled) {
+          data.mcpServers[SERVER] = {
+            command: runtime,
+            args: [mcpScript],
+            env: { ELECTRON_RUN_AS_NODE: "1" },
+            disabled: false,
+            enabledTools: [...TOOLS],
+          };
+        } else {
+          delete data.mcpServers[SERVER];
+        }
+        const text = JSON.stringify(data, null, 2) + "\n";
+        if (text !== previous) await atomic(mcpFile, text, previous);
+        return;
+      } catch (e) {
+        if ((e.code !== "EEXIST" && e.message !== "configChanged") || i >= 4) {
+          throw e;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+  }
+
+  async function syncSkill(enabled) {
+    const template = await read(skillTemplatePath);
+    const templateHash = crypto
+      .createHash("sha256")
+      .update(template)
+      .digest("hex");
+    const existing = await read(skillFile);
+    if (enabled) {
+      if (
+        existing &&
+        existing !== template &&
+        state.skillHash &&
+        crypto.createHash("sha256").update(existing).digest("hex") !==
+          state.skillHash
+      ) {
+        throw Error("skillConflict");
+      }
+      await atomic(skillFile, template, existing);
+      return templateHash;
+    }
+    if (
+      existing &&
+      state.skillHash &&
+      crypto.createHash("sha256").update(existing).digest("hex") ===
+        state.skillHash
+    ) {
+      await fs.rm(skillFile, { force: true });
+      await fs.rmdir(path.dirname(skillFile)).catch(() => {});
+    }
+    return "";
+  }
+
+  async function getStatus() {
+    let registered = false;
+    let conflict = false;
+    let skillReady = false;
+    try {
+      const data = parse(await read(mcpFile));
+      const cur = data.mcpServers?.[SERVER];
+      conflict = Boolean(cur && !owned(cur));
+      registered = Boolean(cur && owned(cur) && cur.disabled !== true);
+    } catch {}
+    try {
+      const existing = await read(skillFile);
+      skillReady = Boolean(existing.trim());
+    } catch {}
+    return {
+      enabled: state.enabled && registered,
+      registered,
+      skillReady,
+      conflict,
+      error: lastError || (conflict ? "serverConflict" : null),
+      serverName: SERVER,
+    };
+  }
+
+  async function setEnabled(enabled) {
+    return mutate(async () => {
+      lastError = null;
+      const target = Boolean(enabled);
+      try {
+        const skillHash = await syncSkill(target);
+        await syncMcp(target);
+        await saveState({ version: 1, enabled: target, skillHash });
+        onChange();
+      } catch (e) {
+        lastError = /^[a-zA-Z]+$/.test(e?.message || "")
+          ? e.message
+          : "operationFailed";
+        onChange();
+        throw e;
+      }
+      return getStatus();
+    });
+  }
+
+  async function openWindow() {
+    return invokeRenderer("open", {});
+  }
+
+  async function handleToolCall(name, args = {}) {
+    if (!state.enabled) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: "Google Flow image generation is currently disabled in Antigravity Plugin settings.",
+          },
+        ],
+      };
+    }
+    if (name === "flow_open_window") {
+      const res = await invokeRenderer("open", {});
+      return {
+        isError: !res?.ok,
+        content: [
+          {
+            type: "text",
+            text: res?.ok
+              ? `Opened Google Flow window inside Antigravity (${res.url || "https://labs.google/fx/tools/flow"}).`
+              : res?.message || "Could not open Google Flow window.",
+          },
+        ],
+      };
+    }
+    if (name === "flow_status") {
+      const [mgr, renderer] = await Promise.all([
+        getStatus(),
+        invokeRenderer("status", {}).catch(() => null),
+      ]);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ ...mgr, renderer }, null, 2),
+          },
+        ],
+      };
+    }
+    if (name === "flow_generate_image") {
+      const prompt = String(args?.prompt || "").trim();
+      if (!prompt) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "prompt is required." }],
+        };
+      }
+      if (args?.aspect_ratio && !ALLOWED_RATIOS.has(args.aspect_ratio)) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: "aspect_ratio must be one of 1:1, 16:9, 9:16, 4:3, 3:4.",
+            },
+          ],
+        };
+      }
+      const runJob = async () => {
+        const res = await invokeRenderer("generateImage", {
+          prompt,
+          aspectRatio: args?.aspect_ratio || "",
+          model: typeof args?.model === "string" ? args.model.slice(0, 80) : "",
+          showWindow: Boolean(args?.show_window),
+          targetMime: targetMimeForPath(args?.output_path),
+          count: 1,
+          timeoutMs: 120000,
+        });
+        if (!res?.ok || !Array.isArray(res.images) || !res.images.length) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text:
+                  res?.message ||
+                  "Google Flow image generation did not produce an image.",
+              },
+            ],
+          };
+        }
+        const first = res.images[0];
+        const dest = sanitizeOutputPath(
+          args?.output_path,
+          loc.outputsDir,
+          first.mimeType,
+          platform,
+        );
+        await fs.mkdir(path.dirname(dest), { recursive: true });
+        const bytes = Buffer.from(first.base64, "base64");
+        await fs.writeFile(dest, bytes);
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                {
+                  savedPath: dest,
+                  mimeType: first.mimeType,
+                  width: first.width,
+                  height: first.height,
+                  bytes: bytes.length,
+                  source: "google-flow",
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      };
+      const queued = jobChain.then(runJob, runJob);
+      jobChain = queued.catch(() => {});
+      return queued;
+    }
+    throw Error("Unknown tool: " + name);
+  }
+
+  async function handleRpc(method, params) {
+    if (!RPC_METHODS.has(method)) throw Error("Unsupported MCP method.");
+    if (method === "initialize") {
+      return {
+        protocolVersion:
+          typeof params?.protocolVersion === "string"
+            ? params.protocolVersion
+            : "2024-11-05",
+        capabilities: { tools: {} },
+        serverInfo: {
+          name: SERVER,
+          version: require("./versions.cjs").suite,
+        },
+      };
+    }
+    if (method === "ping") return {};
+    if (method === "tools/list") return { tools: TOOL_DEFINITIONS };
+    if (method === "resources/list") return { resources: [] };
+    if (method === "resources/templates/list") return { resourceTemplates: [] };
+    if (method === "prompts/list") return { prompts: [] };
+    if (method === "tools/call") {
+      return handleToolCall(params?.name, params?.arguments);
+    }
+    return {};
+  }
+
+  await loadState();
+  // Ensure MCP registration stays in sync with persisted enabled toggle on startup.
+  if (state.enabled) {
+    await syncMcp(true).catch(() => {});
+  }
+
+  if (enableIpc) {
+    await fs.mkdir(loc.directory, { recursive: true, mode: 0o700 });
+    const token = crypto.randomBytes(32).toString("hex");
+    await fs.writeFile(loc.token, token + "\n", { mode: 0o600 });
+    if (platform !== "win32") {
+      await fs.rm(loc.endpoint, { force: true }).catch(() => {});
+    }
+    server = net.createServer((socket) => {
+      let authed = false;
+      const p = peer(
+        socket,
+        async (message) => {
+          if (!message || typeof message !== "object") return;
+          if (!authed) {
+            if (
+              message.action === "auth" &&
+              typeof message.value?.token === "string" &&
+              message.value.token.length === token.length &&
+              crypto.timingSafeEqual(
+                Buffer.from(message.value.token),
+                Buffer.from(token),
+              )
+            ) {
+              authed = true;
+              p.send({ reply: message.id, result: { ok: true } });
+            } else {
+              p.send({ reply: message.id, error: "Unauthorized." });
+              p.close();
+            }
+            return;
+          }
+          if (message.action === "rpc") {
+            try {
+              const result = await handleRpc(
+                message.value?.method,
+                message.value?.params,
+              );
+              p.send({ reply: message.id, result });
+            } catch (e) {
+              p.send({
+                reply: message.id,
+                error: e?.message || "Flow RPC failed.",
+              });
+            }
+          }
+        },
+        () => peers.delete(p),
+      );
+      peers.add(p);
+    });
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(loc.endpoint, () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+    if (platform !== "win32") {
+      await fs.chmod(loc.endpoint, 0o600).catch(() => {});
+    }
+  }
+
+  async function close() {
+    if (closed) return;
+    closed = true;
+    for (const p of peers) p.close();
+    peers.clear();
+    if (server) {
+      await new Promise((r) => server.close(() => r()));
+      server = null;
+    }
+    if (enableIpc && platform !== "win32") {
+      await fs.rm(loc.endpoint, { force: true }).catch(() => {});
+    }
+  }
+
+  return {
+    SERVER,
+    TOOLS,
+    status: getStatus,
+    setEnabled,
+    openWindow,
+    handleRpc,
+    close,
+    paths: { ...loc, mcpFile, skillFile, mcpScript },
+  };
+}
+
+module.exports = {
+  SERVER,
+  TOOLS,
+  TOOL_DEFINITIONS,
+  locations,
+  sanitizeOutputPath,
+  connectFlowIpc,
+  createFlowImageManager,
+};

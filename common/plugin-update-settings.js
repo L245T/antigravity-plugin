@@ -1,7 +1,7 @@
 /* Updates belong to the plugin, independently of Antigravity's updater. */
 (() => {
   "use strict";
-  const VERSION = "1.2.7";
+  const VERSION = "1.2.8";
   if (globalThis.__AGPluginUpdates?.version === VERSION) return;
   globalThis.__AGPluginUpdates?.destroy();
   const i = globalThis.__AGPAI18n,
@@ -46,27 +46,31 @@
       { version: state.latest },
     );
     const summary =
-      busy && currentAction === "enabled"
-        ? "Applying…"
-        : state.installing
-          ? "Installing plugin update…"
-          : state.checking || busy
-            ? "Checking for plugin updates…"
-            : state.error
-              ? errors[state.error] || errors.installFailed
-              : state.result?.phase === "error"
-                ? errors[state.result.error] || errors.installFailed
-                : state.paused === "preview"
-                  ? "Local preview: automatic installation is paused to preserve unpublished changes."
-                  : state.paused === "source"
-                    ? "Run the platform installer to enable automatic updates."
-                    : state.paused === "localChanges"
-                      ? errors.localChanges
-                      : state.available
-                        ? "A plugin update is available."
-                        : state.lastChecked
-                          ? "Your plugin is up to date."
-                          : "Updates have not been checked yet.";
+      busy && currentAction === "reload"
+        ? "Hot reloading plugin…"
+        : busy && currentAction === "enabled"
+          ? "Applying…"
+          : state.installing
+            ? "Installing plugin update…"
+            : state.checking || busy
+              ? "Checking for plugin updates…"
+              : state.reloaded
+                ? "Hot reloading plugin…"
+                : state.error
+                  ? errors[state.error] || errors.installFailed
+                  : state.result?.phase === "error"
+                    ? errors[state.result.error] || errors.installFailed
+                    : state.paused === "preview"
+                      ? "Local preview: automatic installation is paused to preserve unpublished changes."
+                      : state.paused === "source"
+                        ? "Run the platform installer to enable automatic updates."
+                        : state.paused === "localChanges"
+                          ? errors.localChanges
+                          : state.available
+                            ? "A plugin update is available."
+                            : state.lastChecked
+                              ? "Your plugin is up to date."
+                              : "Updates have not been checked yet.";
     i.set(section.querySelector("[data-pu-summary]"), summary);
     i.set(
       section.querySelector("[data-pu-checked]"),
@@ -83,6 +87,17 @@
     const input = section.querySelector("[data-pu-automatic]");
     input.checked = state.automatic !== false;
     input.disabled = busy || state.installing || state.pluginEnabled === false;
+    const reload = section.querySelector("[data-pu-reload]");
+    if (reload) {
+      reload.disabled =
+        busy || state.installing || state.pluginEnabled === false;
+      reload
+        .querySelector("span")
+        .classList.toggle(
+          "agpa-pu-spin",
+          !!((busy && currentAction === "reload") || state.reloaded),
+        );
+    }
     const check = section.querySelector("[data-pu-check]");
     check.disabled = busy || state.checking || state.installing;
     check
@@ -90,7 +105,7 @@
       .classList.toggle(
         "agpa-pu-spin",
         !!(
-          (busy && currentAction !== "enabled") ||
+          (busy && !["enabled", "reload"].includes(currentAction)) ||
           state.checking ||
           state.installing
         ),
@@ -254,6 +269,14 @@
         ),
       );
       label.append(autoCopy, input);
+      const reload = node("button", null, {
+          type: "button",
+          "data-pu-reload": "",
+        }),
+        reloadSpin = node("span", null, { "aria-hidden": "true" });
+      reloadSpin.textContent = "⟳";
+      reload.append(reloadSpin, node("span", "Hot reload"));
+      reload.onclick = () => act("reload");
       const check = node("button", null, {
           type: "button",
           "data-pu-check": "",
@@ -269,7 +292,7 @@
       });
       install.onclick = () => act("install");
       const actions = node("div", null, { class: "agpa-pu-actions" });
-      actions.append(check, install);
+      actions.append(reload, check, install);
       const enabled = node("input", null, {
         type: "checkbox",
         "data-pu-enabled": "",

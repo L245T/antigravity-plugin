@@ -64,6 +64,16 @@ async function attachNative(endpoint, paths) {
     const options = {
       requestFile: path.join(paths.configDir, "macos-icon-request.json"),
       statusFile: path.join(paths.configDir, "macos-native-status.json"),
+      flowRequestFile: path.join(
+        paths.configDir,
+        "flow-image",
+        "window-request.json",
+      ),
+      flowStatusFile: path.join(
+        paths.configDir,
+        "flow-image",
+        "window-status.json",
+      ),
       antigravityPng: iconPath("antigravity.png"),
       geminiPng: iconPath("gemini-512.png"),
       nonce: crypto.randomUUID(),

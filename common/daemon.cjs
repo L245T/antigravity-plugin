@@ -38,6 +38,16 @@ const GEMINI_SIDEBAR = fs.readFileSync(
   path.join(BASE, "gemini-sidebar.js"),
   "utf8",
 );
+const FLOW_IMAGE = fs.readFileSync(path.join(BASE, "flow-image.js"), "utf8");
+const FLOW_DOM_CJS = fs.readFileSync(path.join(BASE, "flow-dom.cjs"), "utf8");
+const standaloneFlow =
+  require("./flow-window-cdp.cjs").createStandaloneFlowDriver({
+    configDir: CONFIG_DIR,
+    profileDir: platformPaths.profileDir,
+    platform: platformPaths.platform,
+  });
+let flowImage = null;
+const pendingFlowJobs = new Map();
 const { classifyGuestURL } = require("./gemini-origin.cjs");
 const UPDATE_SETTINGS = fs.readFileSync(
   path.join(BASE, "plugin-update-settings.js"),
@@ -460,6 +470,11 @@ class Client {
           this.onGeminiSidebarCache(m.params).catch(() =>
             log("gemini_sidebar_cache.rejected"),
           );
+        if (
+          m.method === "Runtime.bindingCalled" &&
+          m.params.name === "__agpaFlowImageResult"
+        )
+          this.onFlowImageResult(m.params);
       },
       onClose: () => {
         this.contexts.clear();
@@ -482,6 +497,7 @@ class Client {
     await this.call("Runtime.addBinding", { name: "__agpaCompanion" });
     await this.call("Runtime.addBinding", { name: "__agpaTranscriptRequest" });
     await this.call("Runtime.addBinding", { name: "__agpaGeminiSidebarCache" });
+    await this.call("Runtime.addBinding", { name: "__agpaFlowImageResult" });
     await this.ensure();
     if (pluginControl.enabled) {
       await desktopIcon.ensureTray();
@@ -684,10 +700,19 @@ class Client {
         (await this.evaluate("globalThis.__AGAppSettings?.version")) !==
         APP_SETTINGS_VERSION
       ) {
+        const appStateInit = await enrichedAppState();
         await this.evaluate(
-          `globalThis.__AGPA_APP_SETTINGS__=${JSON.stringify(desktopIcon.getState())};globalThis.__AGPA_PATCH_STATUS__=${JSON.stringify(this.patchStatus)};globalThis.__AGPA_APP_ICON_ASSETS__=${JSON.stringify(APP_ICON_ASSETS)};\n${APP_SETTINGS}`,
+          `globalThis.__AGPA_APP_SETTINGS__=${JSON.stringify(appStateInit)};globalThis.__AGPA_PATCH_STATUS__=${JSON.stringify(this.patchStatus)};globalThis.__AGPA_APP_ICON_ASSETS__=${JSON.stringify(APP_ICON_ASSETS)};\n${APP_SETTINGS}`,
         );
         log("window.icon_applied");
+      }
+      if (
+        (await this.evaluate("globalThis.__AGFlowImage?.version")) !==
+        versions.flowImage
+      ) {
+        await this.evaluate(
+          `(()=>{const module={exports:{}};${FLOW_DOM_CJS};globalThis.__AGPA_FLOW_DOM__=module.exports;})();\n${FLOW_IMAGE}`,
+        );
       }
 
       if (
@@ -821,7 +846,7 @@ class Client {
    document.querySelector('[data-agpa-gemini][open]')?.close();
    globalThis.__AGHeaderPlacement?.destroy();
    globalThis.__AGLibrary?.destroy();globalThis.__AGUsageDashboard?.destroy();globalThis.__AGWorkspace?.destroy();
-   globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGComputerUse?.destroy();
+   globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGFlowImage?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGComputerUse?.destroy();
    globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGNativeWorkarounds?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();
    await globalThis.__AGGeminiInline?.destroy();
    globalThis.__AGGeminiSidebar?.destroy();
@@ -836,7 +861,7 @@ class Client {
       );
   }
   async updateAppState() {
-    const state = desktopIcon.getState();
+    const state = await enrichedAppState();
     const power = powerMonitor.getState();
     await this.evaluate(
       `globalThis.__AGAppSettings?.setState(${JSON.stringify(state)});` +
@@ -922,6 +947,8 @@ class Client {
         setNativeFunctionalWorkarounds: [true, false],
         setBatteryPowerSave: [true, false],
         setContextIndicatorOverride: [true, false],
+        setFlowImageEnabled: [true, false],
+        openFlowWindow: [true],
         refreshPower: [true],
         languageResolved: ["zh", "zh-TW", "en", "de", "es", "fr", "it", "ja"],
         viewChanged: ["antigravity", "gemini"],
@@ -1046,19 +1073,33 @@ class Client {
             await c.evaluate(expr).catch(() => {});
           return next;
         }
+        if (payload.action === "setFlowImageEnabled") {
+          await flowImage?.setEnabled(payload.value);
+          for (const c of clients.values())
+            await c
+              .evaluate(
+                `globalThis.__AGNativeMcp?.refresh?.(${JSON.stringify(flowImage?.SERVER || "antigravity-plugin-google-flow")})`,
+              )
+              .catch(() => {});
+          return enrichedAppState();
+        }
+        if (payload.action === "openFlowWindow") {
+          await flowImage?.openWindow();
+          return enrichedAppState();
+        }
         if (payload.action === "refreshPower") {
           await powerMonitor.refresh();
-          return desktopIcon.getState();
+          return enrichedAppState();
         }
         if (payload.action === "languageResolved") {
           lastResolvedLanguage = normalizeLocale(payload.value);
           await syncPlanningRule();
-          return desktopIcon.getState();
+          return enrichedAppState();
         }
         return desktopIcon.setView(payload.value);
       });
       writeChain = job.catch(() => {});
-      const next = await job;
+      const next = { ...(await job), ...(await flowStatePatch()) };
       for (const c of clients.values())
         await c.updateAppState().catch(() => {});
       await this.evaluate(
@@ -1066,9 +1107,12 @@ class Client {
         params.executionContextId,
       );
       if (
-        !["viewChanged", "refreshPower", "languageResolved"].includes(
-          payload.action,
-        )
+        ![
+          "viewChanged",
+          "refreshPower",
+          "languageResolved",
+          "openFlowWindow",
+        ].includes(payload.action)
       )
         log("preferences.saved");
     } catch (error) {
@@ -1202,6 +1246,25 @@ class Client {
           params.executionContextId,
         ).catch(() => {});
     }
+  }
+  onFlowImageResult(params) {
+    const context = this.contexts.get(params.executionContextId);
+    if (
+      !context?.auxData?.isDefault ||
+      context.auxData.frameId !== this.frameId ||
+      context.origin !== this.origin
+    )
+      return;
+    try {
+      if (!params.payload || params.payload.length > 32 * 1024 * 1024) return;
+      const data = JSON.parse(params.payload);
+      if (!UUID.test(data?.jobId || "")) return;
+      const entry = pendingFlowJobs.get(data.jobId);
+      if (!entry) return;
+      pendingFlowJobs.delete(data.jobId);
+      clearTimeout(entry.timer);
+      entry.resolve(data.result);
+    } catch {}
   }
   async onTranscriptRequest(params) {
     if (!pluginControl.enabled || pluginControl.busy) return;
@@ -1358,14 +1421,32 @@ class Client {
       payload = JSON.parse(params.payload);
       if (
         !UUID.test(payload.requestId) ||
-        !["status", "check", "automatic", "install", "enabled"].includes(
-          payload.action,
-        ) ||
+        ![
+          "status",
+          "check",
+          "automatic",
+          "install",
+          "enabled",
+          "reload",
+        ].includes(payload.action) ||
         (["automatic", "enabled"].includes(payload.action)
           ? typeof payload.value !== "boolean"
           : payload.value !== true)
       )
         throw Error("Invalid update request.");
+      if (payload.action === "reload") {
+        const currentStatus = {
+          ...(await pluginUpdate.perform("status", true)),
+          pluginEnabled: pluginControl.enabled,
+          reloaded: true,
+        };
+        await this.evaluate(
+          `globalThis.__AGPluginUpdates?.onResult(${JSON.stringify(payload.requestId)},true,${JSON.stringify(currentStatus)})`,
+          params.executionContextId,
+        );
+        hotReloadPlugin().catch((e) => log("service.hot_reload_failed", e));
+        return;
+      }
       if (payload.action === "enabled") {
         const job = writeChain.then(() =>
           pluginControl.setEnabled(payload.value),
@@ -1492,7 +1573,7 @@ class Client {
     this.geminiLinks = null;
     try {
       await this.evaluate(
-        '(async()=>{document.getElementById("agpa-window-chrome-styles")?.remove();globalThis.__AGLibrary?.destroy();globalThis.__AGUsageDashboard?.destroy();globalThis.__AGWorkspace?.destroy();globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGPluginUpdates?.destroy();globalThis.__AGComputerUse?.destroy();globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGNativeWorkarounds?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();await globalThis.__AGGeminiInline?.destroy();globalThis.__AGGeminiSidebar?.destroy();globalThis.__AGHeaderPlacement?.destroy();globalThis.__AGGeminiSwitch?.destroy();if(!globalThis.__AGGeminiSwitch)globalThis.__AGGeminiOrigin?.destroy();if(!globalThis.__AGGeminiSwitch)document.getElementById("agpa-gemini-styles")?.remove();globalThis.__AGProjectAppearance?.destroy();globalThis.__AGProjectPresentation?.destroy();globalThis.__AGPANativeI18n?.destroy();globalThis.__AGPAI18n?.destroy();})()',
+        '(async()=>{document.getElementById("agpa-window-chrome-styles")?.remove();globalThis.__AGLibrary?.destroy();globalThis.__AGUsageDashboard?.destroy();globalThis.__AGWorkspace?.destroy();globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGFlowImage?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGPluginUpdates?.destroy();globalThis.__AGComputerUse?.destroy();globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGNativeWorkarounds?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();await globalThis.__AGGeminiInline?.destroy();globalThis.__AGGeminiSidebar?.destroy();globalThis.__AGHeaderPlacement?.destroy();globalThis.__AGGeminiSwitch?.destroy();if(!globalThis.__AGGeminiSwitch)globalThis.__AGGeminiOrigin?.destroy();if(!globalThis.__AGGeminiSwitch)document.getElementById("agpa-gemini-styles")?.remove();globalThis.__AGProjectAppearance?.destroy();globalThis.__AGProjectPresentation?.destroy();globalThis.__AGPANativeI18n?.destroy();globalThis.__AGPAI18n?.destroy();})()',
       );
     } catch {}
     this.connection?.close();
@@ -1629,18 +1710,184 @@ async function runDiskMaintenance() {
   await computerUse.pruneStaleDrivers?.().catch(() => {});
   await browserEngineInstall.pruneStaleEngines(CONFIG_DIR).catch(() => {});
 }
-async function shutdown() {
+async function flowStatePatch() {
+  if (!flowImage) return {};
+  try {
+    return { flowImage: await flowImage.status() };
+  } catch {
+    return {};
+  }
+}
+async function enrichedAppState() {
+  return { ...desktopIcon.getState(), ...(await flowStatePatch()) };
+}
+async function invokeFlowRenderer(action, args = {}) {
+  // Prefer independent native Electron BrowserWindow (sharing persist:agpa-gemini)
+  // whenever native-controller is active, so Google Flow never overlays Antigravity.
+  if (
+    ["open", "status", "generateImage"].includes(action) &&
+    (await standaloneFlow.isSupported())
+  ) {
+    return standaloneFlow[action](args);
+  }
+  const activeClient = [...clients.values()].find((c) => c.origin);
+  if (!activeClient) {
+    return {
+      ok: false,
+      code: "noWindow",
+      message: "No active Antigravity window is attached.",
+    };
+  }
+  if (
+    (await activeClient.evaluate("globalThis.__AGFlowImage?.version")) !==
+    versions.flowImage
+  ) {
+    await activeClient.evaluate(
+      `(()=>{const module={exports:{}};${FLOW_DOM_CJS};globalThis.__AGPA_FLOW_DOM__=module.exports;})();\n${FLOW_IMAGE}`,
+    );
+  }
+  if (action === "generateImage") {
+    const jobId = require("node:crypto").randomUUID();
+    const timeoutMs = Math.max(
+      20000,
+      Math.min(200000, (Number(args?.timeoutMs) || 150000) + 15000),
+    );
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        pendingFlowJobs.delete(jobId);
+        resolve({
+          ok: false,
+          code: "timeout",
+          message: "Timed out waiting for Google Flow response.",
+        });
+      }, timeoutMs);
+      pendingFlowJobs.set(jobId, { resolve, timer });
+      activeClient
+        .evaluate(
+          `(()=>{const fn=globalThis.__AGFlowImage?.generateImage;if(typeof fn!=='function'){globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result:{ok:false,code:'unavailable',message:'Flow UI unavailable.'}}));return false;}fn(${JSON.stringify(args)}).then(result=>globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result})),err=>globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result:{ok:false,code:'operationFailed',message:err?.message||'Flow generation failed.'}})));return true;})()`,
+        )
+        .catch((err) => {
+          const pending = pendingFlowJobs.get(jobId);
+          if (pending) {
+            pendingFlowJobs.delete(jobId);
+            clearTimeout(pending.timer);
+            pending.resolve({
+              ok: false,
+              code: "disconnected",
+              message: err?.message || "Antigravity window disconnected.",
+            });
+          }
+        });
+    });
+  }
+  return activeClient.evaluate(
+    `globalThis.__AGFlowImage?.[${JSON.stringify(action)}]?.(${JSON.stringify(args)})`,
+  );
+}
+const HOT_RELOAD_EXIT_CODE = 75;
+async function syncLocalSourceIfPresent() {
+  try {
+    const bootstrapCore = require("./bootstrap-core.cjs");
+    const platformKey =
+      platformPaths.platform === "darwin"
+        ? "macos"
+        : platformPaths.platform === "win32"
+          ? "windows"
+          : "linux";
+    const stateFile = path.join(CONFIG_DIR, "bootstrap-state.json");
+    const saved = bootstrapCore.readJsonSafe(stateFile);
+    const sourceDir = saved?.sourceDir;
+    if (
+      !sourceDir ||
+      saved?.sourceKind === "bundle" ||
+      path.resolve(sourceDir) === path.resolve(platformPaths.installDir) ||
+      !fs.existsSync(path.join(sourceDir, "common", "distribution.json"))
+    ) {
+      return false;
+    }
+    const decision = bootstrapCore.shouldSyncRuntime({
+      sourceDir,
+      runtimeDir: platformPaths.installDir,
+      stateFile,
+      platformKey,
+      markerRelPath:
+        platformKey === "macos"
+          ? "macos/launcher.cjs"
+          : platformKey === "windows"
+            ? "windows/launcher.cjs"
+            : "common/daemon.cjs",
+      sourceKind: saved.sourceKind || "source",
+    });
+    if (!decision.sync) return false;
+    bootstrapCore.copyManifestFiles({
+      sourceDir,
+      runtimeDir: platformPaths.installDir,
+      platformKey,
+    });
+    const fingerprint =
+      decision.fingerprint ||
+      bootstrapCore.computeSourceFingerprint(sourceDir, platformKey);
+    bootstrapCore.writeBootstrapState({
+      stateFile,
+      sourceDir,
+      fingerprint,
+      sourceKind: saved.sourceKind || "source",
+      platformKey,
+    });
+    const receiptPath = path.join(
+      platformPaths.installDir,
+      ".plugin-update-receipt.json",
+    );
+    if (fs.existsSync(receiptPath)) {
+      const nextVer =
+        bootstrapCore.readSuiteVersion(platformPaths.installDir) || VERSION;
+      await require("./plugin-update-core.cjs")
+        .receipt(platformPaths.installDir, platformPaths.platform, nextVer)
+        .catch(() => {});
+    }
+    return true;
+  } catch (e) {
+    log("service.hot_reload_sync_failed", e);
+    return false;
+  }
+}
+async function hotReloadPlugin() {
+  if (stopping) return;
+  log("service.hot_reloading");
+  await syncLocalSourceIfPresent();
+  // Preserve open Gemini session & webview while letting all other renderer modules cleanly re-inject fresh code.
+  const preserveGeminiExpr = `(()=>{if(globalThis.__AGPA_RELOAD_HANDOFF__)return true;globalThis.__AGPA_STARTUP_APPLIED__=true;const entries=[];for(const key of ['__AGGeminiInline','__AGGeminiSwitch','__AGGeminiOrigin','__AGGeminiSidebar']){const api=globalThis[key];if(!api)continue;const original=api.destroy;const wrapper=function(){api.destroy=original;};entries.push({api,original,wrapper});api.destroy=wrapper;}globalThis.__AGPA_RELOAD_HANDOFF__=entries;return true})()`;
+  await Promise.allSettled(
+    [...clients.values()].map((c) =>
+      c.evaluate(preserveGeminiExpr).catch(() => {}),
+    ),
+  );
+  setTimeout(() => {
+    shutdown(HOT_RELOAD_EXIT_CODE).catch(() =>
+      process.exit(HOT_RELOAD_EXIT_CODE),
+    );
+  }, 120);
+}
+async function shutdown(exitCode = 0) {
   if (stopping) return;
   stopping = true;
+  const code =
+    typeof exitCode === "number" && Number.isInteger(exitCode) ? exitCode : 0;
   clearInterval(interval);
   clearInterval(maintenanceTimer);
+  for (const [id, entry] of pendingFlowJobs) {
+    clearTimeout(entry.timer);
+    pendingFlowJobs.delete(id);
+    entry.resolve({ ok: false, code: "shutdown", message: "Daemon stopping." });
+  }
   powerMonitor.stop();
   pluginUpdate?.close();
   clearTimeout(companionBroadcast);
   await companion?.close();
+  await flowImage?.close();
   await writeChain;
   await Promise.allSettled([...clients.values()].map((c) => c.destroy()));
-  process.exit(0);
+  process.exit(code);
 }
 let interval;
 (async () => {
@@ -1685,6 +1932,18 @@ let interval;
       }, 40);
     },
   });
+  flowImage = await require("./flow-image.cjs")
+    .createFlowImageManager({
+      invokeRenderer: invokeFlowRenderer,
+      onChange: () => {
+        for (const c of clients.values())
+          if (c.origin) c.updateAppState().catch(() => {});
+      },
+    })
+    .catch((e) => {
+      log("flow_image.init_failed", e);
+      return null;
+    });
   pluginUpdate = require("./plugin-update.cjs").createUpdater({
     canApply: async (manual) => {
       if (

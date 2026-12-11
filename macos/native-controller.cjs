@@ -5,7 +5,7 @@ function installNativeController(options) {
   const load = process.mainModule.require.bind(process.mainModule);
   const fs = load("node:fs"),
     path = load("node:path");
-  const { app, nativeImage } = load("electron");
+  const { app, BrowserWindow, nativeImage, shell } = load("electron");
   const tray = this && typeof this.setImage === "function" ? this : null;
   globalThis.__AGPAMacOSNativeIcons__?.destroy();
   const originalCandidates = [
@@ -79,6 +79,7 @@ function installNativeController(options) {
       inspectorPort: options.inspectorPort,
       updatedAt: Date.now(),
       inspectorClosed,
+      flowWindowSupported: typeof BrowserWindow === "function",
     };
     const temp = options.statusFile + ".tmp";
     try {
@@ -118,6 +119,129 @@ function installNativeController(options) {
       }
     }
   }
+  let flowWin = null,
+    lastFlowSeq = 0;
+  function writeFlowStatus() {
+    if (!options.flowStatusFile) return;
+    const alive = !!flowWin && !flowWin.isDestroyed();
+    const payload = {
+      version: 1,
+      pid: process.pid,
+      open: alive,
+      visible: alive ? !!flowWin.isVisible() : false,
+      url: alive ? flowWin.webContents?.getURL?.() || "" : "",
+      seq: lastFlowSeq,
+      updatedAt: Date.now(),
+    };
+    const temp = options.flowStatusFile + ".tmp";
+    try {
+      fs.mkdirSync(path.dirname(options.flowStatusFile), {
+        recursive: true,
+        mode: 0o700,
+      });
+      fs.writeFileSync(temp, JSON.stringify(payload));
+      fs.renameSync(temp, options.flowStatusFile);
+    } catch {
+      try {
+        fs.unlinkSync(temp);
+      } catch {}
+    }
+  }
+  function allowedFlowUrl(raw) {
+    try {
+      const u = new URL(String(raw || ""));
+      return ["https://flow.google.com", "https://labs.google"].includes(
+        u.origin,
+      )
+        ? u.href
+        : "https://flow.google.com/";
+    } catch {
+      return "https://flow.google.com/";
+    }
+  }
+  function ensureFlowWindow(url, show) {
+    if (flowWin && !flowWin.isDestroyed()) {
+      if (show) {
+        if (flowWin.isMinimized?.()) flowWin.restore();
+        flowWin.show();
+        flowWin.focus();
+      }
+      writeFlowStatus();
+      return flowWin;
+    }
+    flowWin = new BrowserWindow({
+      width: 1200,
+      height: 820,
+      show: !!show,
+      title: "Google Flow",
+      autoHideMenuBar: true,
+      webPreferences: {
+        partition: "persist:agpa-gemini",
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+      },
+    });
+    flowWin.webContents.setWindowOpenHandler(({ url: nextUrl }) => {
+      try {
+        const u = new URL(nextUrl);
+        if (
+          [
+            "https://flow.google.com",
+            "https://labs.google",
+            "https://accounts.google.com",
+            "https://consent.google.com",
+          ].includes(u.origin)
+        ) {
+          flowWin?.loadURL(u.href);
+        } else if (["https:", "http:"].includes(u.protocol)) {
+          shell?.openExternal?.(u.href);
+        }
+      } catch {}
+      return { action: "deny" };
+    });
+    flowWin.on("show", writeFlowStatus);
+    flowWin.on("hide", writeFlowStatus);
+    flowWin.on("closed", () => {
+      flowWin = null;
+      writeFlowStatus();
+    });
+    flowWin.webContents.on("did-navigate", writeFlowStatus);
+    flowWin.webContents.on("did-navigate-in-page", writeFlowStatus);
+    flowWin.loadURL(allowedFlowUrl(url));
+    if (show) flowWin.focus();
+    writeFlowStatus();
+    return flowWin;
+  }
+  function applyFlowRequest() {
+    if (stopped || !options.flowRequestFile) return;
+    try {
+      if (fs.statSync(options.flowRequestFile).size > 4096) return;
+      const data = JSON.parse(fs.readFileSync(options.flowRequestFile, "utf8"));
+      if (
+        data?.version !== 1 ||
+        !Number.isSafeInteger(data.seq) ||
+        data.seq <= lastFlowSeq
+      )
+        return;
+      lastFlowSeq = data.seq;
+      if (data.action === "open") {
+        ensureFlowWindow(data.url, data.show !== false);
+      } else if (data.action === "show") {
+        ensureFlowWindow(data.url, true);
+      } else if (data.action === "hide") {
+        if (flowWin && !flowWin.isDestroyed()) flowWin.hide();
+        writeFlowStatus();
+      } else if (data.action === "close") {
+        if (flowWin && !flowWin.isDestroyed()) flowWin.close();
+      } else if (data.action === "navigate") {
+        const win = ensureFlowWindow(data.url, data.show !== false);
+        win.loadURL(allowedFlowUrl(data.url));
+      }
+    } catch {}
+  }
   const heartbeat = setInterval(receipt, 5000);
   heartbeat.unref();
   const controller = (globalThis.__AGPAMacOSNativeIcons__ = {
@@ -125,6 +249,10 @@ function installNativeController(options) {
       stopped = true;
       clearInterval(heartbeat);
       fs.unwatchFile(options.requestFile, apply);
+      if (options.flowRequestFile)
+        fs.unwatchFile(options.flowRequestFile, applyFlowRequest);
+      if (flowWin && !flowWin.isDestroyed()) flowWin.close();
+      flowWin = null;
       if (app.dock && typeof app.dock.setIcon === "function")
         app.dock.setIcon(original);
       if (tray && !tray.isDestroyed()) tray.setImage(trayOriginal);
@@ -137,6 +265,14 @@ function installNativeController(options) {
     },
   });
   fs.watchFile(options.requestFile, { interval: 400, persistent: false }, apply);
+  if (options.flowRequestFile) {
+    fs.watchFile(
+      options.flowRequestFile,
+      { interval: 250, persistent: false },
+      applyFlowRequest,
+    );
+    writeFlowStatus();
+  }
   apply();
   return receipt();
 }

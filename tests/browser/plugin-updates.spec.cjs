@@ -27,7 +27,17 @@ test("DOM changes during plugin disable keep the correct operation state", async
     window.__agpaPluginUpdate = (raw) => {
       const payload = JSON.parse(raw);
       if (payload.action === "enabled") window.pendingDisable = payload;
-      else
+      else if (payload.action === "reload") {
+        window.reloadCalls = (window.reloadCalls || 0) + 1;
+        queueMicrotask(() =>
+          window.__AGPluginUpdates.onResult(payload.requestId, true, {
+            pluginEnabled: true,
+            current: "fixture",
+            automatic: false,
+            reloaded: true,
+          }),
+        );
+      } else
         queueMicrotask(() =>
           window.__AGPluginUpdates.onResult(payload.requestId, true, {
             pluginEnabled: true,
@@ -79,8 +89,22 @@ test("DOM changes during plugin disable keep the correct operation state", async
     ),
   ).toHaveCount(0);
   await expect(
+    page.getByRole("button", { name: "Hot reload", exact: true }),
+  ).toBeVisible();
+  await expect(
     page.getByRole("button", { name: "Check Plugin Updates", exact: true }),
   ).toBeVisible();
+  const reloadBeforeCheck = await page.evaluate(() => {
+    const r = document.querySelector("[data-pu-reload]");
+    const c = document.querySelector("[data-pu-check]");
+    return Boolean(r && c && r.nextElementSibling === c);
+  });
+  expect(reloadBeforeCheck).toBe(true);
+  await page.locator("[data-pu-reload]").click();
+  expect(await page.evaluate(() => window.reloadCalls)).toBe(1);
+  await expect(page.locator("[data-pu-summary]")).toHaveText(
+    "Hot reloading plugin…",
+  );
   await page.locator('[data-agpa-startup-view="gemini"]').click();
   await expect(
     page.locator('[data-agpa-startup-view="gemini"]'),

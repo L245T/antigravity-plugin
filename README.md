@@ -10,7 +10,7 @@
 
 # 🧩 Antigravity Plugin
 
-[![Version 1.28.1](https://img.shields.io/badge/version-1.28.1-blue)](CHANGELOG.md)
+[![Version 1.28.7](https://img.shields.io/badge/version-1.28.7-blue)](CHANGELOG.md)
 [![Checks](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml)
 [![macOS verified](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-blue)](macos/README.md)
 [![Linux x86-64](https://img.shields.io/badge/Linux-x86--64-blue)](linux/README.md)
@@ -68,7 +68,8 @@
 - **模型、双区推理深度与多Agent增强**：兼容Antigravity 2.38.0原生模型图标去重与Orchestrator管理/旧快捷键迁移，精简模型选择器（自动分组细线、收藏/隐藏/排序/快捷键）、**Orchestrator + Executor双分区**苹果物理弹簧拖动吸附思考档位选择器（2~5+档自适应、静默双向同步`设置 → 模型`、按模型记忆档位）、窄输入面板双行响应式自适应排版、无边框语义着色权限按钮及🐝 **Swarm** / 🚀 **Boost** / **Teamwork**一键切换。
 - **本地用量仪表盘、实时码表、上下文窗口与对话轮次标识**：新建页居中展示极简**本地用量概览卡片**（6项KPI、正方形活跃热力图、本地化名著换算、矮窗口自动隐藏保留输入框），点击侧边栏**查看用量**直达**完整53周用量仪表盘**（含筛选联动的模型健康时间线、请求/错误/配额分页，支持标题栏返回关闭，悬停弹出配额浮卡）；输入框左侧提供纯圆环**上下文窗口**指示器（支持**接管原生上下文指示器**并自动同步各模型与思考档位上限、保留对话内压缩标记与`#轮次`跳转芯片及一键插入`/compact`）与防翻页/防计时抖动的3秒实时`0–110 tok/s`中性动态码表，点击展开**全历史可横向滑动会话统计折线图**（按真实对话轮次`#1..#N`记录，并只读解析本地SQLite路由后真实后端模型名如`gemini-4-neon-r`）；并在每条助手回复操作栏时间戳旁展示`#N`精确对话轮次标识。[上下文窗口说明](docs/CONTEXT_BUDGET.md)。
 - **离线资料库、项目图标与侧边栏模式**：内置**资料库(Library)**支持图片、PDF、Office、Markdown、音视频、HTML与3D模型纯本地离线预览（[详情](docs/LIBRARY.md)）；支持自定义项目图标/Emoji/颜色（同步覆盖侧边栏、选择器与项目设置文件夹图标）；支持展开、紧凑与悬停展开侧边栏。
-- **动态图标、开机自启与自动更新**：支持固定或随视图动态切换的应用与托盘图标（macOS提供单色模板菜单栏图标）、桌面开机自启、三端启动自同步与安全校验更新。[插件更新说明](docs/UPDATES.md)。
+- **Google Flow（Nano Banana）共享登录态 2K 生图**：在**设置 → 应用**开启后，自动注册本地 MCP（`antigravity-plugin-google-flow`）与 Skill 路由，引导 Agent 优先消耗 Google Flow 额度而非 Antigravity 生图额度；复用内置 Gemini 登录态（`persist:agpa-gemini`）在独立原生窗口运行，遇登录/条款/人机验证自动弹出交由用户操作，并自动拉取 2K 原图且按目标后缀（`.png`/`.jpg`/`.webp`）无损落盘。
+- **动态图标、开机自启、一键热重载与自动更新**：支持固定或随视图动态切换的应用与托盘图标（macOS提供单色模板菜单栏图标）、桌面开机自启、**插件更新栏一键热重载**（保留 Gemini 会话并极速重载插件与本地源码改动）、三端启动自同步与安全校验更新。[插件更新说明](docs/UPDATES.md)。
 
 ## 📸 界面预览
 

@@ -1,7 +1,7 @@
 /* Local application appearance and startup preferences in native Settings. */
 (() => {
   "use strict";
-  const VERSION = "1.1.19";
+  const VERSION = "1.1.20";
   const i18n = globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_APP_SETTINGS__ || {
     version: 2,
@@ -161,6 +161,41 @@
     if (restyle) {
       restyle.checked = state.geminiRestyle !== false;
       restyle.disabled = busy;
+    }
+    const flowToggle = startupSection?.querySelector(
+      "[data-agpa-flow-image-enabled]",
+    );
+    if (flowToggle) {
+      flowToggle.checked = Boolean(state.flowImage?.enabled);
+      flowToggle.disabled = busy;
+    }
+    const flowOpenBtn = startupSection?.querySelector("[data-agpa-flow-open]");
+    if (flowOpenBtn) {
+      flowOpenBtn.disabled = busy;
+    }
+    const flowMeta = startupSection?.querySelector("[data-agpa-flow-status]");
+    if (flowMeta) {
+      const fi = state.flowImage || {};
+      if (fi.error === "serverConflict") {
+        i18n.set(
+          flowMeta,
+          "MCP name conflict: resolve in native MCP settings.",
+        );
+      } else if (fi.error === "skillConflict") {
+        i18n.set(
+          flowMeta,
+          "Google Flow skill was modified locally; resolve before enabling.",
+        );
+      } else if (fi.enabled) {
+        i18n.set(
+          flowMeta,
+          fi.skillReady
+            ? "Connected · MCP & Skill routing active"
+            : "Connected · MCP active",
+        );
+      } else {
+        i18n.set(flowMeta, "");
+      }
     }
     const workarounds = startupSection?.querySelector(
       "[data-agpa-native-workarounds]",
@@ -1065,6 +1100,45 @@
           ),
           node(
             "div",
+            { class: "agpa-native-row agpa-native-row-stack" },
+            node(
+              "label",
+              { class: "agpa-autostart-row" },
+              node(
+                "div",
+                { class: "agpa-native-row-copy" },
+                node("span", {
+                  class: "agpa-native-row-title",
+                  text: "Google Flow image generation (Nano Banana)",
+                }),
+                node("p", {
+                  class: "agpa-app-icon-description",
+                  text: "Route Agent image generation through an independent webview sharing your signed-in Gemini session (persist:agpa-gemini) via local MCP + Skill, using Google Flow quota instead of Antigravity quota.",
+                }),
+              ),
+              node("input", {
+                type: "checkbox",
+                "data-agpa-flow-image-enabled": "",
+                "aria-label": "Google Flow image generation (Nano Banana)",
+              }),
+            ),
+            node(
+              "div",
+              { class: "agpa-patch-actions" },
+              node("button", {
+                type: "button",
+                class: "agpa-app-icon-option",
+                "data-agpa-flow-open": "",
+                text: "Open Google Flow",
+              }),
+              node("span", {
+                class: "agpa-app-icon-status",
+                "data-agpa-flow-status": "",
+              }),
+            ),
+          ),
+          node(
+            "div",
             { class: "agpa-native-row" },
             node(
               "label",
@@ -1166,6 +1240,14 @@
         .addEventListener("change", (e) =>
           choose("setGeminiRestyle", e.target.checked),
         );
+      startupSection
+        .querySelector("[data-agpa-flow-image-enabled]")
+        .addEventListener("change", (e) =>
+          choose("setFlowImageEnabled", e.target.checked),
+        );
+      startupSection
+        .querySelector("[data-agpa-flow-open]")
+        .addEventListener("click", () => choose("openFlowWindow", true));
       startupSection
         .querySelector("[data-agpa-native-workarounds]")
         .addEventListener("change", (e) =>

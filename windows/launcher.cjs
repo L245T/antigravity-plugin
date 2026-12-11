@@ -46,7 +46,7 @@ async function launch(){
 async function startDaemon(){
  const data=await installation();const helperLog=path.join(paths.configDir,'helper.log');rotateLogFile(helperLog);const output=fs.openSync(helperLog,'a');
  daemon=spawn(data.appExe,[path.join(__dirname,'..','common','daemon.cjs')],{cwd:__dirname,env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},stdio:['ignore',output,output],windowsHide:true});fs.closeSync(output);
- daemon.on('exit',()=>{daemon=null;if(server)setTimeout(()=>startDaemon().catch(e=>log(e.message)),3000).unref();});
+ daemon.on('exit',code=>{daemon=null;if(server)setTimeout(()=>startDaemon().catch(e=>log(e.message)),code===75?250:3000).unref();});
 }
 function send(command){return new Promise((resolve,reject)=>{const socket=net.connect(pipe);socket.once('connect',()=>socket.end(command));socket.once('error',reject);socket.once('close',resolve);});}
 async function main(){

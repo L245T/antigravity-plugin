@@ -171,12 +171,12 @@ async function startDaemon() {
     stdio: ["ignore", output, output],
   });
   fs.closeSync(output);
-  daemon.on("exit", () => {
+  daemon.on("exit", (code) => {
     daemon = null;
     if (server)
       setTimeout(
         () => startDaemon().catch((e) => log(e.message)),
-        3000,
+        code === 75 ? 250 : 3000,
       ).unref();
   });
 }

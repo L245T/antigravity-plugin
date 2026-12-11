@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.28.7
+
+- **Google Flow (Nano Banana) 2K image generation via shared Gemini session** (`common/flow-image.cjs`, `common/flow-image-mcp.cjs`, `common/flow-image-skill.md`, `common/flow-dom.cjs`, `common/flow-window-cdp.cjs`, `common/flow-image.js` `1.0.3`, `common/app-settings.js` `1.1.20`, `macos/native-controller.cjs`, `macos/native-attach.cjs`, `windows/native-controller.cjs`, `windows/native-attach.cjs`, `common/daemon.cjs`, `common/locales.json`):
+  - **Standalone native `BrowserWindow` sharing `persist:agpa-gemini`**: Runs Google Flow (`https://flow.google.com/`) in a completely independent Electron `BrowserWindow` on macOS and Windows (reusing the signed-in Gemini session without touching the Gemini chat tab or overlaying Antigravity), with a fixed isolated-world `<webview>` fallback on Linux or before app restart. Automatically surfaces the visible Flow window whenever first-time sign-in, terms acceptance, or human verification is required.
+  - **Local authenticated MCP server + Antigravity Skill routing**: Registers owned MCP server `antigravity-plugin-google-flow` (`flow_generate_image`, `flow_open_window`, `flow_status`) and installs the routing Skill (`~/.gemini/config/skills/antigravity-plugin-google-flow/SKILL.md`) so Antigravity Agents prefer Google Flow quota instead of Antigravity's built-in `image-generator` quota, controlled via **Settings → Application → Google Flow image generation (Nano Banana)** + **Open Google Flow** shortcut button across all 8 locales.
+  - **Trusted CDP input & 2K full-resolution extraction**: Uses native CDP `Input.dispatchMouseEvent` / `Input.insertText` with deep Shadow DOM traversal and unlabeled bottom-right SVG arrow-button detection; upgrades 512px WebP grid thumbnails to full 2K (`2048×2048`) via Google media `=s0` upgrade, detail-view lightbox capture, and download-blob fallback, transcoding losslessly to match the requested `.png` / `.jpg` / `.webp` extension.
+- **One-click Hot Reload button in Plugin Updates** (`common/plugin-update-settings.js` `1.2.8`, `common/daemon.cjs`, `macos/launcher.cjs`, `windows/launcher.cjs`, `common/locales.json`):
+  - Add a **Hot reload** (`热重载` / `熱重載`) button beside **Check Plugin Updates** in **Settings → Application → Plugin updates**.
+  - Preserves open Gemini sessions via `__AGPA_RELOAD_HANDOFF__`, syncs local source checkout changes when installed from source, cleanly re-injects all updated renderer modules, and respawns the daemon in 250 ms via exit code `75` on macOS/Windows (and automatic `systemd` restart on Linux).
+
 ## 1.28.6
 
 - **Embedded Gemini disk cache control & automatic hygiene** (`common/cache-maintenance.cjs`, `common/gemini-inline.js` `1.2.24`, `common/daemon.cjs`, `common/distribution.json`):
