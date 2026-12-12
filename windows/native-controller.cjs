@@ -7,9 +7,11 @@ function installNativeController(options){
  const {app,BrowserWindow,nativeImage,shell}=load('electron');
  const tray=this&&typeof this.setImage==='function'?this:null;
  globalThis.__AGPAWindowsNativeIcons__?.destroy();
- const original=nativeImage.createFromPath(path.join(process.resourcesPath,'app.asar','icon.png'));
+ const originalCandidates=[path.join(process.resourcesPath,'app.asar','icon.png'),options.antigravityPng].filter(Boolean);
+ let original=null;
+ for(const candidate of originalCandidates){const img=nativeImage.createFromPath(candidate);if(img&&!img.isEmpty()){original=img;break;}}
  const gemini=nativeImage.createFromPath(options.geminiPng);
- if(original.isEmpty()||gemini.isEmpty())throw Error('Application icons are unavailable.');
+ if(!original||original.isEmpty()||gemini.isEmpty())throw Error('Application icons are unavailable.');
  let stopped=false,choice='antigravity',restore=false,inspectorClosed=false,lastError=null;
  function receipt(){
   const value={version:1,pid:process.pid,active:!stopped&&!lastError,choice,tray:!!tray&&!tray.isDestroyed(),nonce:options.nonce,inspectorPort:options.inspectorPort,updatedAt:Date.now(),inspectorClosed,flowWindowSupported:typeof BrowserWindow==='function'};

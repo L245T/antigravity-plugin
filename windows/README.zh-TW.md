@@ -43,7 +43,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -A
 
 指令中的執行原則僅套用於該次行程，不會變更系統全域PowerShell執行原則。
 
-安裝後請由開始選單開啟**Antigravity (customized)**。自Antigravity 2.33.0起，自訂啟動器會於隨機本機回環連接埠明確啟用渲染行程偵錯。若應用程式先前透過預設捷徑開啟，請先完全關閉再以自訂捷徑重新啟動一次。若Antigravity已在執行中，啟動器只會聚焦現有視窗而不強制重啟（原生圖示變更將於下次由自訂捷徑啟動後生效，已開啟頁面與草稿不會被捨棄）。
+安裝指令碼預設會同時於**開始選單**與**使用者桌面**建立`Antigravity (customized)`自訂捷徑（如需略過桌面捷徑，可附加`-NoDesktopShortcut`參數）。
+
+安裝後請由開始選單或桌面開啟**Antigravity (customized)**。自Antigravity 2.33.0起，自訂啟動器會於隨機本機回環連接埠明確啟用渲染行程偵錯（同時相容2.40.0+的`http://127.0.0.1:<port>`與先前版本的`https://127.0.0.1:<port>`本機頁面協定）。若應用程式先前透過預設捷徑開啟，請先完全關閉再以自訂捷徑重新啟動一次。若Antigravity已在執行中，啟動器只會聚焦現有視窗而不強制重啟（原生圖示變更將於下次由自訂捷徑啟動後生效，已開啟頁面與草稿不會被捨棄）。
 
 跨平台共用功能位置如下：
 
@@ -99,7 +101,7 @@ Windows可能會快取釘選於工作列的捷徑圖示，建議透過自訂捷�
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\antigravity-plugin\windows\disable.ps1"
 ```
 
-此指令會還原原生圖示、移除外掛自管的開始選單捷徑、應用程式開機自啟捷徑與背景服務Run項目並停止服務；以一般方式重新開啟Antigravity即可清除注入UI。個人偏好與Google工作階段保留於磁碟，已開啟的Gemini檢視會保留至應用程式關閉，避免遺失未傳送草稿。
+此指令會還原原生圖示、移除外掛自管的開始選單與桌面捷徑、應用程式開機自啟捷徑與背景服務Run項目並停止服務；以一般方式重新開啟Antigravity即可清除注入UI。個人偏好與Google工作階段保留於磁碟，已開啟的Gemini檢視會保留至應用程式關閉，避免遺失未傳送草稿。
 
 ## 驗證狀態
 

@@ -24,11 +24,20 @@ $expectedRun='"'+$psExe+'" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypas
 $legacyStart=Join-Path $root 'start-windows.ps1'
 $legacyRun='"'+$psExe+'" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$legacyStart+'" -Watch'
 if($value -in @($expectedRun,$legacyRun)){Remove-ItemProperty -LiteralPath $runKey -Name $name}
-$shortcut=Join-Path ([Environment]::GetFolderPath('Programs')) 'Antigravity (customized).lnk'
-if(Test-Path -LiteralPath $shortcut){
- $shell=New-Object -ComObject WScript.Shell;$link=$shell.CreateShortcut($shortcut)
- $expectedArgs='-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$start+'" -Launch'
- $legacyArgs='-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$legacyStart+'" -Launch'
- if($link.TargetPath -eq $psExe -and $link.Arguments -in @($expectedArgs,$legacyArgs) -and $link.Description -eq 'AGPA local customization launcher'){Remove-Item -LiteralPath $shortcut}
+$oldTarget=Join-Path $env:LOCALAPPDATA 'antigravity-project-appearance'
+$oldStart=Join-Path $oldTarget 'windows\start.ps1';$oldLegacyStart=Join-Path $oldTarget 'start-windows.ps1'
+$expectedArgs='-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$start+'" -Launch'
+$legacyArgs='-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$legacyStart+'" -Launch'
+$oldArgs='-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$oldStart+'" -Launch'
+$oldLegacyArgs='-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$oldLegacyStart+'" -Launch'
+$shortcutPaths=@((Join-Path ([Environment]::GetFolderPath('Programs')) 'Antigravity (customized).lnk'))
+$desktopDir=[Environment]::GetFolderPath('Desktop')
+if($desktopDir){$shortcutPaths+=(Join-Path $desktopDir 'Antigravity (customized).lnk')}
+$shell=New-Object -ComObject WScript.Shell
+foreach($shortcut in $shortcutPaths){
+ if(Test-Path -LiteralPath $shortcut){
+  $link=$shell.CreateShortcut($shortcut)
+  if($link.TargetPath -eq $psExe -and $link.Arguments -in @($expectedArgs,$legacyArgs,$oldArgs,$oldLegacyArgs) -and $link.Description -eq 'AGPA local customization launcher'){Remove-Item -LiteralPath $shortcut}
+ }
 }
 Write-Output 'Helper disabled and app autostart removed. Reopen Antigravity to remove the injected UI. Preferences and sessions were retained.'

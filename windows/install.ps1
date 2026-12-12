@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$AppExe,[switch]$Launch,[switch]$SourceSync)
+param([string]$AppExe,[switch]$Launch,[switch]$SourceSync,[switch]$NoDesktopShortcut)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if(!$AppExe){
@@ -80,19 +80,30 @@ $oldRun='"'+$psExe+'" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Fi
 $oldLegacyRun='"'+$psExe+'" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$oldLegacyStart+'" -Watch'
 if($previous -and $previous -notin @($run,$legacyRun,$oldRun,$oldLegacyRun)){throw 'An unrelated helper startup entry already exists.'}
 [void](New-Item -Path $runKey -Force);[void](New-ItemProperty -LiteralPath $runKey -Name $valueName -Value $run -PropertyType String -Force)
-$shortcut=Join-Path ([Environment]::GetFolderPath('Programs')) 'Antigravity (customized).lnk'
-$shell=New-Object -ComObject WScript.Shell;$link=$shell.CreateShortcut($shortcut)
+$shell=New-Object -ComObject WScript.Shell
 $expectedLaunch='-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$start+'" -Launch'
 $legacyLaunch='-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$legacyStart+'" -Launch'
 $oldLaunch='-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$oldStart+'" -Launch'
 $oldLegacyLaunch='-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$oldLegacyStart+'" -Launch'
-if((Test-Path -LiteralPath $shortcut) -and ($link.Description -ne 'AGPA local customization launcher' -or $link.TargetPath -ne $psExe -or $link.Arguments -notin @($expectedLaunch,$legacyLaunch,$oldLaunch,$oldLegacyLaunch))){throw 'An unrelated customized launcher already exists.'}
-$link.TargetPath=$psExe;$link.Arguments='-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$start+'" -Launch'
-$link.WorkingDirectory=$target;$link.WindowStyle=7;$link.IconLocation=$AppExe;$link.Description='AGPA local customization launcher';$link.Save()
+$shortcutTargets=@((Join-Path ([Environment]::GetFolderPath('Programs')) 'Antigravity (customized).lnk'))
+$desktopShortcutCreated=$false
+if(!$NoDesktopShortcut){
+ $desktopDir=[Environment]::GetFolderPath('Desktop')
+ if($desktopDir -and (Test-Path -LiteralPath $desktopDir)){
+  $shortcutTargets+=(Join-Path $desktopDir 'Antigravity (customized).lnk')
+  $desktopShortcutCreated=$true
+ }
+}
+foreach($shortcut in $shortcutTargets){
+ $link=$shell.CreateShortcut($shortcut)
+ if((Test-Path -LiteralPath $shortcut) -and ($link.Description -ne 'AGPA local customization launcher' -or $link.TargetPath -ne $psExe -or $link.Arguments -notin @($expectedLaunch,$legacyLaunch,$oldLaunch,$oldLegacyLaunch))){throw ('An unrelated customized launcher already exists: '+$shortcut)}
+ $link.TargetPath=$psExe;$link.Arguments=$expectedLaunch
+ $link.WorkingDirectory=$target;$link.WindowStyle=7;$link.IconLocation=$AppExe;$link.Description='AGPA local customization launcher';$link.Save()
+}
 $auto=Join-Path $target 'windows\autostart.ps1'
 if((& $auto -Action Read|ConvertFrom-Json).enabled){& $auto -Action Enable|Out-Null}
 & $start -Watch
 Invoke-PluginScript (Join-Path $target 'common\prepare-reload.cjs') '--restore'
 Invoke-PluginScript (Join-Path $target 'common\migration.cjs') '--finish'
 if($Launch){& $start -Launch}
-Write-Output 'Installed for the current user. Open Antigravity (customized) from Start.'
+if($desktopShortcutCreated){Write-Output 'Installed for the current user. Open Antigravity (customized) from Start or Desktop.'}else{Write-Output 'Installed for the current user. Open Antigravity (customized) from Start.'}

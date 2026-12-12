@@ -147,12 +147,26 @@ test("native discovery accepts origin-only pages and rejects guests and foreign 
     nativePageTarget({ ...target, url: target.url + "/c/example" }, "33723"),
     true,
   );
+  // Antigravity 2.40.0+ serves the native page over loopback http://127.0.0.1:<port>
+  assert.equal(
+    nativePageTarget(
+      { ...target, url: "http://127.0.0.1:53232/c/example?project=outside" },
+      "33723",
+    ),
+    true,
+  );
   for (const patch of [
     { type: "webview" },
     { type: "iframe" },
+    { url: "data:text/html,<html></html>" },
     { url: "https://gemini.google.com/" },
+    { url: "http://gemini.google.com/" },
     { url: "https://127.0.0.1.attacker.test:46275/" },
+    { url: "http://127.0.0.1.attacker.test:46275/" },
+    { url: "http://127.0.0.1/" },
     { url: "https://user@127.0.0.1:46275/" },
+    { url: "http://user:pass@127.0.0.1:46275/" },
+    { url: "file:///C:/index.html" },
     { webSocketDebuggerUrl: "ws://127.0.0.1:9999/devtools/page/native" },
     { webSocketDebuggerUrl: "ws://user@127.0.0.1:33723/devtools/page/native" },
   ])

@@ -43,7 +43,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -A
 
 The invocation's execution policy applies to that process only. The installer does not change the system execution policy.
 
-Use **Antigravity (customized)** in the Start menu. From Antigravity 2.33.0, the customized launcher explicitly enables renderer debugging on a random loopback port. If the app is running from its standard shortcut, close it and reopen it through the customized shortcut once. It launches the official application and attaches the companion. If Antigravity is already running, the launcher focuses it without restarting it. In that case, native icon changes become available after the next launch through the customized shortcut; open pages and drafts are not discarded automatically.
+The installer creates the **Antigravity (customized)** shortcut in both the **Start menu** and on your **Desktop** by default (pass `-NoDesktopShortcut` to skip the Desktop shortcut).
+
+Use **Antigravity (customized)** from the Start menu or Desktop. From Antigravity 2.33.0, the customized launcher explicitly enables renderer debugging on a random loopback port (compatible with both Antigravity 2.40.0+ `http://127.0.0.1:<port>` and earlier `https://127.0.0.1:<port>` local pages). If the app is running from its standard shortcut, close it and reopen it through the customized shortcut once. It launches the official application and attaches the companion. If Antigravity is already running, the launcher focuses it without restarting it. In that case, native icon changes become available after the next launch through the customized shortcut; open pages and drafts are not discarded automatically.
 
 The shared controls remain in the same locations:
 
@@ -99,7 +101,7 @@ To disable:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\antigravity-plugin\windows\disable.ps1"
 ```
 
-This restores the native icon choice, removes the companion's owned Start-menu shortcut, app-autostart shortcut, and idle-helper Run entry, and stops the helper. Reopen Antigravity normally to remove the injected UI. Preferences and Google's session stay on disk; the current guest is left mounted until the app closes so an unsent draft is not discarded by disabling the helper.
+This restores the native icon choice, removes the companion's owned Start-menu and Desktop shortcuts, app-autostart shortcut, and idle-helper Run entry, and stops the helper. Reopen Antigravity normally to remove the injected UI. Preferences and Google's session stay on disk; the current guest is left mounted until the app closes so an unsent draft is not discarded by disabling the helper.
 
 ## Validation status
 

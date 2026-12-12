@@ -43,7 +43,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -A
 
 命令中的执行策略仅对当前进程生效，不会修改系统全局PowerShell执行策略。
 
-安装后请通过开始菜单中的**Antigravity (customized)**启动。从Antigravity 2.33.0起，定制启动器会显式在随机本机回环端口启用渲染进程调试。若应用此前通过默认快捷方式打开，请先完全关闭再经由定制快捷方式重新打开一次。若Antigravity已在运行，启动器仅聚焦已有窗口而不会强行重启（原生图标变更将在下次经由定制快捷方式启动后生效，不会丢弃已打开的页面与草稿）。
+安装脚本默认会同时在**开始菜单**与**用户桌面**创建`Antigravity (customized)`定制快捷方式（如需跳过桌面快捷方式，可追加`-NoDesktopShortcut`参数）。
+
+安装后请通过开始菜单或桌面中的**Antigravity (customized)**启动。从Antigravity 2.33.0起，定制启动器会显式在随机本机回环端口启用渲染进程调试（同时兼容2.40.0+的`http://127.0.0.1:<port>`与早期版本的`https://127.0.0.1:<port>`本地页面协议）。若应用此前通过默认快捷方式打开，请先完全关闭再经由定制快捷方式重新打开一次。若Antigravity已在运行，启动器仅聚焦已有窗口而不会强行重启（原生图标变更将在下次经由定制快捷方式启动后生效，不会丢弃已打开的页面与草稿）。
 
 跨平台共享功能入口如下：
 
@@ -99,7 +101,7 @@ Windows可能缓存已固定到任务栏的快捷方式图标，建议使用定�
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\antigravity-plugin\windows\disable.ps1"
 ```
 
-该操作会还原原生图标、移除插件自管的开始菜单快捷方式、应用开机自启快捷方式与后台助手Run项并停止助手；正常重开Antigravity即可清除注入UI。个人偏好与Google会话保留在磁盘，且当前已打开的Gemini视图会保留至应用关闭，避免丢失未发送草稿。
+该操作会还原原生图标、移除插件自管的开始菜单与桌面快捷方式、应用开机自启快捷方式与后台助手Run项并停止助手；正常重开Antigravity即可清除注入UI。个人偏好与Google会话保留在磁盘，且当前已打开的Gemini视图会保留至应用关闭，避免丢失未发送草稿。
 
 ## 验证状态
 

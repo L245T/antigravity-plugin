@@ -20,3 +20,23 @@ test('native watcher ignores arbitrary paths, oversized and unsupported requests
 test('restore stops only this controller and restores the official application and tray images',async t=>{
  const f=await fixture(t);f.request({version:1,choice:'gemini'});f.request({version:1,choice:'antigravity',restore:true});assert.equal(f.watching(),false);assert.equal(f.events.size,0);assert.equal(f.status().active,false);assert.match(f.images.at(-1),/tray:.*app\.asar[/\\]icon\.png$/);assert.equal(f.context.__AGPAWindowsNativeIcons__,undefined);
 });
+
+test('native controller works without tray and falls back to bundled antigravityPng when app.asar icon is missing',async t=>{
+ const dir=await fsp.mkdtemp(path.join(os.tmpdir(),'agpa-native-notray-'));t.after(()=>fsp.rm(dir,{recursive:true,force:true}));
+ const images=[];
+ const win={isDestroyed:()=>false,setIcon:image=>images.push(image.id)};
+ const requestFile=path.join(dir,'request.json'),statusFile=path.join(dir,'status.json');
+ fs.writeFileSync(requestFile,JSON.stringify({version:1,choice:'gemini'}));
+ const fakeFs={...fs,watchFile:()=>{},unwatchFile:()=>{}};
+ const electron={app:{on:()=>{},removeListener:()=>{}},BrowserWindow:Object.assign(function(){},{getAllWindows:()=>[win]}),nativeImage:{createFromPath:id=>({id,isEmpty:()=>String(id).includes('app.asar')})}};
+ const context={setInterval:()=>({unref(){}}),clearInterval(){},process:{pid:456,execPath:'C:\\Programs\\Antigravity.exe',resourcesPath:'/vendor/resources',mainModule:{require:name=>name==='electron'?electron:name==='node:fs'?fakeFs:require(name)}},options:{requestFile,statusFile,antigravityPng:'/icons/antigravity.png',geminiPng:'/icons/gemini.png',nonce:'no-tray-nonce'}};
+ vm.createContext(context);vm.runInContext(`(${installNativeController.toString()}).call(globalThis,options)`,context);
+ const status=JSON.parse(fs.readFileSync(statusFile,'utf8'));
+ assert.equal(status.active,true);
+ assert.equal(status.tray,false);
+ assert.equal(status.flowWindowSupported,true);
+ assert.equal(status.choice,'gemini');
+ assert.deepEqual(images,['/icons/gemini.png']);
+ context.__AGPAWindowsNativeIcons__.destroy();
+ assert.equal(images.at(-1),'/icons/antigravity.png');
+});

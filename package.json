@@ -27,7 +27,7 @@
     "three": "0.186.1",
     "typescript": "7.0.2"
   },
-  "version": "1.28.8",
+  "version": "1.28.9",
   "description": "Unofficial local Antigravity customizations for Linux, macOS, and Windows.",
   "license": "0BSD",
   "repository": {

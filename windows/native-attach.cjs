@@ -5,33 +5,110 @@ const {iconPath}=require('../common/icon-path.cjs');
 const {connect}=require('../common/cdp-connection.cjs');
 const {installNativeController}=require('./native-controller.cjs');
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-async function trayObject(client){
- const fn=await client.call('Runtime.evaluate',{expression:`(()=>{const load=process.mainModule.require.bind(process.mainModule);if(!load('electron').app.isReady())return null;return load(load('node:path').join(process.resourcesPath,'app.asar','dist','tray.js')).updateTrayAgentCount;})()`,returnByValue:false});
- if(fn.exceptionDetails||fn.result?.type!=='function')return null;
- const properties=await client.call('Runtime.getProperties',{objectId:fn.result.objectId,ownProperties:false});
- const scopes=properties.internalProperties?.find(p=>p.name==='[[Scopes]]')?.value?.objectId;if(!scopes)return null;
+const TRANSIENT_INSPECTOR_ERROR=/cannot find context|context with specified id|execution context/i;
+
+async function evalWithRetry(client,params,{attempts=24,delayMs=150}={}){
+ let lastError;
+ for(let attempt=0;attempt<attempts;attempt++){
+  try{
+   return await client.call('Runtime.evaluate',params);
+  }catch(error){
+   lastError=error;
+   if(!TRANSIENT_INSPECTOR_ERROR.test(String(error?.message||''))||attempt===attempts-1)throw error;
+   await pause(delayMs);
+  }
+ }
+ throw lastError;
+}
+
+async function appReady(client){
+ const res=await evalWithRetry(client,{
+  expression:`(()=>{try{const load=process.mainModule?.require?.bind(process.mainModule);return !!load?.('electron')?.app?.isReady?.();}catch{return false;}})()`,
+  returnByValue:true
+ },{attempts:4,delayMs:100});
+ return res.result?.value===true;
+}
+
+async function inspectFnClosureForTray(client,objectId){
+ const properties=await client.call('Runtime.getProperties',{objectId,ownProperties:false});
+ const scopes=properties.internalProperties?.find(p=>p.name==='[[Scopes]]')?.value?.objectId;
+ if(!scopes)return null;
  const list=await client.call('Runtime.getProperties',{objectId:scopes,ownProperties:true});
  for(const scope of list.result.filter(p=>p.value?.description?.startsWith('Closure'))){
   const variables=await client.call('Runtime.getProperties',{objectId:scope.value.objectId,ownProperties:true});
-  const tray=variables.result.find(p=>p.name==='tray')?.value;if(tray?.objectId&&tray.subtype!=='null')return tray.objectId;
+  const named=variables.result.find(p=>p.name==='tray')?.value;
+  if(named?.objectId&&named.subtype!=='null')return named.objectId;
+  const typed=variables.result.find(p=>p.value?.objectId&&p.value.subtype!=='null'&&p.value.className==='Tray')?.value;
+  if(typed?.objectId)return typed.objectId;
  }
  return null;
 }
-async function attachNative(endpoint,paths){
+
+async function trayObject(client){
+ const direct=await client.call('Runtime.evaluate',{
+  expression:`(()=>{try{const load=process.mainModule?.require?.bind(process.mainModule);if(!load||!load('electron')?.app?.isReady?.())return null;const p=load('node:path');let mod=null;try{mod=load(p.join(process.resourcesPath,'app.asar','dist','tray.js'));}catch{}if(!mod&&load.cache){for(const key of Object.keys(load.cache)){if(/(?:^|[\\\\/])tray\\.(?:[cm]?js)$/i.test(key)){mod=load.cache[key]?.exports;if(mod)break;}}}if(!mod||typeof mod!=='object')return null;if(mod.tray&&typeof mod.tray.setImage==='function')return mod.tray;if(typeof mod.getTray==='function'){const got=mod.getTray();if(got&&typeof got.setImage==='function')return got;}return null;}catch{return null;}})()`,
+  returnByValue:false
+ });
+ if(!direct.exceptionDetails&&direct.result?.objectId&&direct.result.subtype!=='null')return direct.result.objectId;
+
+ const candidates=await client.call('Runtime.evaluate',{
+  expression:`(()=>{try{const load=process.mainModule?.require?.bind(process.mainModule);if(!load||!load('electron')?.app?.isReady?.())return [];const p=load('node:path');let mod=null;try{mod=load(p.join(process.resourcesPath,'app.asar','dist','tray.js'));}catch{}if(!mod&&load.cache){for(const key of Object.keys(load.cache)){if(/(?:^|[\\\\/])tray\\.(?:[cm]?js)$/i.test(key)){mod=load.cache[key]?.exports;if(mod)break;}}}if(!mod||typeof mod!=='object')return [];const out=[];for(const name of ['updateTrayAgentCount','getTray','setTrayIcon']){if(typeof mod[name]==='function')out.push(mod[name]);}for(const val of Object.values(mod)){if(typeof val==='function'&&!out.includes(val))out.push(val);}return out;}catch{return [];}})()`,
+  returnByValue:false
+ });
+ if(candidates.exceptionDetails||!candidates.result?.objectId)return null;
+ const props=await client.call('Runtime.getProperties',{objectId:candidates.result.objectId,ownProperties:true});
+ for(const entry of props.result||[]){
+  if(!/^\d+$/.test(entry.name)||entry.value?.type!=='function'||!entry.value?.objectId)continue;
+  const found=await inspectFnClosureForTray(client,entry.value.objectId).catch(()=>null);
+  if(found)return found;
+ }
+ return null;
+}
+
+async function attachNative(endpoint,paths,attachOptions={}){
+ const pollIntervalMs=Number.isFinite(attachOptions.pollIntervalMs)?attachOptions.pollIntervalMs:250;
+ const readyAttempts=Number.isFinite(attachOptions.readyAttempts)?attachOptions.readyAttempts:80;
+ const trayAttempts=Number.isFinite(attachOptions.trayAttempts)?attachOptions.trayAttempts:24;
  const client=await connect(endpoint);
  try{
   // Safety timeout also runs if the companion exits before its normal cleanup.
-  await client.call('Runtime.evaluate',{expression:`process.stderr?.on?.('error',e=>{if(e.code==='EPIPE')return;});process.stdout?.on?.('error',e=>{if(e.code==='EPIPE')return;});globalThis.__AGPAInspectorTimer__=setTimeout(()=>process.mainModule.require('node:inspector').close(),90000);globalThis.__AGPAInspectorTimer__.unref();true`,returnByValue:true});
+  await evalWithRetry(client,{
+   expression:`process.stderr?.on?.('error',e=>{if(e.code==='EPIPE')return;});process.stdout?.on?.('error',e=>{if(e.code==='EPIPE')return;});globalThis.__AGPAInspectorTimer__=setTimeout(()=>process.mainModule?.require?.('node:inspector')?.close?.(),90000);globalThis.__AGPAInspectorTimer__.unref();true`,
+   returnByValue:true
+  });
+  let ready=false;
+  for(let attempt=0;attempt<readyAttempts&&!ready;attempt++){
+   ready=await appReady(client).catch(()=>false);
+   if(!ready)await pause(pollIntervalMs);
+  }
+  if(!ready)throw Error('Antigravity did not finish starting.');
   let tray=null;
-  for(let attempt=0;attempt<120&&!tray;attempt++){tray=await trayObject(client);if(!tray)await pause(250);}
-  if(!tray)throw Error('The native Antigravity tray is not available.');
-  const options={requestFile:path.join(paths.configDir,'windows-icon-request.json'),statusFile:path.join(paths.configDir,'windows-native-status.json'),flowRequestFile:path.join(paths.configDir,'flow-image','window-request.json'),flowStatusFile:path.join(paths.configDir,'flow-image','window-status.json'),geminiPng:iconPath('gemini-512.png'),nonce:crypto.randomUUID(),inspectorPort:Number(new URL(endpoint).port)};
-  const result=await client.call('Runtime.callFunctionOn',{objectId:tray,functionDeclaration:installNativeController.toString(),arguments:[{value:options}],returnByValue:true});
+  for(let attempt=0;attempt<trayAttempts&&!tray;attempt++){
+   tray=await trayObject(client).catch(()=>null);
+   if(!tray&&attempt<trayAttempts-1)await pause(pollIntervalMs);
+  }
+  const options={
+   requestFile:path.join(paths.configDir,'windows-icon-request.json'),
+   statusFile:path.join(paths.configDir,'windows-native-status.json'),
+   flowRequestFile:path.join(paths.configDir,'flow-image','window-request.json'),
+   flowStatusFile:path.join(paths.configDir,'flow-image','window-status.json'),
+   antigravityPng:iconPath('antigravity.png'),
+   geminiPng:iconPath('gemini-512.png'),
+   nonce:crypto.randomUUID(),
+   inspectorPort:Number(new URL(endpoint).port)
+  };
+  let targetObjectId=tray;
+  if(!targetObjectId){
+   const globalRef=await evalWithRetry(client,{expression:'globalThis',returnByValue:false});
+   targetObjectId=globalRef.result?.objectId;
+  }
+  if(!targetObjectId)throw Error('Could not resolve native controller target.');
+  const result=await client.call('Runtime.callFunctionOn',{objectId:targetObjectId,functionDeclaration:installNativeController.toString(),arguments:[{value:options}],returnByValue:true});
   if(result.exceptionDetails)throw Error('Could not attach the native icon controller.');
   return result.result.value;
  }finally{
-  await client.call('Runtime.evaluate',{expression:`clearTimeout(globalThis.__AGPAInspectorTimer__);setTimeout(()=>{process.mainModule.require('node:inspector').close();globalThis.__AGPAWindowsNativeIcons__?.markInspectorClosed();},100).unref();true`,returnByValue:true}).catch(()=>{});
+  await client.call('Runtime.evaluate',{expression:`clearTimeout(globalThis.__AGPAInspectorTimer__);setTimeout(()=>{process.mainModule?.require?.('node:inspector')?.close?.();globalThis.__AGPAWindowsNativeIcons__?.markInspectorClosed();},100).unref();true`,returnByValue:true}).catch(()=>{});
   client.close();
  }
 }
-module.exports={attachNative};
+module.exports={attachNative,evalWithRetry};

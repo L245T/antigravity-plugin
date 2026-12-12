@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.28.9
+
+- **Antigravity `2.40.0+` dual-protocol loopback compatibility (`http://` + `https://`)** (`common/cdp-connection.cjs`, `common/daemon.cjs`, `common/compatibility.cjs`):
+  - Allow both `http://127.0.0.1:<port>` (introduced in Antigravity `2.40.0`) and `https://127.0.0.1:<port>` (Antigravity `2.27–2.39`) in `nativePageTarget()`, `Client.ensure()`, and `compatibility.cjs` `probe()`, while preserving strict loopback hostname, explicit port, no-credentials, and matching WebSocket port guards—fixing daemon discovery (`service.waiting`) and launcher focus checks across Windows, macOS, and Linux.
+- **Resilient Windows & macOS native main-process attachment for Electron 44 / `2.40.0+`** (`windows/native-attach.cjs`, `windows/native-controller.cjs`, `macos/native-attach.cjs`):
+  - Retry transient early-startup V8 Inspector errors (`Cannot find context with specified id` / execution context races) via `evalWithRetry()` and safely wait for `electron.app.isReady()` before probing tray state.
+  - Broaden tray discovery (`app.asar/dist/tray.js`, `require.cache` `tray.(c|m)?js` scan, `mod.tray` / `getTray()` and exported closure inspection) and gracefully degrade to `tray = null` (`globalThis`) on both Windows and macOS when no native tray exists—keeping window/Dock icon control and standalone Google Flow `BrowserWindow` active with accurate status receipts (`active: true`, `tray: false`, `inspectorClosed: true`).
+  - Add bundled `antigravity.png` fallback in `windows/native-controller.cjs` if `app.asar/icon.png` is missing.
+- **Windows default Desktop shortcut & clean removal** (`windows/install.ps1`, `windows/disable.ps1`, `windows/README*.md`):
+  - Create `Antigravity (customized).lnk` on both the Start Menu and the user's Desktop by default during Windows installation (with `-NoDesktopShortcut` opt-out and the same non-destructive ownership checks), and remove owned Start Menu + Desktop shortcuts cleanly in `windows/disable.ps1`.
+
 ## 1.28.8
 
 - **Dual-mode External Browser (`Playwright MCP Bridge` + `Remote debugging`) & reliability** (`common/companion-core.cjs`, `common/companion.cjs`, `common/browser-engine.cjs`, `common/browser-mcp.cjs`, `common/companion-ui.js` `1.9.20`, `macos/browser.cjs`, `linux/browser.cjs`, `windows/browser.cjs`, `common/locales.json`):
