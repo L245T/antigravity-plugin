@@ -185,19 +185,19 @@ async function checkMissingDebugPort() {
  const isZh = !isZhTw && /^zh\b/i.test(prefLang);
  const italian = !isZhTw && !isZh && /^it\b/i.test(prefLang);
  const title = isZhTw
-  ? 'Antigravity 外掛已中斷連線'
+  ? 'Antigravity外掛等待重新開啟'
   : isZh
-   ? 'Antigravity 插件已断开连接'
+   ? 'Antigravity插件等待重新打开'
    : italian
-    ? 'Collegamento con Antigravity interrotto'
-    : 'Antigravity plugin disconnected';
+    ? 'Riavvia Antigravity per il plugin'
+    : 'Antigravity plugin needs reopen';
  const body = isZhTw
-  ? '目前工作完成後，請從 Antigravity 選單選擇結束（Quit），再從應用程式選單重新開啟。'
+  ? '偵測到Antigravity目前以原版模式執行（如剛完成AppImage跨版本更新）。完成目前工作後，請從Antigravity選單選擇結束（Quit），再從應用程式選單重新開啟。'
   : isZh
-   ? '当前工作完成后，请从 Antigravity 菜单选择退出（Quit），再从应用菜单重新打开。'
+   ? '检测到Antigravity当前以原版模式运行（如刚完成AppImage跨版本更新）。完成当前工作后，请从Antigravity菜单选择退出（Quit），再从应用菜单重新打开。'
    : italian
-    ? 'Quando hai finito le attività in corso, chiudi Antigravity dal suo menu (Quit) e riaprilo dal menu delle applicazioni.'
-    : 'When your work is done, choose Quit in Antigravity and reopen it from the applications menu.';
+    ? 'Antigravity è in esecuzione senza debug locale (ad esempio dopo un aggiornamento). Al termine del lavoro, scegli Quit dal menu di Antigravity e riaprilo dal menu delle applicazioni.'
+    : 'Antigravity is running without local debugging (for example, after an app update). When your work is done, choose Quit in Antigravity and reopen it from the applications menu.';
  await run('/usr/bin/notify-send', [
   '--app-name=Antigravity Plugin',
   title,

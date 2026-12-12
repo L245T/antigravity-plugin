@@ -85,6 +85,7 @@ function createUpdater({
           : result?.phase === "error" && result.at >= prefs.lastChecked
             ? result
             : null,
+      platform,
       supported: core.isSupportedTarget(platform, arch),
     };
   }

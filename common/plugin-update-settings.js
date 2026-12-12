@@ -1,7 +1,7 @@
 /* Updates belong to the plugin, independently of Antigravity's updater. */
 (() => {
   "use strict";
-  const VERSION = "1.2.10";
+  const VERSION = "1.2.11";
   if (globalThis.__AGPluginUpdates?.version === VERSION) return;
   globalThis.__AGPluginUpdates?.destroy();
   const i = globalThis.__AGPAI18n,
@@ -12,7 +12,11 @@
     stopped = false,
     queued = false,
     currentAction = null,
-    disableDialog;
+    disableDialog,
+    installDialog,
+    appUpdateDialog,
+    pendingAppUpdateTarget = null,
+    bypassAppUpdateGuard = false;
   const nativeLabels = new WeakMap();
   const errors = {
     controlFailed: "Could not change plugin state. Try again.",
@@ -34,6 +38,129 @@
     for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
     if (key) i.set(e, key);
     return e;
+  }
+  function detectPlatform() {
+    if (
+      state.platform === "darwin" ||
+      state.platform === "win32" ||
+      state.platform === "linux"
+    ) {
+      return state.platform;
+    }
+    const nav = String(
+      navigator?.userAgentData?.platform ||
+        navigator?.platform ||
+        navigator?.userAgent ||
+        "",
+    ).toLowerCase();
+    if (nav.includes("mac")) return "darwin";
+    if (nav.includes("win")) return "win32";
+    return "linux";
+  }
+  function platformUpdateKeys() {
+    const platform = detectPlatform();
+    if (platform === "darwin") {
+      return {
+        summary:
+          "This update supports Antigravity 2.40+ and improves hot-reload stability.",
+        crossVersion:
+          "Cross-version note (2.39 → 2.40+): After Antigravity upgrades and restarts automatically, macOS opens the official app without local debugging. Press Cmd+Q to quit completely, then reopen Antigravity (Customized) from Spotlight or ~/Applications.",
+        appRestart:
+          "After Antigravity finishes installing the update and restarts, macOS opens the official app without local debugging, so the plugin will temporarily pause. Please press Cmd+Q to quit completely, then reopen Antigravity (Customized) from Spotlight or ~/Applications.",
+      };
+    }
+    if (platform === "win32") {
+      return {
+        summary:
+          "This update supports Antigravity 2.40+, improves Windows hot-reload stability, and adds a default Desktop shortcut.",
+        crossVersion:
+          "Cross-version note (2.39 → 2.40+): If you upgraded Antigravity from 2.39 to 2.40+, or if the window feels unresponsive after updating, completely close Antigravity (including the system tray icon) and reopen Antigravity (customized) from the Start menu or Desktop.",
+        appRestart:
+          "After Antigravity finishes installing the update and restarts, it may launch without local debugging or need a clean restart after a cross-version upgrade. Please completely close Antigravity (including the system tray icon), then reopen Antigravity (customized) from the Start menu or Desktop.",
+      };
+    }
+    return {
+      summary:
+        "This update supports Antigravity 2.40+ and improves hot-reload and reconnection stability.",
+      crossVersion:
+        "Cross-version note (2.39 → 2.40+): If an official Antigravity AppImage upgrade auto-restarts without local debugging, choose Quit from the Antigravity menu and reopen it from your applications menu to reconnect.",
+      appRestart:
+        "After an official Antigravity AppImage update finishes and restarts, it may launch without local debugging. Please choose Quit from the Antigravity menu and reopen Antigravity from your applications menu to reconnect the plugin.",
+    };
+  }
+  function paintInstallDialog() {
+    if (!installDialog) return;
+    const keys = platformUpdateKeys();
+    i.set(
+      installDialog.querySelector("[data-pu-install-summary]"),
+      keys.summary,
+    );
+    i.set(
+      installDialog.querySelector("[data-pu-install-note]"),
+      keys.crossVersion,
+    );
+  }
+  function ensureAppUpdateDialog() {
+    if (appUpdateDialog?.isConnected) return appUpdateDialog;
+    appUpdateDialog?.remove();
+    const cancel = node("button", "Cancel", { type: "button" });
+    const confirm = node("button", "Confirm and update", {
+      type: "button",
+      class: "agpa-pu-primary",
+      "data-pu-app-update-confirm": "",
+    });
+    cancel.onclick = () => {
+      pendingAppUpdateTarget = null;
+      appUpdateDialog.close();
+    };
+    confirm.onclick = () => {
+      const target = pendingAppUpdateTarget;
+      pendingAppUpdateTarget = null;
+      appUpdateDialog.close();
+      if (target?.isConnected) {
+        bypassAppUpdateGuard = true;
+        try {
+          target.click();
+        } finally {
+          bypassAppUpdateGuard = false;
+        }
+      }
+    };
+    appUpdateDialog = node("dialog", null, {
+      class: "agpa-pu-confirm",
+      "data-pu-app-update-dialog": "",
+      "aria-labelledby": "agpa-pu-app-update-title",
+    });
+    const note = node("p", null, {
+      class: "agpa-pu-callout",
+      "data-pu-app-update-note": "",
+    });
+    const footer = node("div", null, { class: "agpa-pu-actions" });
+    footer.append(cancel, confirm);
+    appUpdateDialog.append(
+      node("h3", "Reopen Antigravity after updating", {
+        id: "agpa-pu-app-update-title",
+      }),
+      note,
+      node(
+        "p",
+        "Click Confirm and update to continue installing the Antigravity update now.",
+      ),
+      footer,
+    );
+    appUpdateDialog.addEventListener("cancel", () => {
+      pendingAppUpdateTarget = null;
+    });
+    document.body.append(appUpdateDialog);
+    return appUpdateDialog;
+  }
+  function openAppUpdateDialog(target) {
+    const dlg = ensureAppUpdateDialog();
+    const keys = platformUpdateKeys();
+    i.set(dlg.querySelector("[data-pu-app-update-note]"), keys.appRestart);
+    pendingAppUpdateTarget = target;
+    if (!dlg.open) dlg.showModal();
+    dlg.querySelector("[data-pu-app-update-confirm]")?.focus();
   }
   function paint() {
     if (!section) return;
@@ -124,6 +251,7 @@
         : "Pause all customizations without uninstalling. Your settings and sessions are kept.",
     );
     section.setAttribute("aria-busy", String(!!(busy || state.installing)));
+    paintInstallDialog();
   }
   function request(action, value = true) {
     return new Promise((resolve, reject) => {
@@ -216,7 +344,23 @@
       nativeLabels.set(label, label.textContent);
       label.setAttribute("data-pu-native-update", "");
     }
-    i.set(label, "Check Antigravity Updates");
+    const rawNative = String(
+      nativeLabels.get(label) || label.textContent || "",
+    ).trim();
+    const isRestartUpdate = /restart\s+to\s+update|重启.*更新|重啟.*更新/i.test(
+      rawNative,
+    );
+    i.set(
+      label,
+      isRestartUpdate
+        ? "Restart Antigravity to Update"
+        : "Check Antigravity Updates",
+    );
+    if (isRestartUpdate) {
+      official.setAttribute("data-pu-native-restart-update", "");
+    } else {
+      official.removeAttribute("data-pu-native-restart-update");
+    }
     if (container.querySelector("[data-pu-menu]")) return;
     const button = node("button", null, {
       type: "button",
@@ -234,13 +378,50 @@
     official.parentElement.parentElement.append(row);
   }
   function escape(event) {
-    if (event.key === "Escape" && disableDialog?.open) {
+    if (event.key !== "Escape") return;
+    if (appUpdateDialog?.open) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      pendingAppUpdateTarget = null;
+      appUpdateDialog.close();
+      return;
+    }
+    if (installDialog?.open) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      installDialog.close();
+      paint();
+      return;
+    }
+    if (disableDialog?.open) {
       event.preventDefault();
       event.stopImmediatePropagation();
       disableDialog.close();
       paint();
     }
   }
+  const RESTART_UPDATE_TEXT_RE =
+    /^(?:restart\s+(?:antigravity\s+)?to\s+update|重启(?:antigravity)?(?:以|并)?更新|重啟(?:antigravity)?(?:以|並)?更新)$/i;
+  function onNativeRestartUpdateClick(event) {
+    if (bypassAppUpdateGuard || stopped) return;
+    const btn = event.target?.closest?.("button,[role=menuitem]");
+    if (!btn) return;
+    if (
+      btn.closest(
+        "[data-agpa-plugin-updates],[data-pu-app-update-dialog],[data-pu-install-dialog]",
+      )
+    )
+      return;
+    const isMarked = btn.hasAttribute("data-pu-native-restart-update");
+    const text = String(btn.textContent || "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!isMarked && !RESTART_UPDATE_TEXT_RE.test(text)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    openAppUpdateDialog(btn);
+  }
+  document.addEventListener("click", onNativeRestartUpdateClick, true);
   window.addEventListener("keydown", escape, true);
   function mount() {
     if (stopped) return;
@@ -297,7 +478,48 @@
         class: "agpa-pu-primary",
         "data-pu-install": "",
       });
-      install.onclick = () => act("install");
+      const installCancel = node("button", "Cancel", { type: "button" }),
+        installConfirm = node("button", "Confirm and install", {
+          type: "button",
+          class: "agpa-pu-primary",
+          "data-pu-install-confirm": "",
+        });
+      installCancel.onclick = () => {
+        installDialog.close();
+        paint();
+      };
+      installConfirm.onclick = () => {
+        installDialog.close();
+        act("install");
+      };
+      installDialog = node("dialog", null, {
+        class: "agpa-pu-confirm",
+        "data-pu-install-dialog": "",
+        "aria-labelledby": "agpa-pu-install-title",
+      });
+      installDialog.append(
+        node("h3", "Before installing this update", {
+          id: "agpa-pu-install-title",
+        }),
+        node("p", null, { "data-pu-install-summary": "" }),
+        node("p", null, {
+          class: "agpa-pu-callout",
+          "data-pu-install-note": "",
+        }),
+        node(
+          "p",
+          "Click Confirm and install to update the plugin now. Your settings and open pages will be kept.",
+        ),
+        node("div", null, { class: "agpa-pu-actions" }),
+      );
+      installDialog.lastElementChild.append(installCancel, installConfirm);
+      installDialog.addEventListener("cancel", () => queueMicrotask(paint));
+      install.onclick = () => {
+        if (busy || state.installing) return;
+        paintInstallDialog();
+        installDialog.showModal();
+        installConfirm.focus();
+      };
       const actions = node("div", null, { class: "agpa-pu-actions" });
       actions.append(reload, check, install);
       const enabled = node("input", null, {
@@ -370,7 +592,12 @@
       statusRow.append(statusCopy, actions);
       const card = node("div", null, { class: "agpa-pu-card" });
       card.append(control, autoRow, statusRow);
-      section.append(node("h3", "Plugin updates"), card, disableDialog);
+      section.append(
+        node("h3", "Plugin updates"),
+        card,
+        disableDialog,
+        installDialog,
+      );
       refresh();
     }
     if (pluginPage) {
@@ -390,7 +617,7 @@
   style.textContent =
     ".agpa-plugin-update-section{display:flex;flex-direction:column;gap:8px;margin-top:20px;font-size:13px;color:var(--foreground,#0a0a0c)}.agpa-plugin-update-section>h3{display:inline-flex;align-items:center;gap:6px;font-size:var(--agpa-section-title-size,14px);font-weight:var(--agpa-section-title-weight,500);line-height:1.4;margin:0;color:var(--foreground,#0a0a0c)}.agpa-plugin-update-section>h3::after{content:var(--agpa-plugin-badge,'(plugin)') / '';font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3)}.agpa-pu-card{display:flex;flex-direction:column;border:1px solid var(--border,rgba(10,10,12,.08));border-radius:var(--agpa-card-radius,var(--nux-radius-lg,12px));background:transparent;overflow:hidden}.agpa-pu-row{box-sizing:border-box;width:100%;padding:var(--agpa-row-pad-top,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-right,calc(var(--spacing,.25rem) * 3)) var(--agpa-row-pad-bottom,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-left,calc(var(--spacing,.25rem) * 3))}.agpa-pu-row+.agpa-pu-row{border-top:1px solid var(--border,rgba(10,10,12,.08))}.agpa-pu-status-row{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.agpa-pu-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}.agpa-pu-title{font-size:var(--agpa-row-title-size,14px);font-weight:var(--agpa-row-title-weight,400);line-height:1.4;color:var(--foreground,#0a0a0c);margin:0}.agpa-plugin-update-section p{font-size:var(--agpa-row-desc-size,12.25px);line-height:1.45;color:var(--muted-foreground,#71717a);margin:0}.agpa-plugin-update-section p.agpa-pu-title{font-size:var(--agpa-row-title-size,14px);font-weight:var(--agpa-row-title-weight,400);color:var(--foreground,#0a0a0c)}.agpa-plugin-update-section p:empty{display:none}.agpa-pu-toggle{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;cursor:pointer}.agpa-pu-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0}.agpa-pu-actions button{display:inline-flex;gap:6px;align-items:center;background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c);font:500 12.5px/1.35 system-ui,-apple-system,sans-serif;border:0;border-radius:999px;padding:6px 14px;cursor:pointer}.agpa-pu-actions button:hover:not(:disabled){background:color-mix(in srgb,var(--foreground,#0a0a0c) 11%,transparent)}.agpa-pu-actions button.agpa-pu-primary{background:var(--primary,#2f75c3);color:var(--primary-foreground,#fff);border-radius:8px}.agpa-pu-actions button[hidden]{display:none}.agpa-pu-actions button:disabled{opacity:.5;cursor:wait}.agpa-pu-spin{display:inline-block;animation:agpa-plugin-update-spin 1s linear infinite}@keyframes agpa-plugin-update-spin{to{transform:rotate(360deg)}}";
   style.textContent +=
-    "body[data-agpa-plugin-disabled] [data-agpa-open-gemini]{display:none!important}.agpa-pu-toggle input{appearance:none;-webkit-appearance:none;position:relative;width:var(--agpa-switch-w,calc(var(--spacing,.25rem) * 11));height:var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6));border-radius:9999px;background:var(--agpa-switch-off-bg,color-mix(in srgb,var(--foreground,#0a0a0c) 16%,var(--card,var(--background,#fff))));cursor:pointer;flex-shrink:0;transition:background-color .2s ease-in-out;border:0;margin:0}.agpa-pu-toggle input::after{content:'';position:absolute;top:50%;left:0;width:var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4));height:var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4));border-radius:9999px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.04);transform:translate(var(--agpa-switch-off-x,calc((var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4))) / 2)),-50%);transition:transform .2s ease-in-out}.agpa-pu-toggle input:checked{background:var(--agpa-switch-on-bg,var(--color-primary,var(--primary,#2f71e3)))}.agpa-pu-toggle input:checked::after{transform:translate(var(--agpa-switch-on-x,calc(var(--agpa-switch-w,calc(var(--spacing,.25rem) * 11)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4)) - (var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4))) / 2)),-50%)}.agpa-pu-toggle input:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:2px}.agpa-pu-confirm{width:min(460px,calc(100vw - 40px));padding:24px;border-radius:14px;border:1px solid var(--border,rgba(10,10,12,.12));background:var(--background,#fff);color:var(--foreground,#0a0a0c);font:13px/1.6 system-ui,-apple-system,sans-serif;box-shadow:0 16px 40px rgba(0,0,0,.18)}.agpa-pu-confirm h3{font-size:16px;font-weight:600;margin:0}.agpa-pu-confirm::backdrop{background:#0006}.agpa-pu-confirm .agpa-pu-actions{justify-content:flex-end;margin-top:20px}.agpa-pu-danger{background:#dc2626!important;color:#fff!important;border-radius:8px!important}";
+    "body[data-agpa-plugin-disabled] [data-agpa-open-gemini]{display:none!important}.agpa-pu-toggle input{appearance:none;-webkit-appearance:none;position:relative;width:var(--agpa-switch-w,calc(var(--spacing,.25rem) * 11));height:var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6));border-radius:9999px;background:var(--agpa-switch-off-bg,color-mix(in srgb,var(--foreground,#0a0a0c) 16%,var(--card,var(--background,#fff))));cursor:pointer;flex-shrink:0;transition:background-color .2s ease-in-out;border:0;margin:0}.agpa-pu-toggle input::after{content:'';position:absolute;top:50%;left:0;width:var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4));height:var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4));border-radius:9999px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.04);transform:translate(var(--agpa-switch-off-x,calc((var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4))) / 2)),-50%);transition:transform .2s ease-in-out}.agpa-pu-toggle input:checked{background:var(--agpa-switch-on-bg,var(--color-primary,var(--primary,#2f71e3)))}.agpa-pu-toggle input:checked::after{transform:translate(var(--agpa-switch-on-x,calc(var(--agpa-switch-w,calc(var(--spacing,.25rem) * 11)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4)) - (var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4))) / 2)),-50%)}.agpa-pu-toggle input:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:2px}.agpa-pu-confirm{width:min(480px,calc(100vw - 40px));padding:24px;border-radius:14px;border:1px solid var(--border,rgba(10,10,12,.12));background:var(--background,#fff);color:var(--foreground,#0a0a0c);font:13px/1.6 system-ui,-apple-system,sans-serif;box-shadow:0 16px 40px rgba(0,0,0,.18)}.agpa-pu-confirm h3{font-size:16px;font-weight:600;margin:0 0 10px}.agpa-pu-confirm p{margin:0 0 10px;color:var(--muted-foreground,#71717a);font-size:13px;line-height:1.55}.agpa-pu-confirm .agpa-pu-callout{padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--primary,#2f75c3) 26%,transparent);background:color-mix(in srgb,var(--primary,#2f75c3) 7%,transparent);color:var(--foreground,#0a0a0c)}.agpa-pu-confirm::backdrop{background:#0006}.agpa-pu-confirm .agpa-pu-actions{justify-content:flex-end;margin-top:18px}.agpa-pu-danger{background:#dc2626!important;color:#fff!important;border-radius:8px!important}";
   document.head.append(style);
   const scheduleMount = () => {
     if (queued || stopped) return;
@@ -429,7 +656,16 @@
       }
       pending.clear();
       disableDialog?.close();
+      installDialog?.close();
+      appUpdateDialog?.close();
+      appUpdateDialog?.remove();
+      pendingAppUpdateTarget = null;
+      document.removeEventListener("click", onNativeRestartUpdateClick, true);
       window.removeEventListener("keydown", escape, true);
+      for (const el of document.querySelectorAll(
+        "[data-pu-native-restart-update]",
+      ))
+        el.removeAttribute("data-pu-native-restart-update");
       window.removeEventListener("agpa:settings-page", scheduleMount);
       for (const label of document.querySelectorAll(
         "[data-pu-native-update]",

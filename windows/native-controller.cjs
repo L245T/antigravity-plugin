@@ -12,7 +12,7 @@ function installNativeController(options){
  for(const candidate of originalCandidates){const img=nativeImage.createFromPath(candidate);if(img&&!img.isEmpty()){original=img;break;}}
  const gemini=nativeImage.createFromPath(options.geminiPng);
  if(!original||original.isEmpty()||gemini.isEmpty())throw Error('Application icons are unavailable.');
- let stopped=false,choice='antigravity',restore=false,inspectorClosed=false,lastError=null;
+ let stopped=false,choice='antigravity',appliedChoice=null,restore=false,inspectorClosed=false,lastError=null;
  function receipt(){
   const value={version:1,pid:process.pid,active:!stopped&&!lastError,choice,tray:!!tray&&!tray.isDestroyed(),nonce:options.nonce,inspectorPort:options.inspectorPort,updatedAt:Date.now(),inspectorClosed,flowWindowSupported:typeof BrowserWindow==='function'};
   const temp=options.statusFile+'.tmp';try{fs.writeFileSync(temp,JSON.stringify(value));fs.renameSync(temp,options.statusFile);}catch{try{fs.unlinkSync(temp);}catch{}}return value;
@@ -28,8 +28,11 @@ function installNativeController(options){
    const data=JSON.parse(fs.readFileSync(options.requestFile,'utf8'));
    if(data.version!==1||!['antigravity','gemini'].includes(data.choice))return;
    choice=data.choice;restore=data.restore===true;
-   for(const window of BrowserWindow.getAllWindows())setWindow(window);
-   if(tray&&!tray.isDestroyed())tray.setImage(choice==='gemini'?gemini:original);
+   if(restore||appliedChoice!==choice){
+    for(const window of BrowserWindow.getAllWindows())setWindow(window);
+    if(tray&&!tray.isDestroyed())tray.setImage(choice==='gemini'?gemini:original);
+    appliedChoice=choice;
+   }
    lastError=null;receipt();if(restore)controller.destroy();
   }catch(error){if(error.code!=='ENOENT'){lastError='native-icon-update-failed';receipt();}}
  }

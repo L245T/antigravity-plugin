@@ -566,13 +566,33 @@ async function createFlowImageManager({
       );
       peers.add(p);
     });
-    await new Promise((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(loc.endpoint, () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
+    const maxListenAttempts = platform === "win32" ? 10 : 1;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await new Promise((resolve, reject) => {
+          const onError = (err) => {
+            server.off("listening", onListening);
+            reject(err);
+          };
+          const onListening = () => {
+            server.off("error", onError);
+            resolve();
+          };
+          server.once("error", onError);
+          server.once("listening", onListening);
+          server.listen(loc.endpoint);
+        });
+        break;
+      } catch (err) {
+        if (
+          attempt >= maxListenAttempts ||
+          !["EADDRINUSE", "EACCES"].includes(err?.code)
+        ) {
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    }
     if (platform !== "win32") {
       await fs.chmod(loc.endpoint, 0o600).catch(() => {});
     }
@@ -584,7 +604,10 @@ async function createFlowImageManager({
     for (const p of peers) p.close();
     peers.clear();
     if (server) {
-      await new Promise((r) => server.close(() => r()));
+      await Promise.race([
+        new Promise((r) => server.close(() => r())),
+        new Promise((r) => setTimeout(r, 1500).unref?.()),
+      ]);
       server = null;
     }
     if (enableIpc && platform !== "win32") {

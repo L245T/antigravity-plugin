@@ -1,7 +1,7 @@
 /* Small, reversible additions to the native Settings navigation. */
 (() => {
  'use strict';
- const VERSION = '1.3.5';
+ const VERSION = '1.3.6';
  if (globalThis.__AGSettingsNavigation?.version === VERSION) return;
  globalThis.__AGSettingsNavigation?.destroy();
  const i18n = globalThis.__AGPAI18n;
@@ -42,6 +42,8 @@
  const pages = new Map(), navigations = new Map();
  const definitions = [['plugin','Plugin','plugin'],['computer','Computer use','computer'],['browser','External browser','browser']];
  let active = false, host, dialog, nativeFrame, projectButton, scheduled = false, stopped = false;
+ let pendingRestorePage = typeof globalThis.__AGPA_RELOAD_SETTINGS_PAGE__ === 'string' ? globalThis.__AGPA_RELOAD_SETTINGS_PAGE__ : null;
+ delete globalThis.__AGPA_RELOAD_SETTINGS_PAGE__;
  let browserSection, browserVisible = false;
  function browserIsVisible() { return !!browserSection?.isConnected && !active && browserSection.checkVisibility(); }
  function notifyPage() {
@@ -183,7 +185,8 @@
     const inner=document.createElement('div');inner.className='agpa-settings-page-inner';const header=document.createElement('div');header.className='agpa-settings-page-title';const title=document.createElement('h2'),label=document.createElement('span');i18n.set(label,labelKey);title.append(icon(iconKey),label);header.append(title);inner.append(header);page.append(inner);host.append(page);pages.set(key,page);
    }
    if(active)nativeFrame.setAttribute('data-agpa-native-settings-hidden','');
-   notifyPage();
+   if(pendingRestorePage&&pages.get(pendingRestorePage)?.isConnected){const restoreKey=pendingRestorePage;pendingRestorePage=null;setActive(restoreKey);}
+   else notifyPage();
   }
   if (browserSection && active === 'browser') setActive(false);
   else if (browserIsVisible() !== browserVisible) notifyPage();
@@ -214,6 +217,6 @@
  globalThis.__AGSettingsNavigation = {version: VERSION, getPage(key='computer') {if(key==='browser' && browserSection?.isConnected)return browserSection;return pages.get(key)?.isConnected ? pages.get(key).firstElementChild : null;}, isOpen: (key='computer') => active === key || (key==='browser' && browserIsVisible()),
   setProjectStyles(next) {projectStyles = next || {projects:{}};schedule();},
   open(key='computer') {apply(); setActive(key);}, icon,
-  destroy() {browserSection?.remove();browserSection=null;setActive(false); stopped = true; observer.disconnect(); document.removeEventListener('click', onClick, true);window.removeEventListener('agpa:project-presentation',schedule); for(const page of pages.values())page.remove();for(const navigation of navigations.values())navigation.parentElement?.remove(); projectButton?.remove(); for (const e of document.querySelectorAll('[data-agpa-project-folder-native]')) e.removeAttribute('data-agpa-project-folder-native'); for (const e of document.querySelectorAll('[data-agpa-settings-icon]')) e.remove(); for (const e of document.querySelectorAll('[data-agpa-projects-heading],[data-agpa-projects-group]')) {e.removeAttribute('data-agpa-projects-heading');e.removeAttribute('data-agpa-projects-group');e.removeAttribute('data-collapsed');} style.remove(); delete globalThis.__AGSettingsNavigation;}};
+  destroy() {stopped = true; observer.disconnect(); browserSection?.remove();browserSection=null;setActive(false); document.removeEventListener('click', onClick, true);window.removeEventListener('agpa:project-presentation',schedule); for(const page of pages.values())page.remove();for(const navigation of navigations.values())navigation.parentElement?.remove(); projectButton?.remove(); for (const e of document.querySelectorAll('[data-agpa-project-folder-native]')) e.removeAttribute('data-agpa-project-folder-native'); for (const e of document.querySelectorAll('[data-agpa-settings-icon]')) e.remove(); for (const e of document.querySelectorAll('[data-agpa-projects-heading],[data-agpa-projects-group]')) {e.removeAttribute('data-agpa-projects-heading');e.removeAttribute('data-agpa-projects-group');e.removeAttribute('data-collapsed');} style.remove(); delete globalThis.__AGSettingsNavigation;}};
  schedule();
 })();

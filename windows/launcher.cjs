@@ -43,10 +43,24 @@ async function launch(){
  })().finally(()=>{launching=null;});
  return launching;
 }
+async function stopDaemonGracefully(child){
+ if(!child||child.exitCode!==null)return;
+ const exited=new Promise(resolve=>child.once('exit',resolve));
+ try{child.stdin?.end('shutdown\n');}catch{}
+ const finished=await Promise.race([exited.then(()=>true),new Promise(resolve=>setTimeout(()=>resolve(false),2500))]);
+ if(finished||child.exitCode!==null)return;
+ try{
+  const taskkill=path.win32.join(process.env.SystemRoot||'C:\\Windows','System32','taskkill.exe');
+  const killer=spawn(taskkill,['/PID',String(child.pid),'/T','/F'],{stdio:'ignore',windowsHide:true});
+  await Promise.race([new Promise(resolve=>killer.once('exit',resolve)),new Promise(resolve=>setTimeout(resolve,1500))]);
+ }catch{try{child.kill();}catch{}}
+ await Promise.race([exited,new Promise(resolve=>setTimeout(resolve,500))]);
+}
 async function startDaemon(){
  const data=await installation();const helperLog=path.join(paths.configDir,'helper.log');rotateLogFile(helperLog);const output=fs.openSync(helperLog,'a');
- daemon=spawn(data.appExe,[path.join(__dirname,'..','common','daemon.cjs')],{cwd:__dirname,env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},stdio:['ignore',output,output],windowsHide:true});fs.closeSync(output);
- daemon.on('exit',code=>{daemon=null;if(server)setTimeout(()=>startDaemon().catch(e=>log(e.message)),code===75?250:3000).unref();});
+ daemon=spawn(data.appExe,[path.join(__dirname,'..','common','daemon.cjs')],{cwd:__dirname,env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},stdio:['pipe',output,output],windowsHide:true});fs.closeSync(output);
+ daemon.stdin?.on('error',()=>{});
+ daemon.on('exit',code=>{daemon=null;if(server)setTimeout(()=>startDaemon().catch(e=>log(e.message)),code===75?400:3000).unref();});
 }
 function send(command){return new Promise((resolve,reject)=>{const socket=net.connect(pipe);socket.once('connect',()=>socket.end(command));socket.once('error',reject);socket.once('close',resolve);});}
 async function main(){
@@ -55,8 +69,18 @@ async function main(){
  try{await send(command);return;}catch(error){if(!['ENOENT','ECONNREFUSED'].includes(error.code))throw error;}
  if(command==='stop')return;
  await fsp.mkdir(paths.configDir,{recursive:true});
- server=net.createServer(socket=>{let data='';socket.on('data',chunk=>{data+=chunk.toString();if(data.length>32)socket.destroy();});socket.on('end',()=>{if(data==='launch')launch().catch(e=>log(e.message));if(data==='stop'){server.close();server=null;daemon?.kill();}});});
- try{await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(pipe,resolve);});}
+ server=net.createServer({allowHalfOpen:true},socket=>{let data='';socket.on('data',chunk=>{data+=chunk.toString();if(data.length>32)socket.destroy();});socket.on('end',()=>{if(data==='launch')launch().catch(e=>log(e.message));if(data==='stop'){const activeServer=server,activeDaemon=daemon;server=null;daemon=null;activeServer?.close();stopDaemonGracefully(activeDaemon).finally(()=>socket.end());}else{socket.end();}});});
+ try{
+  for(let attempt=1;;attempt++){
+   try{
+    await new Promise((resolve,reject)=>{const onError=e=>{server.off('listening',onListen);reject(e);};const onListen=()=>{server.off('error',onError);resolve();};server.once('error',onError);server.once('listening',onListen);server.listen(pipe);});
+    break;
+   }catch(error){
+    if(error.code!=='EADDRINUSE'||attempt>=6)throw error;
+    await new Promise(resolve=>setTimeout(resolve,150));
+   }
+  }
+ }
  catch(error){server=null;if(error.code!=='EADDRINUSE')throw error;await send(command);return;}
  await startDaemon();if(command==='launch')await launch();
 }

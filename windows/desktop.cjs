@@ -26,7 +26,17 @@ async function readNative(){
 }
 async function renderIcon(){
  const choice=paused?'antigravity':desired();
- if(effectiveIcon!==choice){await atomic(requestFile,{version:1,choice});effectiveIcon=choice;}
+ if(effectiveIcon!==choice){
+  let alreadyMatches=false;
+  if(effectiveIcon===null){
+   try{
+    const existing=await json(requestFile,2048);
+    if(existing.version===1&&existing.choice===choice&&existing.restore!==true)alreadyMatches=true;
+   }catch{}
+  }
+  if(!alreadyMatches)await atomic(requestFile,{version:1,choice});
+  effectiveIcon=choice;
+ }
  await readNative();return getState();
 }
 async function autostart(action){
@@ -64,7 +74,39 @@ async function setView(view){if(!['antigravity','gemini'].includes(view))throw E
 async function ensureTray(){await readNative();return getState();}
 async function pause(){paused=true;return renderIcon();}
 async function resume(){paused=false;return renderIcon();}
+let waitingProcess=null,notifiedProcess=null,lastDebugCheckAt=0;
+async function findAppWithoutDebugging(){
+ try{
+  const cmd='Get-CimInstance Win32_Process -Filter "Name=\'Antigravity.exe\'" | Where-Object { $_.CommandLine -and $_.CommandLine -notmatch \'--(type|remote-debugging-port)\' -and $_.CommandLine -notmatch \'(daemon|launcher|plugin-update|bootstrap)\\.cjs\' } | Select-Object -First 1 -ExpandProperty ProcessId';
+  const result=await runProgram('powershell.exe',['-NoProfile','-NonInteractive','-Command',cmd],{windowsHide:true,timeout:4000});
+  const pid=String(result.stdout||'').trim();
+  return /^[1-9]\d{0,9}$/.test(pid)?pid:null;
+ }catch{return null;}
+}
+async function checkMissingDebugPort(){
+ if(paused)return false;
+ const now=Date.now();
+ if(now-lastDebugCheckAt<15000&&!waitingProcess)return false;
+ if(waitingProcess&&now-lastDebugCheckAt<5000)return false;
+ lastDebugCheckAt=now;
+ const pid=await findAppWithoutDebugging();
+ if(!pid){waitingProcess=null;return false;}
+ if(notifiedProcess===pid)return false;
+ if(waitingProcess?.pid!==pid){waitingProcess={pid,since:now};return false;}
+ if(now-waitingProcess.since<6000)return false;
+ notifiedProcess=pid;
+ const sysLocale=process.env.LC_ALL||process.env.LC_MESSAGES||process.env.LANG||'';
+ const prefLang=state.language&&state.language!=='system'?state.language:sysLocale;
+ const isZhTw=/^zh[-_](?:hant|tw|hk|mo)\b/i.test(prefLang);
+ const isZh=!isZhTw&&/^zh\b/i.test(prefLang);
+ const title=isZhTw?'Antigravity外掛等待重新開啟':isZh?'Antigravity插件等待重新打开':'Antigravity plugin needs reopen';
+ const body=isZhTw?'偵測到Antigravity目前以原版模式執行（如剛完成官方跨版本更新）。請完全關閉Antigravity（含右下角系統匣），再從開始選單或桌面開啟Antigravity (customized)。':isZh?'检测到Antigravity当前以原版模式运行（如刚完成官方跨版本更新）。请完全关闭Antigravity（含右下角托盘），再从开始菜单或桌面打开Antigravity (customized)。':'Antigravity is running without local debugging (for example, after an app update). Close Antigravity completely (including the system tray icon), then reopen Antigravity (customized) from the Start menu or Desktop.';
+ const esc=s=>String(s).replace(/'/g,"''");
+ const notifyCmd=`Add-Type -AssemblyName System.Windows.Forms; $n=New-Object System.Windows.Forms.NotifyIcon; $n.Icon=[System.Drawing.SystemIcons]::Information; $n.Visible=$true; $n.ShowBalloonTip(7000,'${esc(title)}','${esc(body)}',[System.Windows.Forms.ToolTipIcon]::Info); Start-Sleep -Seconds 8; $n.Dispose()`;
+ runProgram('powershell.exe',['-NoProfile','-NonInteractive','-Command',notifyCmd],{windowsHide:true,timeout:12000}).catch(()=>{});
+ return true;
+}
 async function restoreIntegration(){await initialize();await apply('antigravity');await setAutostart(false);await atomic(requestFile,{version:1,choice:'antigravity',restore:true});return getState();}
-return {pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setGeminiPrewarm,setGeminiSidebarLimit,setGeminiRestyle,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setContextIndicatorOverride,setToggleShortcut,setView,ensureTray,getState,validate,restoreIntegration};
+return {pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setGeminiPrewarm,setGeminiSidebarLimit,setGeminiRestyle,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setContextIndicatorOverride,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,getState,validate,restoreIntegration};
 }
 module.exports={...createController(),createController};

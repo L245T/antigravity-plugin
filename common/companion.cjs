@@ -1049,10 +1049,32 @@ async function createCompanion({
     );
     peers.add(p);
   });
-  await new Promise((r, j) => {
-    server.once("error", j);
-    server.listen(loc.endpoint, r);
-  });
+  const maxListenAttempts = platform === "win32" ? 10 : 1;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await new Promise((r, j) => {
+        const onError = (err) => {
+          server.off("listening", onListening);
+          j(err);
+        };
+        const onListening = () => {
+          server.off("error", onError);
+          r();
+        };
+        server.once("error", onError);
+        server.once("listening", onListening);
+        server.listen(loc.endpoint);
+      });
+      break;
+    } catch (err) {
+      if (
+        attempt >= maxListenAttempts ||
+        !["EADDRINUSE", "EACCES"].includes(err?.code)
+      )
+        throw err;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
   if (platform !== "win32") await fs.chmod(loc.endpoint, 0o600);
   return {
     store,
@@ -1248,7 +1270,10 @@ async function createCompanion({
       closed = true;
       reset();
       for (const p of peers) p.close();
-      await new Promise((r) => server.close(r));
+      await Promise.race([
+        new Promise((r) => server.close(r)),
+        new Promise((r) => setTimeout(r, 1500).unref?.()),
+      ]);
       if (platform !== "win32") await fs.rm(loc.endpoint, { force: true });
     },
   };

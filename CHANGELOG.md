@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.28.11
+
+- **Windows hot-reload & in-app update window-freeze fixes** (`common/daemon.cjs`, `common/native-workarounds.js` `1.1.8`, `common/settings-navigation.js` `1.3.6`, `common/companion.cjs`, `common/flow-image.cjs`, `windows/launcher.cjs`, `windows/desktop.cjs`, `windows/native-controller.cjs`):
+  - Isolate every module `.destroy()` call inside `Client.destroy()` with per-module error guards, bounded timeouts, and explicit cleanup of stray plugin `<dialog>`s and root pointer-blocking attributes (`data-agpa-effort-probe`, `data-agpa-settings-bridge`, `data-agpa-native-settings-hidden`, `data-agpa-cu-active`).
+  - Restore throttled/paused `requestAnimationFrame` callbacks back to native `rAF` in `native-workarounds.js` `destroy()` (`resumeNative: true`), preserve `__AGPAI18n` alongside Gemini modules during hot reload, and automatically restore the open **Plugin** settings page after re-injection.
+  - Replace hard `TerminateProcess` (`daemon.kill()`) on Windows `launcher.cjs --stop` with a graceful `stdin` shutdown handshake (cleaning up `powerMonitor`'s `powershell.exe` child and named pipes before closing the stop socket, with `taskkill /T /F` fallback), add `EADDRINUSE`/`EACCES` retry backoff on Windows named-pipe startup (`companion.cjs`, `flow-image.cjs`, `windows/launcher.cjs`), bound `server.close()` and `shutdown()` timeouts, unblock `poll()` from `powerMonitor.refresh()`, and deduplicate redundant Windows icon writes / `window.setIcon()` calls across hot reloads.
+- **Cross-version (`2.39 → 2.40+`) pre-update confirmation modals & three-platform reopen notifications** (`common/plugin-update.cjs`, `common/plugin-update-settings.js` `1.2.11`, `common/locales.json`, `macos/desktop.cjs`, `windows/desktop.cjs`, `linux/desktop.cjs`, `docs/*UPDATES.md`):
+  - Show a platform-tailored confirmation dialog across **macOS**, **Windows**, and **Linux** before installing plugin updates (`Install update`) or triggering Antigravity's native **Restart to Update** action, explaining when to completely quit and reopen via the customized launcher (`Cmd+Q` → `Antigravity (Customized)` on macOS, full quit incl. tray → Start menu/Desktop `Antigravity (customized)` on Windows, Quit → applications menu on Linux), and synchronously start the update immediately upon clicking **Confirm**.
+  - Add per-PID deduplicated desktop notifications (`checkMissingDebugPort()`) on **macOS** (`osascript`) and **Windows** (tray BalloonTip) matching **Linux** (`notify-send`), with unified localized copy whenever Antigravity is detected running without `--remote-debugging-port` after an official upgrade.
+
 ## 1.28.10
 
 - **Immediate signed-out Gemini detection & sign-in prompt in sidebar fusion** (`common/gemini-inline.js` `1.2.25`, `common/gemini-sidebar.js` `1.0.16`, `common/locales.json`):

@@ -1,7 +1,7 @@
 /* Optional, reversible workarounds for known upstream Antigravity UI bugs. */
 (() => {
   "use strict";
-  const VERSION = "1.1.7";
+  const VERSION = "1.1.8";
   const initialEnabled = globalThis.__AGPA_NATIVE_WORKAROUNDS__ !== false;
   delete globalThis.__AGPA_NATIVE_WORKAROUNDS__;
   const initialFunctionalEnabled =
@@ -1053,7 +1053,7 @@
   }
 
   function resumePausedSnow(toNative = false) {
-    if (destroyed) {
+    if (destroyed && !toNative) {
       pausedSnowHandles.clear();
       return;
     }
@@ -1765,7 +1765,7 @@
       stopRecovery();
       restoreComposerQueueGuards();
       clearSnowWorkaround({ disconnectObserver: true });
-      uninstallSnowPowerSaver({ resumeNative: false });
+      uninstallSnowPowerSaver({ resumeNative: true });
       batteryCleanup?.();
       batteryCleanup = null;
       unmountStyle();

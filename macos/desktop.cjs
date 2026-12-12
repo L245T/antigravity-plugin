@@ -2,6 +2,9 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
+const { execFile } = require("node:child_process");
+const { promisify } = require("node:util");
+const run = promisify(execFile);
 const { validate } = require("../common/app-preferences.cjs");
 
 const AUTOSTART_LABEL = "com.antigravity-plugin.autostart";
@@ -48,6 +51,7 @@ function createController({
   base = __dirname,
   runtime = process.execPath,
   autostartHandler,
+  runProgram = run,
   pidAlive = (pid) => process.kill(pid, 0),
 } = {}) {
   const session = require("../common/session-state.cjs").createSessionStore(
@@ -301,6 +305,71 @@ function createController({
     paused = false;
     return renderIcon();
   }
+  let waitingProcess = null;
+  let notifiedProcess = null;
+  let lastDebugCheckAt = 0;
+  async function findAppWithoutDebugging() {
+    try {
+      const { stdout } = await runProgram("/bin/ps", ["-axo", "pid=,args="], {
+        timeout: 2000,
+        maxBuffer: 1024 * 1024,
+      });
+      for (const rawLine of String(stdout || "").split(/\r?\n/)) {
+        const match = /^\s*(\d+)\s+(.+)$/.exec(rawLine);
+        if (!match) continue;
+        const [, pid, cmdline] = match;
+        if (!/Antigravity\.app\/Contents\/MacOS\/Antigravity(?:\s|$)/.test(cmdline))
+          continue;
+        if (/(?:^|\s)--(?:type|remote-debugging-port)(?:=|\s|$)/.test(cmdline))
+          continue;
+        if (/(?:daemon|launcher|plugin-update|bootstrap)\.cjs(?:\s|$)/.test(cmdline))
+          continue;
+        return pid;
+      }
+    } catch {}
+    return null;
+  }
+  async function checkMissingDebugPort() {
+    if (paused) return false;
+    const now = Date.now();
+    if (now - lastDebugCheckAt < 5000 && !waitingProcess) return false;
+    lastDebugCheckAt = now;
+    const pid = await findAppWithoutDebugging();
+    if (!pid) {
+      waitingProcess = null;
+      return false;
+    }
+    if (notifiedProcess === pid) return false;
+    if (waitingProcess?.pid !== pid) {
+      waitingProcess = { pid, since: now };
+      return false;
+    }
+    if (now - waitingProcess.since < 6000) return false;
+    notifiedProcess = pid;
+    const sysLocale =
+      process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "";
+    const prefLang =
+      state.language && state.language !== "system"
+        ? state.language
+        : sysLocale;
+    const isZhTw = /^zh[-_](?:hant|tw|hk|mo)\b/i.test(prefLang);
+    const isZh = !isZhTw && /^zh\b/i.test(prefLang);
+    const title = isZhTw
+      ? "Antigravity外掛等待重新開啟"
+      : isZh
+        ? "Antigravity插件等待重新打开"
+        : "Antigravity plugin needs reopen";
+    const body = isZhTw
+      ? "偵測到Antigravity目前以原版模式執行（如剛完成官方跨版本更新）。請按Cmd+Q完全結束後，重新開啟Antigravity (Customized)。"
+      : isZh
+        ? "检测到Antigravity当前以原版模式运行（如刚完成官方跨版本更新）。请按Cmd+Q完全退出后，重新打开Antigravity (Customized)。"
+        : "Antigravity is running without local debugging (for example, after an app update). Press Cmd+Q to quit completely, then reopen Antigravity (Customized).";
+    const script = `display notification ${JSON.stringify(body)} with title ${JSON.stringify(title)}`;
+    await runProgram("/usr/bin/osascript", ["-e", script], {
+      timeout: 3000,
+    }).catch(() => {});
+    return true;
+  }
   async function restoreIntegration() {
     await initialize();
     await apply("antigravity");
@@ -332,6 +401,7 @@ function createController({
     setToggleShortcut,
     setView,
     ensureTray,
+    checkMissingDebugPort,
     getState,
     validate,
     restoreIntegration,

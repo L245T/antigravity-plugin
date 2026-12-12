@@ -10,7 +10,7 @@
 
 # 🧩 Antigravity Plugin
 
-[![Version 1.28.10](https://img.shields.io/badge/version-1.28.10-blue)](CHANGELOG.md)
+[![Version 1.28.11](https://img.shields.io/badge/version-1.28.11-blue)](CHANGELOG.md)
 [![Checks](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml)
 [![macOS verified](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-blue)](macos/README.en.md)
 [![Linux x86-64](https://img.shields.io/badge/Linux-x86--64-blue)](linux/README.en.md)
@@ -28,7 +28,7 @@
 
 | Platform | Guide | Status |
 | --- | --- | --- |
-| 🍎 macOS (Apple Silicon `arm64` & Intel `x64`) | [macOS Guide](macos/README.en.md) | **Live verified** on macOS + Antigravity 2.39.0 |
+| 🍎 macOS (Apple Silicon `arm64` & Intel `x64`) | [macOS Guide](macos/README.en.md) | **Live verified** on macOS + Antigravity 2.40.0 |
 | 🐧 Linux x86-64 | [Linux Guide](linux/README.en.md) | **Ported & unit-tested** (all shared enhancements + `linux/bootstrap.cjs` & `linux/start.sh`) |
 | <img src="assets/logos/windows.svg" width="18" alt="Windows"> Windows 11 x64 | [Windows Guide](windows/README.en.md) | **Ported & unit-tested** (all shared enhancements + `windows/bootstrap.cjs` & `windows/start.ps1`) |
 

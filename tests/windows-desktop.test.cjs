@@ -41,3 +41,43 @@ test('Windows persists language, planning-language sync, and Gemini prewarm pref
  assert.equal(next.getState().language,'zh-TW');assert.equal(next.getState().syncPlanningLanguage,false);assert.equal(next.getState().geminiPrewarm,false);
  await assert.rejects(next.setLanguage('fr'));await assert.rejects(next.setSyncPlanningLanguage('yes'));await assert.rejects(next.setGeminiPrewarm('no'));
 });
+test('Windows skips redundant icon-request writes on restart and notifies when debug port is missing',async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'agpa-win-notify-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const notifications=[];let runningPid='888';
+ const realNow=Date.now;let now=1_700_000_000_000;Date.now=()=>now;t.after(()=>{Date.now=realNow;});
+ const c=createController({
+  paths:{configDir:dir},
+  runProgram:async(exe,args)=>{
+   assert.equal(exe,'powershell.exe');
+   const joined=args.join(' ');
+   if(joined.includes('autostart.ps1'))return {stdout:JSON.stringify({enabled:false})};
+   if(joined.includes('Win32_Process'))return {stdout:runningPid+'\r\n'};
+   if(joined.includes('ShowBalloonTip')){notifications.push(joined);return {stdout:''};}
+   throw Error('unexpected powershell call: '+joined);
+  }
+ });
+ await c.initialize();await c.setLanguage('zh');
+ const reqFile=path.join(dir,'windows-icon-request.json');
+ const beforeStat=await fs.stat(reqFile);
+ const next=createController({
+  paths:{configDir:dir},
+  runProgram:async(exe,args)=>{
+   const joined=args.join(' ');
+   if(joined.includes('autostart.ps1'))return {stdout:JSON.stringify({enabled:false})};
+   if(joined.includes('Win32_Process'))return {stdout:runningPid+'\r\n'};
+   if(joined.includes('ShowBalloonTip')){notifications.push(joined);return {stdout:''};}
+   return {stdout:''};
+  }
+ });
+ await next.initialize();
+ const afterStat=await fs.stat(reqFile);
+ assert.equal(afterStat.mtimeMs,beforeStat.mtimeMs);
+ assert.equal(await next.checkMissingDebugPort(),false);
+ now+=7000;
+ assert.equal(await next.checkMissingDebugPort(),true);
+ assert.equal(notifications.length,1);
+ assert.match(notifications[0],/Antigravity \(customized\)/);
+ now+=20000;
+ assert.equal(await next.checkMissingDebugPort(),false);
+ assert.equal(notifications.length,1);
+});

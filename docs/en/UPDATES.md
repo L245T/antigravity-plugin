@@ -4,11 +4,12 @@
 
 # 🔄 Plugin updates
 
-Install version 1.2.3 or later once using the macOS, Linux, or Windows installer (or self-installing launcher). Then open **Settings → Application → Plugin updates**.
+Install version 1.2.3 or later once using the macOS, Linux, or Windows installer (or self-installing launcher). Then open **Settings → Plugin → Plugin updates**.
 
 - **Automatically install plugin updates** is enabled by default for managed stable installations. The helper checks every 24 hours, with the first check shortly after startup on a fresh installation. The last-check timestamp is preserved across restarts. Checks run only while the helper is running.
+- **Hot reload** re-injects updated renderer modules while preserving open Gemini sessions and syncing local source checkouts when installed from source; on Windows it uses graceful shutdown and named-pipe retry backoff to prevent freezes.
 - **Check for updates** always contacts GitHub immediately, independently of the scheduled-check timestamp. It also works with automatic updates disabled. Network errors and GitHub rate limiting are shown in the page.
-- **Install update** applies an available release manually. Automatic installation waits until plugin settings/editors are closed and Computer use setup is idle.
+- **Install update (with cross-version confirmation dialog)** shows a platform-specific notice for macOS, Windows, or Linux (covering `2.39 → 2.40+` reopen guidance) and starts installing synchronously upon confirmation. Official Antigravity **Restart to Update** prompts also display a pre-restart reminder, and all three platforms send a one-shot desktop notification if Antigravity relaunches without `--remote-debugging-port`. Automatic installation waits until plugin settings/editors are closed and Computer use setup is idle.
 - The page shows the installed version, latest stable release, last-check time and progress/errors. Prereleases and downgrades are excluded.
 
 ## 🔒 Preservation and recovery

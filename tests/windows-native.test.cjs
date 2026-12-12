@@ -11,8 +11,10 @@ async function fixture(t){
  vm.createContext(context);vm.runInContext(`(${installNativeController.toString()}).call(tray,options)`,context);
  return {context,events,images,details,status:()=>JSON.parse(fs.readFileSync(statusFile,'utf8')),request:value=>{fs.writeFileSync(requestFile,typeof value==='string'?value:JSON.stringify(value));callback?.();},watching:()=>!!callback};
 }
-test('native icon updates retain the existing tray and report inspector closure across changes',async t=>{
- const f=await fixture(t);assert.equal(f.status().inspectorClosed,false);f.context.__AGPAWindowsNativeIcons__.markInspectorClosed();f.request({version:1,choice:'gemini'});assert.equal(f.status().choice,'gemini');assert.equal(f.status().inspectorClosed,true);assert.ok(f.images.includes('tray:/icons/gemini.png'));assert.equal(f.details.length,0);assert.equal(f.events.size,1);
+ test('native icon updates retain the existing tray and report inspector closure across changes',async t=>{
+ const f=await fixture(t);assert.equal(f.status().inspectorClosed,false);f.context.__AGPAWindowsNativeIcons__.markInspectorClosed();
+ const beforeDuplicate=f.images.length;f.request({version:1,choice:'antigravity'});assert.equal(f.images.length,beforeDuplicate);
+ f.request({version:1,choice:'gemini'});assert.equal(f.status().choice,'gemini');assert.equal(f.status().inspectorClosed,true);assert.ok(f.images.includes('tray:/icons/gemini.png'));assert.equal(f.details.length,0);assert.equal(f.events.size,1);
 });
 test('native watcher ignores arbitrary paths, oversized and unsupported requests',async t=>{
  const f=await fixture(t),before=f.images.length;f.request({version:1,choice:'../../unknown.exe'});f.request('x'.repeat(2049));assert.equal(f.images.length,before);assert.equal(f.status().choice,'antigravity');

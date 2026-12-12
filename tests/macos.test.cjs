@@ -448,3 +448,57 @@ test("macOS bootstrap installs runtime once, skips when up-to-date, and never do
   assert.equal(third.synced, false);
   assert.equal(third.reason, "installed-newer");
 });
+
+test("macOS desktop controller notifies once when Antigravity runs without remote debugging", async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "agpa-macos-notify-"));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const configDir = path.join(home, "config");
+  const notifications = [];
+  let psStdout =
+    "  555 /Applications/Antigravity.app/Contents/MacOS/Antigravity\n" +
+    "  556 /Applications/Antigravity.app/Contents/MacOS/Antigravity --type=renderer\n";
+  const realNow = Date.now;
+  let now = 1_700_000_000_000;
+  Date.now = () => now;
+  t.after(() => {
+    Date.now = realNow;
+  });
+
+  const controller = createController({
+    paths: { configDir, profileDir: path.join(home, "profile") },
+    home,
+    runProgram: async (exe, args) => {
+      if (exe === "/bin/ps") return { stdout: psStdout };
+      if (exe === "/usr/bin/osascript") {
+        notifications.push(args[1]);
+        return { stdout: "" };
+      }
+      throw Error(`unexpected exec: ${exe}`);
+    },
+  });
+  await controller.initialize();
+  await controller.setLanguage("zh");
+
+  // First detection starts the 6-second grace timer without notifying yet
+  assert.equal(await controller.checkMissingDebugPort(), false);
+  assert.equal(notifications.length, 0);
+
+  // After 7 seconds, notification fires once with Cmd+Q & Antigravity (Customized) guidance
+  now += 7000;
+  assert.equal(await controller.checkMissingDebugPort(), true);
+  assert.equal(notifications.length, 1);
+  assert.match(notifications[0], /Cmd\+Q/);
+  assert.match(notifications[0], /Antigravity \(Customized\)/);
+
+  // Same PID is deduplicated
+  now += 10000;
+  assert.equal(await controller.checkMissingDebugPort(), false);
+  assert.equal(notifications.length, 1);
+
+  // Process with --remote-debugging-port is ignored
+  psStdout =
+    "  777 /Applications/Antigravity.app/Contents/MacOS/Antigravity --remote-debugging-port=0\n";
+  now += 10000;
+  assert.equal(await controller.checkMissingDebugPort(), false);
+  assert.equal(notifications.length, 1);
+});

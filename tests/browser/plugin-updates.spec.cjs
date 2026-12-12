@@ -128,3 +128,100 @@ test("DOM changes during plugin disable keep the correct operation state", async
   await expect(page.locator("[data-pu-enabled]")).not.toBeChecked();
   await expect(page.locator("[data-pu-enabled]")).toBeEnabled();
 });
+
+test("plugin install and native Restart to Update show platform-specific confirmation dialogs before proceeding", async ({
+  page,
+}) => {
+  await page.route("https://native.test/", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body:
+        '<div data-testid="title-menu-bar"><div><button data-testid="title-menu-bar-item">Antigravity</button>' +
+        '<div><div><button data-testid="title-menu-bar-option" id="native-restart-btn"><span>Restart to Update</span></button></div></div></div></div>' +
+        '<button data-testid="settings-nav-item-App">Application</button><div role="dialog"><div class="p-6"><h2>Application</h2></div></div>',
+    }),
+  );
+  await page.goto("https://native.test/");
+  await page.evaluate(
+    (catalogs) => {
+      window.__AGPA_LANGUAGE__ = "zh";
+      window.__AGPA_TRANSLATIONS__ = catalogs;
+    },
+    JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../../common/locales.json")),
+    ),
+  );
+  await page.evaluate(
+    fs.readFileSync(path.join(__dirname, "../../common/i18n.js"), "utf8"),
+  );
+  await page.evaluate(() => {
+    window.installCalls = 0;
+    window.nativeRestartClicks = 0;
+    window.mockPlatform = "darwin";
+    document
+      .getElementById("native-restart-btn")
+      .addEventListener("click", () => {
+        window.nativeRestartClicks++;
+      });
+    window.__agpaPluginUpdate = (raw) => {
+      const payload = JSON.parse(raw);
+      if (payload.action === "install") window.installCalls++;
+      queueMicrotask(() =>
+        window.__AGPluginUpdates.onResult(payload.requestId, true, {
+          pluginEnabled: true,
+          current: "1.28.10",
+          latest: "1.28.11",
+          available: true,
+          automatic: true,
+          platform: window.mockPlatform,
+        }),
+      );
+    };
+  });
+  await page.evaluate(
+    fs.readFileSync(
+      path.join(__dirname, "../../common/plugin-update-settings.js"),
+      "utf8",
+    ),
+  );
+
+  // 1. Clicking Install update opens the confirmation dialog first without starting install
+  const installBtn = page.locator("[data-pu-install]");
+  await expect(installBtn).toBeVisible();
+  await installBtn.click();
+  const installDialog = page.locator("[data-pu-install-dialog]");
+  await expect(installDialog).toBeVisible();
+  await expect(installDialog).toContainText("Cmd+Q");
+  await expect(installDialog).toContainText("Antigravity (Customized)");
+  expect(await page.evaluate(() => window.installCalls)).toBe(0);
+
+  // Cancel keeps install untouched
+  await installDialog.getByRole("button", { name: "取消" }).click();
+  await expect(installDialog).toBeHidden();
+  expect(await page.evaluate(() => window.installCalls)).toBe(0);
+
+  // Switch platform to Windows -> dialog copy switches to Windows guidance, then Confirm proceeds immediately
+  await page.evaluate(() => {
+    window.mockPlatform = "win32";
+  });
+  await page.locator("[data-pu-check]").click();
+  await installBtn.click();
+  await expect(installDialog).toBeVisible();
+  await expect(installDialog).toContainText("开始菜单或桌面");
+  await expect(installDialog).toContainText("Antigravity (customized)");
+  await page.locator("[data-pu-install-confirm]").click();
+  await expect(installDialog).toBeHidden();
+  expect(await page.evaluate(() => window.installCalls)).toBe(1);
+
+  // 2. Clicking native Restart to Update intercepts first, then proceeds on Confirm
+  const nativeBtn = page.locator("#native-restart-btn");
+  await expect(nativeBtn).toHaveText("重启Antigravity以更新");
+  await nativeBtn.click();
+  const appDialog = page.locator("[data-pu-app-update-dialog]");
+  await expect(appDialog).toBeVisible();
+  await expect(appDialog).toContainText("Antigravity (customized)");
+  expect(await page.evaluate(() => window.nativeRestartClicks)).toBe(0);
+  await page.locator("[data-pu-app-update-confirm]").click();
+  await expect(appDialog).toBeHidden();
+  expect(await page.evaluate(() => window.nativeRestartClicks)).toBe(1);
+});

@@ -1592,9 +1592,12 @@ class Client {
     this.geminiLinks?.destroy();
     this.geminiLinks = null;
     try {
-      await this.evaluate(
-        '(async()=>{document.getElementById("agpa-window-chrome-styles")?.remove();globalThis.__AGLibrary?.destroy();globalThis.__AGUsageDashboard?.destroy();globalThis.__AGWorkspace?.destroy();globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGFlowImage?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGPluginUpdates?.destroy();globalThis.__AGComputerUse?.destroy();globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGNativeWorkarounds?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();await globalThis.__AGGeminiInline?.destroy();globalThis.__AGGeminiSidebar?.destroy();globalThis.__AGHeaderPlacement?.destroy();globalThis.__AGGeminiSwitch?.destroy();if(!globalThis.__AGGeminiSwitch)globalThis.__AGGeminiOrigin?.destroy();if(!globalThis.__AGGeminiSwitch)document.getElementById("agpa-gemini-styles")?.remove();globalThis.__AGProjectAppearance?.destroy();globalThis.__AGProjectPresentation?.destroy();globalThis.__AGPANativeI18n?.destroy();globalThis.__AGPAI18n?.destroy();})()',
-      );
+      await Promise.race([
+        this.evaluate(
+          '(async()=>{const s=fn=>{try{fn();}catch{}};s(()=>document.getElementById("agpa-window-chrome-styles")?.remove());s(()=>globalThis.__AGLibrary?.destroy());s(()=>globalThis.__AGUsageDashboard?.destroy());s(()=>globalThis.__AGWorkspace?.destroy());s(()=>globalThis.__AGContextBudget?.destroy());s(()=>globalThis.__AGTeamworkBadge?.destroy());s(()=>globalThis.__AGFlowImage?.destroy());s(()=>globalThis.__AGModelControls?.destroy());s(()=>globalThis.__AGModelUI?.destroy());s(()=>globalThis.__AGCompanion?.destroy());s(()=>globalThis.__AGPluginUpdates?.destroy());s(()=>globalThis.__AGComputerUse?.destroy());s(()=>globalThis.__AGSettingsNavigation?.destroy());s(()=>globalThis.__AGNativeMcp?.destroy());s(()=>globalThis.__AGNativeWorkarounds?.destroy());s(()=>globalThis.__AGAppSettings?.destroy());s(()=>globalThis.__AGShortcuts?.destroy());try{await globalThis.__AGGeminiInline?.destroy();}catch{}s(()=>globalThis.__AGGeminiSidebar?.destroy());s(()=>globalThis.__AGHeaderPlacement?.destroy());s(()=>globalThis.__AGGeminiSwitch?.destroy());s(()=>{if(!globalThis.__AGGeminiSwitch)globalThis.__AGGeminiOrigin?.destroy();});s(()=>{if(!globalThis.__AGGeminiSwitch)document.getElementById("agpa-gemini-styles")?.remove();});s(()=>globalThis.__AGProjectAppearance?.destroy());s(()=>globalThis.__AGProjectPresentation?.destroy());s(()=>globalThis.__AGPANativeI18n?.destroy());s(()=>globalThis.__AGPAI18n?.destroy());s(()=>{for(const d of document.querySelectorAll("dialog[open][data-agpa-editor],dialog[open].agpa-pu-confirm,dialog[open].agpa-model-dialog,dialog[open][data-agpa-flow-dialog]"))d.close();for(const attr of ["data-agpa-effort-bridge","data-agpa-effort-probe","data-agpa-settings-bridge"])document.documentElement?.removeAttribute?.(attr);for(const n of document.querySelectorAll("[data-agpa-native-settings-hidden]"))n.removeAttribute("data-agpa-native-settings-hidden");for(const n of document.querySelectorAll("[data-agpa-cu-active]"))n.removeAttribute("data-agpa-cu-active");});})()',
+        ),
+        new Promise((resolve) => setTimeout(resolve, 2500).unref?.()),
+      ]);
     } catch {}
     this.connection?.close();
   }
@@ -1886,8 +1889,8 @@ async function hotReloadPlugin() {
   if (stopping) return;
   log("service.hot_reloading");
   await syncLocalSourceIfPresent();
-  // Preserve open Gemini session & webview while letting all other renderer modules cleanly re-inject fresh code.
-  const preserveGeminiExpr = `(()=>{if(globalThis.__AGPA_RELOAD_HANDOFF__)return true;globalThis.__AGPA_STARTUP_APPLIED__=true;const entries=[];for(const key of ['__AGGeminiInline','__AGGeminiSwitch','__AGGeminiOrigin','__AGGeminiSidebar']){const api=globalThis[key];if(!api)continue;const original=api.destroy;const wrapper=function(){api.destroy=original;};entries.push({api,original,wrapper});api.destroy=wrapper;}globalThis.__AGPA_RELOAD_HANDOFF__=entries;return true})()`;
+  // Preserve open Gemini session, webview, i18n, and active plugin settings page while letting other renderer modules re-inject cleanly.
+  const preserveGeminiExpr = `(()=>{if(globalThis.__AGPA_RELOAD_HANDOFF__)return true;globalThis.__AGPA_STARTUP_APPLIED__=true;if(globalThis.__AGSettingsNavigation?.isOpen?.('plugin'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='plugin';else if(globalThis.__AGSettingsNavigation?.isOpen?.('computer'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='computer';const entries=[];for(const key of ['__AGGeminiInline','__AGGeminiSwitch','__AGGeminiOrigin','__AGGeminiSidebar','__AGPAI18n']){const api=globalThis[key];if(!api)continue;const original=api.destroy;const wrapper=function(){api.destroy=original;};entries.push({api,original,wrapper});api.destroy=wrapper;}globalThis.__AGPA_RELOAD_HANDOFF__=entries;return true})()`;
   await Promise.allSettled(
     [...clients.values()].map((c) =>
       c.evaluate(preserveGeminiExpr).catch(() => {}),
@@ -1914,10 +1917,18 @@ async function shutdown(exitCode = 0) {
   powerMonitor.stop();
   pluginUpdate?.close();
   clearTimeout(companionBroadcast);
-  await companion?.close();
-  await flowImage?.close();
-  await writeChain;
-  await Promise.allSettled([...clients.values()].map((c) => c.destroy()));
+  const bounded = (promise, ms = 2500) =>
+    Promise.race([
+      Promise.resolve(promise).catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, ms).unref?.()),
+    ]);
+  await bounded(companion?.close(), 2000);
+  await bounded(flowImage?.close(), 2000);
+  await bounded(writeChain, 2000);
+  await bounded(
+    Promise.allSettled([...clients.values()].map((c) => c.destroy())),
+    3000,
+  );
   process.exit(code);
 }
 let interval;
@@ -2050,11 +2061,23 @@ let interval;
   await pluginUpdate.initialize();
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);
-  await powerMonitor.refresh().catch(() => {});
-  powerMonitor.start();
+  process.on("message", (msg) => {
+    if (msg === "shutdown" || msg?.type === "shutdown") shutdown(0);
+  });
+  if (process.stdin && !process.stdin.isTTY) {
+    let stdinBuf = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => {
+      stdinBuf = (stdinBuf + chunk).slice(-128);
+      if (/\bshutdown\b/i.test(stdinBuf)) shutdown(0);
+    });
+    process.stdin.on("error", () => {});
+    process.stdin.unref?.();
+  }
   log("service.started");
   await poll();
   await pluginUpdate.ready();
+  powerMonitor.start();
   if (pluginControl.enabled) {
     pluginUpdate.start();
     pluginUpdate
