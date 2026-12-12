@@ -1399,3 +1399,167 @@ test("Stale Gemini conversation content refreshes from cloud after long idle or 
     loadUrlDelta: 0,
   });
 });
+
+test("signed-out Gemini immediately stops spinning and displays sign-in prompt across redirect and landing variants", async ({
+  page,
+}) => {
+  await page.route("https://app.test/", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html>
+<html>
+<head><style>:root{--background:#fff;--foreground:#111;--muted-foreground:#666;--border:#ddd;--primary:#2563eb;}</style></head>
+<body>
+  <div data-testid="sidebar-split" style="display:flex;width:1200px;height:760px">
+    <aside style="width:240px;display:flex;flex-direction:column">
+      <div class="flex-1"><div data-sidebar-scroll-container="true"></div></div>
+    </aside>
+    <main style="flex:1">
+      <div data-testid="pane-titlebar-toolbar"></div>
+    </main>
+  </div>
+</body>
+</html>`,
+    }),
+  );
+  await page.goto("https://app.test/");
+
+  const catalogs = JSON.parse(
+    fs.readFileSync(path.join(root, "common/locales.json"), "utf8"),
+  );
+  const i18nCode = fs.readFileSync(path.join(root, "common/i18n.js"), "utf8");
+  const switchCSS = fs.readFileSync(
+    path.join(root, "common/gemini-switch.css"),
+    "utf8",
+  );
+  const switchCode = fs.readFileSync(
+    path.join(root, "common/gemini-switch.js"),
+    "utf8",
+  );
+  const inlineCode = fs.readFileSync(
+    path.join(root, "common/gemini-inline.js"),
+    "utf8",
+  );
+  const sidebarCode = fs.readFileSync(
+    path.join(root, "common/gemini-sidebar.js"),
+    "utf8",
+  );
+
+  // 1. Auth redirect to accounts.google.com immediately stops spinner and renders sign-in prompt
+  await page.evaluate(
+    ({
+      catalogs,
+      i18nCode,
+      switchCSS,
+      switchCode,
+      inlineCode,
+      sidebarCode,
+      icon,
+      createRulesSrc,
+      externalSrc,
+    }) => {
+      window.__AGPA_LANGUAGE__ = "zh";
+      window.__AGPA_TRANSLATIONS__ = catalogs;
+      eval(i18nCode);
+      window.__AGPACreateShortcutRules = eval("(" + createRulesSrc + ")");
+      window.__AGPAShortcutRules = window.__AGPACreateShortcutRules();
+      window.__AGPA_SWITCH_ASSETS__ = { antigravity: icon, gemini: icon };
+      window.__AGPA_GEMINI_CSS__ = switchCSS;
+      window.__AGPA_GEMINI_PREWARM__ = true;
+      window.__AGPA_GEMINI_DOCKED__ = true;
+      eval(switchCode);
+      window.__AGPA_EXTERNAL_URL__ = eval("(" + externalSrc + ")");
+      window.__AGPA_INLINE_ICON__ = icon;
+      window.__AGPA_GEMINI_SIDEBAR_LIMIT__ = -1;
+      window.__AGPA_GEMINI_RESTYLE__ = true;
+      window.__AGPA_GEMINI_SIDEBAR_CACHE__ = { items: [] };
+      eval(sidebarCode);
+      eval(inlineCode);
+      window.__AGGeminiSwitch.open({ mode: "docked" });
+      const guest = document.querySelector("[data-agpa-gemini] webview");
+      guest.getURL = () =>
+        "https://accounts.google.com/v3/signin/identifier?continue=https://gemini.google.com/app";
+      guest.getWebContentsId = () => 1;
+      guest.dispatchEvent(new Event("did-navigate"));
+    },
+    {
+      catalogs,
+      i18nCode,
+      switchCSS,
+      switchCode,
+      inlineCode,
+      sidebarCode,
+      icon: ICON,
+      createRulesSrc: shortcutsCfg.createShortcutRules.toString(),
+      externalSrc: externalURL.toString(),
+    },
+  );
+
+  const emptyBtn = page.locator("[data-agpa-gemini-sidebar] .agpa-gs-empty");
+  const refreshBtn = page.locator("[data-agpa-gs-refresh]");
+  await expect(emptyBtn).toHaveText("请登录Gemini以同步对话");
+  await expect(refreshBtn).not.toHaveAttribute("data-spinning", "true");
+  const statusAfterRedirect = await page.evaluate(() =>
+    window.__AGGeminiSidebar.status(),
+  );
+  expect(statusAfterRedirect.signedOut).toBe(true);
+  expect(statusAfterRedirect.syncing).toBe(false);
+
+  // 2. Guest-side signed-out landing page on gemini.google.com with a modern "登录" button
+  //    (without legacy .signed-out-buttons) is detected immediately as signedOut: true
+  const guestSignedOut = await page.evaluate(
+    ({ inlineCode, createRulesSrc, externalSrc, icon }) => {
+      const match = inlineCode.match(
+        /function installInGuest\([\s\S]*?\n {2}\}\n {2}async function isolated/,
+      );
+      if (!match) throw Error("installInGuest not found");
+      const fnSrc = match[0].replace(/\n {2}async function isolated$/, "");
+      const installInGuest = eval("(" + fnSrc + ")");
+      const logged = [];
+      const origInfo = console.info;
+      console.info = (...args) => logged.push(args.join(" "));
+      try {
+        document.body.innerHTML =
+          '<header><a href="https://accounts.google.com/v3/signin">登录</a></header><bard-sidenav></bard-sidenav>';
+        installInGuest(
+          {
+            icon,
+            signal: "agpa-test-sig",
+            returnLabel: "Return",
+            toggleShortcut: null,
+            hideButton: true,
+            restyle: false,
+            syncTheme: false,
+            sidebarLimit: -1,
+            showFullSidebar: false,
+            prewarmed: true,
+            visible: false,
+            theme: "light",
+          },
+          eval("(" + createRulesSrc + ")"),
+          eval("(" + externalSrc + ")"),
+        );
+        const chatLog = logged.find((m) =>
+          m.startsWith("agpa-test-sig:chats:"),
+        );
+        return chatLog
+          ? JSON.parse(chatLog.slice("agpa-test-sig:chats:".length))
+          : null;
+      } finally {
+        console.info = origInfo;
+      }
+    },
+    {
+      inlineCode,
+      createRulesSrc: shortcutsCfg.createShortcutRules.toString(),
+      externalSrc: externalURL.toString(),
+      icon: ICON,
+    },
+  );
+  expect(guestSignedOut).toEqual({
+    signedOut: true,
+    activeId: "",
+    items: [],
+    ready: true,
+  });
+});

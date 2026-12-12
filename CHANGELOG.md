@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.28.10
+
+- **Immediate signed-out Gemini detection & sign-in prompt in sidebar fusion** (`common/gemini-inline.js` `1.2.25`, `common/gemini-sidebar.js` `1.0.16`, `common/locales.json`):
+  - Detect Google auth redirects (`accounts.google.com` / `consent.google.com` / `v3/signin` / `ServiceLogin` / `AccountChooser` / `InteractiveLogin`) in the host `<webview>` (`did-redirect-navigation` / `did-navigate` / `did-finish-load` / manual refresh) and immediately notify the sidebar (`signedOut: true`, `ready: true`) so the refresh spinner stops right away.
+  - Expand guest-side signed-out DOM detection to cover modern Gemini sign-in buttons across languages (when no signed-in Google account avatar is present), avoiding 20 wasted hydration retries.
+  - Shorten the sidebar sync safety timeout from 90s to 20s, skip idle startup spinning when prewarm is disabled, redraw empty states immediately when syncing ends, and display the clickable sign-in prompt (`请登录Gemini以同步对话` / `Sign in to Gemini to sync chats`) instead of getting stuck on `"Syncing Gemini chats…"`.
+
 ## 1.28.9
 
 - **Antigravity `2.40.0+` dual-protocol loopback compatibility (`http://` + `https://`)** (`common/cdp-connection.cjs`, `common/daemon.cjs`, `common/compatibility.cjs`):

@@ -1,7 +1,7 @@
 /* Synced Gemini conversations section mounted in the native left sidebar. */
 (() => {
   "use strict";
-  const VERSION = "1.0.15";
+  const VERSION = "1.0.16";
   const i18n = globalThis.__AGPAI18n;
   const initialLimit = globalThis.__AGPA_GEMINI_SIDEBAR_LIMIT__;
   const initialCache = globalThis.__AGPA_GEMINI_SIDEBAR_CACHE__;
@@ -481,7 +481,7 @@
   on(window, "blur", closeMenu);
   on(window, "resize", closeMenu);
 
-  const SYNC_SAFETY_MS = 90000;
+  const SYNC_SAFETY_MS = 20000;
   function setSyncing(active, { minDuration = 0, safetyMs = SYNC_SAFETY_MS } = {}) {
     if (stopped) return;
     if (syncEndTimer) {
@@ -529,6 +529,7 @@
     syncing = false;
     refreshBtn.removeAttribute("data-spinning");
     refreshBtn.removeAttribute("aria-busy");
+    if (!snapshot.items.length) paint();
   }
 
   on(toggleBtn, "click", () => {
@@ -624,9 +625,11 @@
     const geminiOpen = isGeminiVisible();
     const emptyKey = snapshot.signedOut
       ? "Sign in to Gemini to sync chats"
-      : syncing || !snapshot.ready
+      : syncing
         ? "Syncing Gemini chats…"
-        : "No recent Gemini chats";
+        : !snapshot.ready
+          ? "Sign in to Gemini to sync chats"
+          : "No recent Gemini chats";
     const itemsSig = JSON.stringify({
       limit,
       hasItems: visibleItems.length > 0,
@@ -927,7 +930,15 @@
     },
   };
 
-  if (limit !== 0 && !hasLiveSync) {
+  const swStatus = globalThis.__AGGeminiSwitch?.status?.();
+  const shouldInitialSync =
+    limit !== 0 &&
+    !hasLiveSync &&
+    (!swStatus ||
+      swStatus.guestCreated ||
+      swStatus.visible ||
+      swStatus.prewarmEnabled !== false);
+  if (shouldInitialSync) {
     setSyncing(true, { safetyMs: SYNC_SAFETY_MS });
   }
   mount();

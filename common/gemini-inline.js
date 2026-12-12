@@ -1,7 +1,7 @@
 /* Layout extension for the existing Gemini guest; no session or native API bridge. */
 (() => {
   'use strict';
-  const VERSION='1.2.24';
+  const VERSION='1.2.25';
   const i18n=globalThis.__AGPAI18n;
   const externalURL=globalThis.__AGPA_EXTERNAL_URL__;delete globalThis.__AGPA_EXTERNAL_URL__;
   const icon=globalThis.__AGPA_INLINE_ICON__;
@@ -84,7 +84,7 @@
   }
   function installInGuest(settings,createRules,validateExternal){
     const rules=createRules();
-    const VERSION='1.2.24';
+    const VERSION='1.2.25';
     const old=globalThis.__agpaInlineReturn;
     if(old?.version===VERSION){old.configure(settings);return old.status();}
     old?.destroy();
@@ -447,7 +447,28 @@
         if(selected&&!activeId)activeId=id;
         items.push({id,href,title,pinned,index:i});
       }
-      const signedOut=!items.length&&!!document.querySelector('.signed-out-buttons,a[href*="accounts.google.com/ServiceLogin"]');
+      function detectSignedOut(foundItems){
+        if(foundItems.length>0)return false;
+        const host=typeof location!=='undefined'?String(location.hostname||''):'';
+        if(host==='accounts.google.com'||host==='consent.google.com')return true;
+        if(document.querySelector(
+          '.signed-out-buttons,[data-test-id="sign-in-button"],sign-in-button,.sign-in-button,a[href*="accounts.google.com/ServiceLogin"],a[href*="accounts.google.com/v3/signin"],a[href*="accounts.google.com/AccountChooser"],a[href*="accounts.google.com/InteractiveLogin"]'
+        ))return true;
+        const hasSignedInAccount=!!document.querySelector(
+          'a[href*="accounts.google.com/SignOutOptions"],button[aria-label*="Google Account" i],button[aria-label*="Google 账号"],button[aria-label*="Google 帐号"],button[aria-label*="Google 帳戶"],a[aria-label*="Google Account" i],a[aria-label*="Google 账号"],a[aria-label*="Google 帳戶"],img[src*="lh3.googleusercontent.com/a/"]'
+        );
+        if(!hasSignedInAccount){
+          const signInRe=/^(?:sign\s*in|log\s*in|登录|登入|ログイン|accedi|anmelden|iniciar\s+sesi[oó]n|se\s+connecter)$/i;
+          for(const el of document.querySelectorAll('a,button')){
+            if(el.closest('[role="dialog"],.cdk-overlay-container'))continue;
+            const txt=(el.textContent||'').replace(/\s+/g,' ').trim();
+            const aria=(el.getAttribute?.('aria-label')||'').trim();
+            if(signInRe.test(txt)||signInRe.test(aria))return true;
+          }
+        }
+        return false;
+      }
+      const signedOut=detectSignedOut(items);
       const hasNavContainer=!!document.querySelector('conversations-list,mat-sidenav,bard-sidenav,side-navigation-content,[data-test-id="side-nav"]');
       const navLoading=!!document.querySelector('bard-sidenav mat-progress-spinner,mat-sidenav mat-progress-spinner,conversations-list [role="progressbar"],conversations-list .shimmer,conversations-list .loading');
       const ready=items.length>0||signedOut||(hasNavContainer&&!isSidenavCollapsed()&&!navLoading&&hydrateAttempts>=20);
@@ -945,6 +966,18 @@
     const visitedAt=chatVisitedAt.get(chatId)||(isCurrentChat?(lastRefreshAt||firstLoadAt):0);
     return !!(visitedAt&&now-visitedAt>=CHAT_STALE_MS);
   }
+  function isGoogleAuthUrl(rawUrl){
+    try{
+      const u=rawUrl instanceof URL?rawUrl:new URL(String(rawUrl||''));
+      if(u.hostname==='accounts.google.com'||u.hostname==='consent.google.com')return true;
+      return /\/(?:ServiceLogin|AccountChooser|InteractiveLogin|v3\/signin|signin)\b/i.test(u.pathname);
+    }catch{return false;}
+  }
+  function reportSignedOut(){
+    lastSnapshot={signedOut:true,activeId:'',items:[],ready:true};
+    globalThis.__AGGeminiSwitch?.markFirstLoadReady?.();
+    globalThis.__AGGeminiSidebar?.setSnapshot?.(lastSnapshot);
+  }
   async function inject(){
     if(destroyed||!tracked)return;
     if(busy){rerun=true;return;}busy=true;
@@ -955,6 +988,7 @@
         installed=false;
         fallback.hidden=hasTopToggle;
         globalThis.__AGGeminiOrigin?.setConversationTitle?.('');
+        if(isGoogleAuthUrl(url))reportSignedOut();
         return;
       }
       const wasInstalled=installed;
@@ -1004,6 +1038,12 @@
     });
     listen('did-navigate',()=>{
       recordFreshLoad('');
+      inject();
+    });
+    listen('did-redirect-navigation',()=>{
+      inject();
+    });
+    listen('did-finish-load',()=>{
       inject();
     });
     listen('did-navigate-in-page',()=>{
@@ -1067,7 +1107,8 @@
     if(destroyed||sidebarLimit===0||refreshInFlight)return {ok:false,reloaded:false};
     track();
     if(!isTrustedGeminiGuest()){
-      if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(false);
+      if(isGoogleAuthUrl(safeGetURL()))reportSignedOut();
+      else if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(false);
       return {ok:false,reloaded:false};
     }
     const sw=currentSwitchState();
@@ -1082,13 +1123,13 @@
     refreshInFlight=true;
     let reloaded=false;
     try{
-      if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(true,{minDuration:550,safetyMs:90000});
+      if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(true,{minDuration:550,safetyMs:20000});
       await isolated('globalThis.__agpaInlineReturn?.syncNow?.(true)').catch(()=>{});
       const safe=!!(await isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').catch(()=>false));
       if(!safe)return {ok:true,reloaded:false,reason:'busy'};
       lastRefreshAt=Date.now();
       if(typeof tracked.reload==='function'){
-        if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(true,{minDuration:550,safetyMs:90000});
+        if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(true,{minDuration:550,safetyMs:20000});
         tracked.reload();
         recordFreshLoad('');
         reloaded=true;
