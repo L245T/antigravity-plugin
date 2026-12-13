@@ -1,14 +1,19 @@
 /* On-demand Google Flow webview sharing persist:agpa-gemini for Nano Banana image generation. */
 (() => {
   "use strict";
-  const VERSION = "1.0.3";
+  const VERSION = "1.0.6";
   if (globalThis.__AGFlowImage?.version === VERSION) return;
   globalThis.__AGFlowImage?.destroy();
 
   const i18n = globalThis.__AGPAI18n;
   const flowDom = globalThis.__AGPA_FLOW_DOM__ || null;
   const t = (key, values) => (i18n ? i18n.t(key, values) : key);
-  const PARTITION = "persist:agpa-gemini";
+  const useNativeGemini =
+    location.protocol === "http:" &&
+    typeof globalThis.electronNative?.wcvBrowser?.acquire === "function";
+  const PARTITION = useNativeGemini
+    ? "persist:hub-browser-agpa-gemini"
+    : "persist:agpa-gemini";
   const FLOW_URL = flowDom?.FLOW_URL || "https://flow.google.com/";
   const ISOLATED_WORLD = 6733;
 
@@ -42,14 +47,14 @@
 
   const style = el("style", { id: "agpa-flow-image-styles" });
   style.textContent = `
-    .agpa-flow-dialog{position:fixed;inset:42px 24px 24px 24px;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:1px solid var(--border,rgba(10,10,12,.14));border-radius:14px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);box-shadow:0 20px 56px rgba(0,0,0,.28);z-index:2147483000;display:flex;flex-direction:column;overflow:hidden;font:12.5px/1.4 system-ui,-apple-system,sans-serif}
+    .agpa-flow-dialog{position:fixed;inset:42px 24px 24px 24px;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:1px solid var(--border,rgba(10,10,12,.14));border-radius:14px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);box-shadow:0 20px 56px rgba(0,0,0,.28);z-index:2147483000;display:flex;flex-direction:column;overflow:hidden;font-family:inherit;font-size:12.5px;line-height:1.4}
     .agpa-flow-dialog::backdrop{background:rgba(0,0,0,.35)}
     .agpa-flow-dialog[data-parked="true"]{position:fixed;left:-200vw;top:0;width:1180px;height:820px;inset:auto;visibility:hidden;pointer-events:none;box-shadow:none;z-index:-1}
     .agpa-flow-bar{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--border,rgba(10,10,12,.09));background:var(--card,var(--background,#fff));flex:0 0 auto;-webkit-app-region:no-drag}
     .agpa-flow-title{font-weight:600;font-size:13px;margin-inline-end:4px}
     .agpa-flow-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.06));color:var(--muted-foreground,#71717a);font-size:11px;white-space:nowrap}
     .agpa-flow-spacer{flex:1 1 auto}
-    .agpa-flow-btn{display:inline-flex;align-items:center;justify-content:center;height:26px;padding:0 9px;border:1px solid var(--border,rgba(10,10,12,.1));border-radius:7px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font:500 12px/1 inherit;cursor:pointer;white-space:nowrap}
+    .agpa-flow-btn{display:inline-flex;align-items:center;justify-content:center;height:26px;padding:0 9px;border:1px solid var(--border,rgba(10,10,12,.1));border-radius:7px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font-family:inherit;font-size:12px;font-weight:500;line-height:1;cursor:pointer;white-space:nowrap}
     .agpa-flow-btn:hover{background:var(--secondary,rgba(10,10,12,.06))}
     .agpa-flow-banner{display:flex;align-items:center;gap:8px;padding:8px 12px;background:color-mix(in srgb,#2563eb 10%,var(--background,#fff));border-bottom:1px solid color-mix(in srgb,#2563eb 24%,transparent);color:var(--foreground,#0a0a0c);font-size:12px;flex:0 0 auto}
     .agpa-flow-banner[data-tone="warn"]{background:color-mix(in srgb,#f59e0b 14%,var(--background,#fff));border-bottom-color:color-mix(in srgb,#f59e0b 35%,transparent)}
@@ -464,11 +469,17 @@
     })()`);
   }
 
-  async function extractNewImages(baselineList, maxCount = 1, targetMime = "") {
+  async function extractNewImages(
+    baselineList,
+    maxCount = 1,
+    targetMime = "",
+    imageIndex = null,
+  ) {
     if (flowDom?.buildExtractImagesExpression) {
       return execInGuest(
         flowDom.buildExtractImagesExpression(baselineList, maxCount, {
           targetMime,
+          imageIndex,
         }),
       );
     }
@@ -481,6 +492,19 @@
       });
       return { found: false, images: [], alertText: '' };
     })()`);
+  }
+
+  async function captureGuestSnapshot(maxElements = 60) {
+    if (!guest?.isConnected || !flowDom?.buildInteractiveSnapshotExpression) {
+      return null;
+    }
+    try {
+      return await execInGuest(
+        flowDom.buildInteractiveSnapshotExpression({ maxElements }),
+      );
+    } catch {
+      return null;
+    }
   }
 
   async function generateImage(options = {}) {
@@ -568,16 +592,24 @@
 
       const preCheck = await inspectGuestState();
       if (preCheck.state !== "ready") {
+        const pageSnapshot = await captureGuestSnapshot();
         return {
           ok: false,
           code: preCheck.state,
-          needsUserAction: true,
+          needsUserAction:
+            preCheck.state === "needs_sign_in" ||
+            preCheck.state === "needs_human_check" ||
+            preCheck.state === "needs_consent",
+          canSelfDrive:
+            preCheck.state !== "needs_sign_in" &&
+            preCheck.state !== "needs_human_check",
           message:
             preCheck.state === "needs_sign_in"
               ? "Google Flow requires sign-in. Complete sign-in in the open Flow window inside Antigravity and retry."
               : preCheck.state === "needs_human_check"
                 ? "Google Flow requires human verification. Complete the check in the open Flow window inside Antigravity and retry."
-                : "Google Flow composer is not ready yet. Review the open Flow window inside Antigravity and retry.",
+                : "Google Flow composer is not ready yet. Inspect pageSnapshot and use flow_inspect / flow_act to choose the right control.",
+          ...(pageSnapshot ? { pageSnapshot } : {}),
         };
       }
 
@@ -592,10 +624,14 @@
           t("Could not locate Google Flow prompt box. Please check the Flow window."),
           "warn",
         );
+        const pageSnapshot = await captureGuestSnapshot();
         return {
           ok: false,
           code: submitted?.error || "submitFailed",
-          message: "Could not submit prompt to Google Flow.",
+          canSelfDrive: true,
+          message:
+            "Could not submit prompt to Google Flow via preset automation. Inspect pageSnapshot and use flow_inspect / flow_act.",
+          ...(pageSnapshot ? { pageSnapshot } : {}),
         };
       }
 
@@ -626,18 +662,25 @@
         }
         if (extracted?.alertText) {
           showDialog(extracted.alertText, "warn");
+          const pageSnapshot = await captureGuestSnapshot();
           return {
             ok: false,
             code: "flowError",
+            canSelfDrive: true,
             message: extracted.alertText,
+            ...(pageSnapshot ? { pageSnapshot } : {}),
           };
         }
       }
 
+      const pageSnapshot = await captureGuestSnapshot();
       return {
         ok: false,
         code: "timeout",
-        message: "Timed out waiting for Google Flow to generate the image.",
+        canSelfDrive: true,
+        message:
+          "Timed out waiting for Google Flow to generate the image. Inspect pageSnapshot and use flow_act to continue or extract.",
+        ...(pageSnapshot ? { pageSnapshot } : {}),
       };
     } catch (error) {
       return {
@@ -664,6 +707,92 @@
     hide: parkDialog,
     close: closeDialog,
     generateImage,
+    async inspect(options = {}) {
+      ensureGuest(FLOW_URL);
+      if (options.showWindow) showDialog("", "info");
+      else if (!dialogVisible) parkDialog();
+      const ready = await waitGuestReady(15000);
+      if (!ready) {
+        return {
+          ok: false,
+          code: "loadTimeout",
+          message: "Google Flow page did not finish loading.",
+        };
+      }
+      const pageSnapshot = await captureGuestSnapshot(options.maxElements || 60);
+      return {
+        ok: Boolean(pageSnapshot),
+        standalone: false,
+        ...(pageSnapshot ? { pageSnapshot } : { code: "inspectFailed", message: "Could not inspect Google Flow DOM." }),
+      };
+    },
+    async act(options = {}) {
+      const action = String(options.action || "").trim();
+      ensureGuest(FLOW_URL);
+      if (options.showWindow) showDialog("", "info");
+      else if (!dialogVisible) parkDialog();
+      const ready = await waitGuestReady(15000);
+      if (!ready) {
+        return {
+          ok: false,
+          code: "loadTimeout",
+          message: "Google Flow page did not finish loading.",
+        };
+      }
+      if (action === "wait") {
+        const ms = Math.max(100, Math.min(15000, Number(options.ms) || 2000));
+        await sleep(ms);
+        const pageSnapshot = await captureGuestSnapshot();
+        return { ok: true, action: "wait", waitedMs: ms, ...(pageSnapshot ? { pageSnapshot } : {}) };
+      }
+      if (action === "navigate") {
+        const rawUrl = String(options.url || "").trim();
+        if (classifyFlowUrl(rawUrl).kind !== "flow") {
+          return {
+            ok: false,
+            code: "invalidUrl",
+            message: "Navigation is restricted to https://flow.google.com or https://labs.google.",
+          };
+        }
+        try { guest?.loadURL?.(rawUrl); } catch { guest?.setAttribute?.("src", rawUrl); }
+        await sleep(1500);
+        const pageSnapshot = await captureGuestSnapshot();
+        return { ok: true, action: "navigate", url: rawUrl, ...(pageSnapshot ? { pageSnapshot } : {}) };
+      }
+      if (action === "extract_image") {
+        const extracted = await extractNewImages(
+          [],
+          1,
+          options.targetMime || "",
+          Number.isInteger(options.imageIndex) ? options.imageIndex : null,
+        );
+        if (!extracted?.found || !extracted.images?.length) {
+          const pageSnapshot = await captureGuestSnapshot();
+          return {
+            ok: false,
+            code: "noImageFound",
+            message: extracted?.alertText || "No generated image (>=256x256) was found on the Google Flow page yet.",
+            ...(pageSnapshot ? { pageSnapshot } : {}),
+          };
+        }
+        return { ok: true, standalone: false, action: "extract_image", images: extracted.images, url: safeUrl() };
+      }
+      if (!flowDom?.buildDomActExpression) {
+        return { ok: false, code: "unavailable", message: "Flow DOM action helper unavailable." };
+      }
+      const res = await execInGuest(
+        flowDom.buildDomActExpression({
+          action,
+          ref: options.ref || "",
+          text: options.text || options.targetText || "",
+          value: options.value ?? options.text ?? "",
+          key: options.key || "",
+        }),
+      );
+      await sleep(350);
+      const pageSnapshot = await captureGuestSnapshot();
+      return { ...(res || { ok: false }), ...(pageSnapshot ? { pageSnapshot } : {}) };
+    },
     async status() {
       const mounted = Boolean(guest?.isConnected);
       const url = mounted ? safeUrl() : "";

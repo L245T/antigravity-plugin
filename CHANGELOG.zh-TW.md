@@ -1,0 +1,105 @@
+<p align="center">
+  <a href="CHANGELOG.zh-CN.md">简体中文</a> · <a href="CHANGELOG.md">English</a> · <strong>繁體中文</strong>
+</p>
+
+# 更新日誌
+
+## 1.28.12
+
+- **同步上游 `v1.26.0` + `v1.27.0` 與 Antigravity `2.40.0+` 原生 `wcvBrowser` Gemini 支援**：
+  - 串接 Antigravity `2.40+` 原生 `wcvBrowser` 承載內建 Gemini，透過 L 形透明挖空（`data-agpa-wcv-visible`）同時支援原生全螢幕與側邊欄雙欄融合，不遮擋頂部列與左側邊欄；同步加入 `gemini-tools.js`（`Ctrl+F` 頁內搜尋 / `Ctrl+J` 下載紀錄 / 右鍵另存圖片）、雙分區快取清理（`persist:hub-browser-agpa-gemini` + `persist:agpa-gemini`）以及 `2.40+` 共用 Google Flow 登入分區。
+  - 導入事件驅動視窗輪詢（`window-polling.cjs`）、單次探針渲染狀態檢查（`renderer-state.cjs`）與 `__AGPAAffectsRegion` 異動守衛（串流輸出期間零全域 DOM 查詢）、集中式 CDP 繫結白名單，並將電腦操作驅動程式升級至 **Cua Driver `0.73.7`**。
+- **訊息底列單輪任務耗時（緊貼 `#N` 輪次標示）**：
+  - 結合 `transcript.jsonl` 與本機 `.db` `gen_metadata`（`ttftMs + streamingDurationMs`）精準計算每輪端對端任務耗時（拆解模型推理、工具執行、超過 10 秒人工等待與總步數，排除輪間閱讀停頓），並支援快取持久化與按需回填。
+  - 於每條助理回覆操作列 `#N` 輪次標示右側顯示輕量耗時（不帶中點前綴，如 `#214  耗時10分28秒` / `#74  Took 2m 18s`，完整支援 8 種語言），游標停駐檢視完整拆解明細；同步修正 `context-budget.js` 快取舊 i18n 參照導致熱重載或動態切換語言未更新的問題。
+- **跨平台設定頁字體對齊（Windows / Linux / macOS）**：
+  - 強化 `syncNativeSettingsTheme()` 即時取樣 Antigravity 原生字體堆疊、標題與控制項字級及行高（`--agpa-settings-font` / `--agpa-page-title-*` / `--agpa-control-font-*`），移除寫死的 `system-ui` 與 5 處無效 `font: ... inherit` CSS 簡寫，修正 `text-sm` 說明文字誤判，並對齊電腦操作設定頁（`.agpa-cu-panel` / `.agpa-cu-summary`）於 Windows、Linux 與 macOS 上的排版與字級。
+- **Google Flow（Nano Banana）生圖修正、原語言提示詞與模型自主接手**：
+  - 修正新版 Google Flow 頁面送出按鈕優先序，確保輸入框右下角 `→` 送出按鈕一律優先於側邊欄/建議卡片（避免誤點「了解生成費用」「建立集合」）；修正 macOS 下 CDP 清空失效導致的提示詞拼接亂碼（優先點擊輸入框 `×` 清除按鈕，並補上 `commands: ["selectAll"]` / `["deleteBackward"]`）；送出後自動驗證生效狀態，未送出成功時約 4 秒快速失敗（`submitNotConfirmed`）而非乾等 120 秒。
+  - 新增 **`flow_inspect`** 與 **`flow_act`** 兩個 MCP 工具（同時支援獨立原生視窗與 `<webview>` 備援模式），預製生圖失敗時自動附上互動元素清單與自動輪替的視窗截圖，讓模型能直接檢視畫面並自主選模式、點按鈕、等待與擷取 2K 原圖；背景服務啟動時自動同步未修改的 `SKILL.md`。
+  - 生圖提示詞預設保留使用者發出請求的語言，不再強制翻譯為英文；`formatFlowPrompt` 依中文/日文/英文自動套用對應前綴。
+
+## 1.28.11
+
+- **修正 Windows 熱重載/內建更新後視窗卡死**：
+  - 隔離 `Client.destroy()` 各模組卸載例外與逾時，強制清理殘留 `<dialog>` 與指標攔截屬性；卸載 `native-workarounds.js` 時還原被節流的原生 `requestAnimationFrame`，熱重載期間保留 `__AGPAI18n` 並自動還原開啟中的「外掛」設定頁。
+  - Windows `launcher.cjs --stop` 改用優雅 `stdin` 關機握手（附逾時與 `taskkill /T /F` 備援），清理 `powerMonitor` 子處理程序與命名管道，補上命名管道重啟退避重試，並去除熱重載時的冗餘圖示寫入。
+- **跨版本更新（`2.39 → 2.40+`）彈窗確認與三平台重開提醒**：
+  - 於 macOS、Windows、Linux 安裝外掛更新或觸發原生「重新啟動並更新」前顯示分平台確認視窗，清楚說明跨版本後需完全結束並自客製入口重新開啟，點擊確認後同步開始安裝。
+  - 為 macOS（`osascript`）與 Windows（系統匣氣泡）補齊與 Linux 一致的依 PID 去重桌面通知，偵測未使用除錯連接埠啟動時主動提醒。
+
+## 1.28.10
+
+- **融合模式未登入 Gemini 即時偵測與登入提示**：
+  - 宿主 `<webview>` 偵測重新導向至 Google 登入/授權頁時立即通知側邊欄停止旋轉，擴大網頁內多語言未登入狀態辨識並避免 20 次無效重試。
+  - 側邊欄同步逾時由 90 秒縮短至 20 秒，關閉預載時不再空轉，未登入時直接顯示可點擊的「請登入Gemini以同步對話」提示。
+
+## 1.28.9
+
+- **Antigravity `2.40.0+` 雙協定本機迴環相容（`http://` + `https://`）**：
+  - 於 `cdp-connection.cjs`、`daemon.cjs`、`compatibility.cjs` 同時相容 `2.40.0+` 的 `http://127.0.0.1:<port>` 與舊版 `https://127.0.0.1:<port>`，維持嚴格本機迴環與連接埠檢查，修正三平台升級 `2.40.0` 後背景服務停在 `service.waiting` 的問題。
+- **Windows / macOS Electron 44 主處理程序附著容錯**：
+  - 重試啟動初期 V8 Inspector 上下文競態錯誤，擴充系統匣物件偵測並於無系統匣版本優雅降級（`tray = null`），維持視窗圖示與獨立 Google Flow 視窗運作；Windows 補上內建 `antigravity.png` 備援。
+- **Windows 安裝預設建立桌面捷徑**：
+  - `windows/install.ps1` 預設同時於開始功能表與桌面建立 `Antigravity (customized).lnk`（提供 `-NoDesktopShortcut` 選項略過），`windows/disable.ps1` 停用時依歸屬安全清除。
+
+## 1.28.8
+
+- **雙模式外部瀏覽器（Playwright 擴充功能 + 遠端除錯）**：
+  - 於**設定 → 瀏覽器 → 外部瀏覽器**新增推薦的 **Playwright 擴充功能**模式，Token 以 `0o600` 本機安全儲存、依對話隔離彩色 Chrome 分頁群組（`AGY·<任務>`）、支援一鍵開啟管理頁與即時連線測試；遠端除錯模式保活延長至 5 分鐘並支援自動重連。
+- **獨立「外掛」一級設定頁與 Gemini 融合總開關**：
+  - 新增頂層**外掛**設定頁，集中整理外掛更新（含統一 `↻` 熱重載按鈕）、Gemini 融合（新增總開關）、擴充能力與逐條分行的原版修復清單；精簡**應用程式 → 啟動**，將新對話頁用量概覽開關移至**外觀**。
+- **上下文視窗與工作階段統計彈窗最佳化**：
+  - 直接讀取原生 `tokenGroups` 拆分系統 Prompt / 工具 / 規則（消除「不可用」項目）；「已壓縮 N 次」、使用詳情與更多統計統一改為右側展開/收合切換樣式。
+- **傳送訊息與選項卡片視埠空白復原**：
+  - 延伸空白視埠自動復原至傳送訊息與內嵌選項卡片互動情境，並於手動捲動時立即取消。
+
+## 1.28.7
+
+- **Google Flow（Nano Banana）獨立原生視窗 2K 生圖**：
+  - 沿用內建 Gemini 登入狀態於獨立原生 `BrowserWindow` 執行 Google Flow，自動註冊本機 MCP（`antigravity-plugin-google-flow`）與 Skill 路由，優先使用 Google Flow 額度並自動下載 2K 原圖依目標副檔名無損儲存。
+- **外掛更新列新增一鍵熱重載按鈕**：
+  - 於**外掛更新**旁新增熱重載按鈕，保留已開啟的 Gemini 工作階段與視窗，自動同步本機原始碼並快速重啟背景服務。
+
+## 1.28.6
+
+- **內建 Gemini 磁碟快取清理與舊版元件自動移除**：
+  - 放寬背景自動重新整理頻率並略過閒置重載，啟動與每 6 小時自動清理過期 HTTP/Code Cache（嚴格保留登入狀態檔案）；自動清除舊版 `cua-driver` 與外部瀏覽器引擎目錄。
+- **日誌輪替、記憶體快取上限與僅活躍 Subagent 角標**：
+  - `helper.log` / `launcher.log` 達 1 MB 自動單檔備份輪替並消除重複噪音；核心記憶體快取加入 LRU 上限與閒置釋放；右上角 Subagent 角標僅顯示活躍數量，全數閒置時自動隱藏。
+
+## 1.28.5
+
+- **熱重載與背景服務重啟自癒修正**：
+  - 修正 macOS `launchd` 熱重載後規劃語言退回英文的問題，為注入樣式補上版本標記並完善熱重載後的完整執行狀態同步。
+- **模型健康歸因修正與官方服務狀態監控**：
+  - 將錯誤步驟正確歸因至後端真實路由模型，消除模型健康時間軸全紅幽靈列；於時間軸上方串接 Google Gemini / Vertex、Anthropic Claude 與 OpenAI 官方唯讀狀態監控。
+
+## 1.28.4
+
+- **消除長時間閒置後 Gemini 冷啟動重載**：改用依對話粒度的雲端新鮮度更新，首次點擊未造訪對話、新對話或頂列切換均維持即時暖切。
+- **Subagent 輸入列漸進式響應排版與去重**：對齊主 Agent 漸進式雙列排版並消除重複上下文圓環；透過原生 Redux 修正頂部 Subagent 計數與深淺色對比度。
+- **同步上游 `v1.25.0`**：升級 Cua Driver 至 `0.73.6`，改善更新錯誤清理與原生上下文彈窗相容性。
+
+## 1.28.3
+
+- **純文字/最終回覆精準 `tok/s` 測速**：自本機 SQLite `gen_metadata` 解析官方 `time_to_first_token` 與 `streaming_duration`，修正純文字對話與末輪回覆缺少速率的問題。
+- **上下文圓環門檻與對比度調整**：調整圓環預警門檻為 `70%` 黃 / `90%` 紅；修正 `High` / `Extra High` 推理檔位文字透明度與深淺主題配色反轉，並將「自動」權限改為清晰藍色。
+
+## 1.28.2
+
+- **Antigravity `2.39.0` 相容與原生在地化擴充**：適配 `2.39.0` 節日飄雪按鈕與雙畫布、WCV 浮層遮擋屬性與新版設定項目圖示，新增 23 筆原生翻譯詞條。
+- **真實路由模型名稱與全歷史可橫向捲動速度折線圖**：唯讀解析本機 SQLite 後端真實路由模型名稱，保留全歷史輪次 `#1..#N` 並修正捲動虛擬清單造成的瞬時測速尖峰。
+- **Gemini 新對話頁預載與雲端過期內容自動更新**。
+
+## 1.28.1
+
+- **修正 Gemini 側邊欄單擊穩定性與停靠態高光**：停靠瀏覽 Gemini 時隱藏原生選取高光，採用 `visibility: hidden` 暖駐留維持合成器線上，並修正 `lr26` 側欄收合誤判。
+
+## 1.28.0
+
+- **側邊欄 Gemini 對話融合雙欄模式與即時主題同步**：於左側欄「專案」上方同步 Gemini 對話清單（支援拖曳高度、無限捲動、右鍵選單、本機磁碟快取秒顯與新對話頁暖預載），清楚區分融合雙欄與原生全螢幕模式，並於雙模式下即時同步深色/淺色/跟隨系統主題與頂列標題。
+
+---
+
+> 更早版本（`1.0.0` – `1.27.2`）的完整英文變更歷史請參閱 [CHANGELOG.md](CHANGELOG.md)。

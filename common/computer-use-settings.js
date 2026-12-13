@@ -1,7 +1,7 @@
 /* Guided desktop access in a dedicated native Settings page. */
 (() => {
  'use strict';
- const VERSION = '1.5.8';
+ const VERSION = '1.5.10';
  if (globalThis.__AGComputerUse?.version === VERSION) return;
  globalThis.__AGComputerUse?.destroy();
  const i18n = globalThis.__AGPAI18n;
@@ -347,18 +347,18 @@
   paint();
  }
  const style = node('style', {id: 'agpa-computer-use-styles', text: `
-  .agpa-cu-panel,.agpa-cu-content{display:flex;flex-direction:column;gap:18px;color:var(--foreground,#0a0a0c)}
+  .agpa-cu-panel,.agpa-cu-content{display:flex;flex-direction:column;gap:18px;color:var(--foreground,#0a0a0c);font-family:var(--agpa-settings-font,inherit)}
   [data-agpa-computer-page] .agpa-settings-page-inner{gap:8px}
-  .agpa-cu-panel p{margin:0;line-height:1.45}
+  .agpa-cu-panel p{margin:0;line-height:var(--agpa-row-desc-lh,1.45)}
   .agpa-cu-summary,.agpa-cu-muted{color:var(--muted-foreground,#71717a);font-size:var(--agpa-row-desc-size,12.25px)}
-  .agpa-cu-summary{font-size:13px;padding-bottom:6px}
+  .agpa-cu-summary{padding-bottom:6px}
   .agpa-cu-group{display:flex;flex-direction:column;gap:8px}
-  .agpa-cu-group-title{font-size:var(--agpa-section-title-size,14px);font-weight:var(--agpa-section-title-weight,500);line-height:1.4;margin:0;color:var(--foreground,#0a0a0c)}
+  .agpa-cu-group-title{font-size:var(--agpa-section-title-size,14px);font-weight:var(--agpa-section-title-weight,500);line-height:var(--agpa-section-title-lh,1.4);margin:0;color:var(--foreground,#0a0a0c)}
   .agpa-cu-card{display:flex;flex-direction:column;border:1px solid var(--border,rgba(10,10,12,.08));border-radius:var(--agpa-card-radius,var(--nux-radius-lg,12px));background:transparent;overflow:hidden}
   .agpa-cu-row{box-sizing:border-box;width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:var(--agpa-row-pad-top,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-right,calc(var(--spacing,.25rem) * 3)) var(--agpa-row-pad-bottom,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-left,calc(var(--spacing,.25rem) * 3))}
   .agpa-cu-row+.agpa-cu-row{border-top:1px solid var(--border,rgba(10,10,12,.08))}
   .agpa-cu-row-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
-  .agpa-cu-row-title{font-size:var(--agpa-row-title-size,14px);font-weight:var(--agpa-row-title-weight,400);line-height:1.4;color:var(--foreground,#0a0a0c)}
+  .agpa-cu-row-title{font-size:var(--agpa-row-title-size,14px);font-weight:var(--agpa-row-title-weight,400);line-height:var(--agpa-row-title-lh,1.4);color:var(--foreground,#0a0a0c)}
   .agpa-cu-operation{font-size:13px;color:var(--foreground,#0a0a0c);border-left:2px solid #d97706;padding-left:10px}
   .agpa-cu-enable-switch{display:inline-flex;align-items:center;margin-inline-start:auto;padding:0 !important;border:0 !important;background:transparent !important;box-shadow:none !important;cursor:pointer;flex-shrink:0}
   .agpa-cu-enable-switch:focus-visible,.agpa-cu-scope-option:has(input:focus-visible){outline:2px solid var(--primary,#2f75c3);outline-offset:2px;border-radius:999px}
@@ -371,7 +371,7 @@
   .agpa-cu-scopes{border:0;padding:0;margin:0;min-width:0;display:flex;flex-direction:column;gap:8px}
   .agpa-cu-scopes legend{font-size:var(--agpa-section-title-size,14px);font-weight:var(--agpa-section-title-weight,500);line-height:1.4;margin:0 0 8px;padding:0;color:var(--foreground,#0a0a0c)}
   .agpa-cu-scope-options{display:inline-grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;background:var(--secondary,rgba(10,10,12,.06));padding:3px;border-radius:999px}
-  .agpa-cu-scope-option{position:relative;display:flex;justify-content:center;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;background:transparent;color:var(--secondary-foreground,#3f3f46);font-size:12.5px;font-weight:500;cursor:pointer;text-align:center;transition:background .15s,color .15s,box-shadow .15s}
+  .agpa-cu-scope-option{position:relative;display:flex;justify-content:center;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;background:transparent;color:var(--secondary-foreground,#3f3f46);font-family:inherit;font-size:var(--agpa-control-font-size,12.5px);font-weight:var(--agpa-control-font-weight,500);cursor:pointer;text-align:center;transition:background .15s,color .15s,box-shadow .15s}
   .agpa-cu-scope-option:has(input:checked){background:var(--background,#fff);color:var(--foreground,#0a0a0c);box-shadow:0 1px 2px rgba(0,0,0,.1),0 0 0 1px var(--border,rgba(10,10,12,.06))}
   .agpa-cu-scope-option:has(input:disabled){cursor:wait;opacity:.65}
   .agpa-cu-scope-option input{position:absolute;opacity:0;width:1px;height:1px}
@@ -394,13 +394,13 @@
   .agpa-cu-maintenance{justify-content:space-between;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--border,rgba(10,10,12,.08));margin:0}
   .agpa-cu-maintenance a{font-size:12.5px;color:var(--primary,#2f75c3);text-decoration:none}
   .agpa-cu-maintenance a:hover{text-decoration:underline}
-  .agpa-cu-text-action{align-self:flex-start;border:0;background:none;padding:0;color:var(--primary,#2f75c3);font:500 12.5px system-ui,-apple-system,sans-serif;cursor:pointer}
+  .agpa-cu-text-action{align-self:flex-start;border:0;background:none;padding:0;color:var(--primary,#2f75c3);font-family:inherit;font-size:var(--agpa-control-font-size,12.5px);font-weight:var(--agpa-control-font-weight,500);cursor:pointer}
   .agpa-cu-checks{padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
   .agpa-cu-checks li{display:flex;align-items:center;gap:10px;font-size:12.5px;line-height:1.45}
   .agpa-cu-check-icon{width:16px;text-align:center;flex-shrink:0}.agpa-cu-check-icon.passed{color:#16a34a;font-size:15px;font-weight:700}.agpa-cu-check-icon.pending{color:#d97706;font-size:11px}
   .agpa-cu-check-state{margin-left:auto;color:var(--muted-foreground,#71717a);font-size:11.5px}
   .agpa-cu-check-label{flex:1;min-width:0}.agpa-cu-check-version{margin-left:8px;color:var(--muted-foreground,#71717a)}
-  .agpa-cu-confirm{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;box-sizing:border-box;width:min(480px,calc(100vw - 48px));padding:24px;border:1px solid var(--border,rgba(10,10,12,.12));border-radius:14px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font-family:inherit;font-size:13px;line-height:1.6;box-shadow:0 16px 40px rgba(0,0,0,.18)}
+  .agpa-cu-confirm{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;box-sizing:border-box;width:min(480px,calc(100vw - 48px));padding:24px;border:1px solid var(--border,rgba(10,10,12,.12));border-radius:14px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font-family:var(--agpa-settings-font,inherit);font-size:13px;line-height:1.6;box-shadow:0 16px 40px rgba(0,0,0,.18)}
   .agpa-cu-confirm:not([open]){display:none}.agpa-cu-confirm[open]{display:flex;flex-direction:column;gap:16px}
   .agpa-cu-confirm::backdrop{background:#0006}.agpa-cu-confirm h3{margin:0;font-size:15px;font-weight:600}
   .agpa-cu-confirm p+p{margin-top:10px}.agpa-cu-confirm .agpa-patch-actions{justify-content:flex-end}
@@ -414,7 +414,9 @@
  `});
  document.head.append(style);
  function schedule() {if (scheduled || destroyed) return;scheduled = true;queueMicrotask(() => {scheduled = false;apply();});}
- const observer = new MutationObserver(schedule);observer.observe(document.body, {subtree: true, childList: true});
+ const observer = new MutationObserver((records) => {
+  if (globalThis.__AGPAAffectsRegion?.(records, '[data-agpa-plugin-page=computer]') !== false) schedule();
+ });observer.observe(document.body, {subtree: true, childList: true});
  let polling = false;
  async function pollStatus() {
   if (polling || busy || destroyed) return;
@@ -431,7 +433,7 @@
   } finally {polling = false;}
  }
  const interval = setInterval(() => {
-  if (section?.isConnected && globalThis.__AGSettingsNavigation?.isOpen()) void pollStatus();
+  if (!document.hidden && section?.isConnected && globalThis.__AGSettingsNavigation?.isOpen()) void pollStatus();
  }, 1500);
  function dismissRemoval(event) {
   const dialog = section?.querySelector('dialog[open]');

@@ -1,7 +1,7 @@
 /* Local application appearance and startup preferences in native Settings. */
 (() => {
   "use strict";
-  const VERSION = "1.1.22";
+  const VERSION = "1.1.24";
   const i18n = globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_APP_SETTINGS__ || {
     version: 2,
@@ -83,8 +83,8 @@
   const styles = document.createElement("style");
   styles.id = "agpa-app-settings-styles";
   styles.textContent = `
-  .agpa-app-icon-section {display:flex;flex-direction:column;gap:8px;margin-top:20px;color:var(--foreground,#0a0a0c)}
-  .agpa-app-icon-section > h3 {display:inline-flex;align-items:center;gap:6px;font-size:var(--agpa-section-title-size,14px);font-weight:var(--agpa-section-title-weight,500);line-height:1.4;margin:0;color:var(--foreground,#0a0a0c)}
+  .agpa-app-icon-section {display:flex;flex-direction:column;gap:8px;margin-top:20px;color:var(--foreground,#0a0a0c);font-family:var(--agpa-settings-font,inherit)}
+  .agpa-app-icon-section > h3 {display:inline-flex;align-items:center;gap:6px;font-size:var(--agpa-section-title-size,14px);font-weight:var(--agpa-section-title-weight,500);line-height:var(--agpa-section-title-lh,1.4);margin:0;color:var(--foreground,#0a0a0c)}
   .agpa-app-icon-section > h3::after {content:var(--agpa-plugin-badge,"(plugin)") / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3)}
   .agpa-native-card {display:flex;flex-direction:column;border:1px solid var(--border,rgba(10,10,12,.08));border-radius:var(--agpa-card-radius,var(--nux-radius-lg,12px));background:transparent;overflow:hidden}
   .agpa-native-row {box-sizing:border-box;width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:var(--agpa-row-pad-top,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-right,calc(var(--spacing,.25rem) * 3)) var(--agpa-row-pad-bottom,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-left,calc(var(--spacing,.25rem) * 3))}
@@ -95,12 +95,12 @@
   .agpa-appearance-power-row .agpa-native-row-title::after {content:var(--agpa-plugin-badge,"(plugin)") / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3)}
   .agpa-native-row-stack {flex-direction:column;align-items:stretch;gap:10px}
   .agpa-native-row-copy {display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
-  .agpa-native-row-title {font-size:var(--agpa-row-title-size,14px);font-weight:var(--agpa-row-title-weight,400);line-height:1.4;color:var(--foreground,#0a0a0c);margin:0}
-  .agpa-app-icon-description,.agpa-app-icon-status {font-size:var(--agpa-row-desc-size,12.25px);line-height:1.45;color:var(--muted-foreground,#71717a);margin:0}
+  .agpa-native-row-title {font-size:var(--agpa-row-title-size,14px);font-weight:var(--agpa-row-title-weight,400);line-height:var(--agpa-row-title-lh,1.4);color:var(--foreground,#0a0a0c);margin:0}
+  .agpa-app-icon-description,.agpa-app-icon-status {font-size:var(--agpa-row-desc-size,12.25px);line-height:var(--agpa-row-desc-lh,1.45);color:var(--muted-foreground,#71717a);margin:0}
   .agpa-app-icon-description-multiline {white-space:pre-line;line-height:1.6}
   .agpa-app-icon-status:empty {display:none}
   .agpa-app-icon-options {display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.06));flex-shrink:0;max-width:100%;flex-wrap:wrap}
-  .agpa-app-icon-option {display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:5px 12px;border:0;border-radius:999px;background:transparent;color:var(--secondary-foreground,#3f3f46);font:500 12.5px/1.35 system-ui,-apple-system,sans-serif;cursor:pointer;transition:background .15s,color .15s,box-shadow .15s;white-space:nowrap}
+  .agpa-app-icon-option {display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:5px 12px;border:0;border-radius:999px;background:transparent;color:var(--secondary-foreground,#3f3f46);font-family:inherit;font-size:var(--agpa-control-font-size,12.5px);font-weight:var(--agpa-control-font-weight,500);line-height:1.35;cursor:pointer;transition:background .15s,color .15s,box-shadow .15s;white-space:nowrap}
   .agpa-app-icon-option[aria-checked=true] {background:var(--background,#fff);color:var(--foreground,#0a0a0c);box-shadow:0 1px 2px rgba(0,0,0,.1),0 0 0 1px var(--border,rgba(10,10,12,.06))}
   .agpa-app-icon-option:hover:not([aria-checked=true]):not(:disabled) {color:var(--foreground,#0a0a0c)}
   .agpa-app-icon-option:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
@@ -117,19 +117,20 @@
   .agpa-autostart-row input:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
   .agpa-autostart-row input:disabled {opacity:.5;cursor:wait}
   .agpa-patch-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .agpa-patch-actions button,.agpa-patch-actions .agpa-app-icon-option {padding:6px 13px;border-radius:999px;border:0;background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c);font:500 12.5px/1.35 system-ui,-apple-system,sans-serif;cursor:pointer;box-shadow:none}
+  .agpa-patch-actions button,.agpa-patch-actions .agpa-app-icon-option {padding:6px 13px;border-radius:999px;border:0;background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c);font-family:inherit;font-size:var(--agpa-control-font-size,12.5px);font-weight:var(--agpa-control-font-weight,500);line-height:1.35;cursor:pointer;box-shadow:none}
   .agpa-patch-actions button:hover:not(:disabled),.agpa-patch-actions .agpa-app-icon-option:hover:not(:disabled) {background:color-mix(in srgb,var(--foreground,#0a0a0c) 11%,transparent)}
   .agpa-shortcut-input {background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c);min-width:150px;max-width:210px;text-align:center}
-  .agpa-shortcut-key {padding:5px 12px;border:1px solid var(--border,rgba(10,10,12,.08));border-radius:999px;font:500 12.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace}
-  .agpa-native-select {appearance:none;-webkit-appearance:none;padding:6px 30px 6px 14px;border:0;border-radius:999px;background-color:var(--secondary,rgba(10,10,12,.06));background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;color:var(--foreground,#0a0a0c);font:500 12.5px/1.35 system-ui,-apple-system,sans-serif;cursor:pointer;min-width:136px;flex-shrink:0;transition:background-color .15s}
+  .agpa-shortcut-key {padding:5px 12px;border:1px solid var(--border,rgba(10,10,12,.08));border-radius:999px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:var(--agpa-control-font-size,12.5px);font-weight:500;line-height:1.35}
+  .agpa-native-select {appearance:none;-webkit-appearance:none;padding:6px 30px 6px 14px;border:0;border-radius:999px;background-color:var(--secondary,rgba(10,10,12,.06));background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;color:var(--foreground,#0a0a0c);font-family:inherit;font-size:var(--agpa-control-font-size,12.5px);font-weight:var(--agpa-control-font-weight,500);line-height:1.35;cursor:pointer;min-width:136px;flex-shrink:0;transition:background-color .15s}
+  .agpa-native-select option {background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font-family:inherit}
   .agpa-native-select:hover:not(:disabled) {background-color:color-mix(in srgb,var(--foreground,#0a0a0c) 11%,transparent)}
   .agpa-native-select:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
   .agpa-native-select:disabled {opacity:.5;cursor:wait}
   .agpa-stepper {display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.06));flex-shrink:0}
-  .agpa-stepper button {width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:999px;background:transparent;color:var(--foreground,#0a0a0c);font:600 14px/1 system-ui,-apple-system,sans-serif;cursor:pointer;transition:background .15s}
+  .agpa-stepper button {width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:999px;background:transparent;color:var(--foreground,#0a0a0c);font-family:inherit;font-size:14px;font-weight:600;line-height:1;cursor:pointer;transition:background .15s}
   .agpa-stepper button:hover:not(:disabled) {background:color-mix(in srgb,var(--foreground,#0a0a0c) 10%,transparent)}
   .agpa-stepper button:disabled {opacity:.35;cursor:default}
-  .agpa-stepper input {width:40px;height:26px;padding:0;border:0;border-radius:999px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font:500 12.5px/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px var(--border,rgba(10,10,12,.06));-moz-appearance:textfield}
+  .agpa-stepper input {width:40px;height:26px;padding:0;border:0;border-radius:999px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font-family:inherit;font-size:var(--agpa-control-font-size,12.5px);font-weight:500;line-height:1;font-variant-numeric:tabular-nums;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px var(--border,rgba(10,10,12,.06));-moz-appearance:textfield}
   .agpa-stepper input::-webkit-inner-spin-button,.agpa-stepper input::-webkit-outer-spin-button {-webkit-appearance:none;margin:0}
   .agpa-stepper input:focus-visible,.agpa-stepper button:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
  `;
@@ -620,6 +621,18 @@
     if (!dialog) return;
     const rootStyle = document.documentElement.style;
     const round1 = (v) => Math.round(v * 10) / 10;
+    try {
+      const dialogFont =
+        globalThis.getComputedStyle(dialog)?.fontFamily ||
+        globalThis.getComputedStyle(document.body)?.fontFamily ||
+        "";
+      if (
+        dialogFont &&
+        !/^\s*(?:Times|Times New Roman|serif)\s*$/i.test(dialogFont)
+      ) {
+        rootStyle.setProperty("--agpa-settings-font", dialogFont);
+      }
+    } catch {}
     const switches = dialog.querySelectorAll?.(
       "button[role=switch], [role=switch]",
     );
@@ -678,6 +691,7 @@
     let measuredRow = false;
     let measuredTitle = false;
     let measuredDesc = false;
+    let measuredControl = false;
     for (const card of dialog.querySelectorAll?.(".agy-card") || []) {
       if (card.closest?.(PLUGIN_SETTING_SELECTOR)) continue;
       try {
@@ -689,7 +703,12 @@
             measuredCard = true;
           }
         }
-        if (!measuredRow || !measuredTitle || !measuredDesc) {
+        if (
+          !measuredRow ||
+          !measuredTitle ||
+          !measuredDesc ||
+          !measuredControl
+        ) {
           for (const child of card.children || []) {
             if (child.matches?.(PLUGIN_SETTING_SELECTOR)) continue;
             const padded = findPaddedNativeRow(child);
@@ -714,9 +733,11 @@
               measuredRow = true;
             }
             if (!measuredTitle || !measuredDesc) {
-              for (const span of padded.element.querySelectorAll?.("span,p") ||
-                []) {
+              for (const span of padded.element.querySelectorAll?.(
+                "span,p,div,label",
+              ) || []) {
                 if (
+                  span.children?.length > 0 ||
                   span.closest?.(
                     "button,select,[role=switch],[role=radiogroup],[role=combobox],[data-testid=settings-row-badge]",
                   )
@@ -726,14 +747,22 @@
                 const scs = globalThis.getComputedStyle(span);
                 const fs = parseFloat(scs?.fontSize || "0");
                 if (!Number.isFinite(fs) || fs < 10 || fs > 22) continue;
+                const lh = parseFloat(scs?.lineHeight || "0");
                 const isMuted =
                   span.classList?.contains("text-muted-foreground") ||
-                  span.classList?.contains("text-sm");
+                  span.classList?.contains("text-xs") ||
+                  (measuredTitle && fs < 13.5);
                 if (isMuted && !measuredDesc) {
                   rootStyle.setProperty(
                     "--agpa-row-desc-size",
                     `${round1(fs)}px`,
                   );
+                  if (Number.isFinite(lh) && lh >= fs && lh <= fs * 2.2) {
+                    rootStyle.setProperty(
+                      "--agpa-row-desc-lh",
+                      `${round1(lh)}px`,
+                    );
+                  }
                   measuredDesc = true;
                 } else if (!isMuted && !measuredTitle) {
                   rootStyle.setProperty(
@@ -746,15 +775,80 @@
                       String(scs.fontWeight),
                     );
                   }
+                  if (Number.isFinite(lh) && lh >= fs && lh <= fs * 2.2) {
+                    rootStyle.setProperty(
+                      "--agpa-row-title-lh",
+                      `${round1(lh)}px`,
+                    );
+                  }
                   measuredTitle = true;
                 }
                 if (measuredTitle && measuredDesc) break;
               }
             }
-            if (measuredRow && measuredTitle && measuredDesc) break;
+            if (!measuredControl) {
+              for (const ctrl of padded.element.querySelectorAll?.(
+                "button:not([role=switch]),select,[role=combobox],[role=radio]",
+              ) || []) {
+                if (ctrl.closest?.(PLUGIN_SETTING_SELECTOR)) continue;
+                if (!ctrl.textContent?.trim()) continue;
+                const ccs = globalThis.getComputedStyle(ctrl);
+                const cfs = parseFloat(ccs?.fontSize || "0");
+                if (Number.isFinite(cfs) && cfs >= 11 && cfs <= 16) {
+                  rootStyle.setProperty(
+                    "--agpa-control-font-size",
+                    `${round1(cfs)}px`,
+                  );
+                  if (ccs?.fontWeight) {
+                    rootStyle.setProperty(
+                      "--agpa-control-font-weight",
+                      String(ccs.fontWeight),
+                    );
+                  }
+                  measuredControl = true;
+                  break;
+                }
+              }
+            }
+            if (measuredRow && measuredTitle && measuredDesc && measuredControl)
+              break;
           }
         }
-        if (measuredCard && measuredRow && measuredTitle && measuredDesc) break;
+        if (
+          measuredCard &&
+          measuredRow &&
+          measuredTitle &&
+          measuredDesc &&
+          measuredControl
+        )
+          break;
+      } catch {}
+    }
+    for (const heading of dialog.querySelectorAll?.("h1,h2") || []) {
+      if (
+        heading.closest?.(PLUGIN_SETTING_SELECTOR) ||
+        heading.closest?.(".agpa-settings-page") ||
+        heading.closest?.("dialog")
+      )
+        continue;
+      if (!heading.textContent?.trim()) continue;
+      try {
+        const hcs = globalThis.getComputedStyle(heading);
+        const fs = parseFloat(hcs?.fontSize || "0");
+        if (Number.isFinite(fs) && fs >= 16 && fs <= 32) {
+          rootStyle.setProperty("--agpa-page-title-size", `${round1(fs)}px`);
+          if (hcs?.fontWeight) {
+            rootStyle.setProperty(
+              "--agpa-page-title-weight",
+              String(hcs.fontWeight),
+            );
+          }
+          const lh = parseFloat(hcs?.lineHeight || "0");
+          if (Number.isFinite(lh) && lh >= fs && lh <= fs * 2) {
+            rootStyle.setProperty("--agpa-page-title-lh", `${round1(lh)}px`);
+          }
+          break;
+        }
       } catch {}
     }
     for (const h3 of dialog.querySelectorAll?.("h3") || []) {
@@ -771,6 +865,10 @@
               "--agpa-section-title-weight",
               String(hcs.fontWeight),
             );
+          }
+          const lh = parseFloat(hcs?.lineHeight || "0");
+          if (Number.isFinite(lh) && lh >= fs && lh <= fs * 2.2) {
+            rootStyle.setProperty("--agpa-section-title-lh", `${round1(lh)}px`);
           }
           break;
         }
@@ -1800,8 +1898,28 @@
       reportView();
     });
   };
+  function visibility() {
+    if (destroyed) return;
+    try {
+      globalThis.__agpaAppSettings(
+        JSON.stringify({
+          requestId: crypto.randomUUID(),
+          action: "visibilityChanged",
+          value: document.hidden,
+        }),
+      );
+    } catch {}
+  }
   const focus = () => reportView(true);
-  const observer = new MutationObserver(schedule);
+  const observer = new MutationObserver((records) => {
+    if (
+      globalThis.__AGPAAffectsRegion?.(
+        records,
+        "[role=dialog],[data-testid^=settings-nav-item-],[data-agpa-plugin-page],[data-agpa-gemini],[data-agpa-open-gemini]",
+      ) !== false
+    )
+      schedule();
+  });
   observer.observe(document.body, {
     subtree: true,
     childList: true,
@@ -1809,6 +1927,7 @@
     attributeFilter: ["open", "data-agpa-docked"],
   });
   window.addEventListener("focus", focus);
+  window.addEventListener("visibilitychange", visibility, true);
   window.addEventListener("agpa:settings-page", schedule);
   let lastReportedLanguage = null;
   function reportLanguage(force = false) {
@@ -1881,6 +2000,7 @@
       untranslate();
       observer.disconnect();
       window.removeEventListener("focus", focus);
+      window.removeEventListener("visibilitychange", visibility, true);
       window.removeEventListener("agpa:settings-page", schedule);
       for (const p of pending.values()) {
         clearTimeout(p.timer);

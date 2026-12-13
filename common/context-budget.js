@@ -1,7 +1,7 @@
 /* Visual Context Budget indicator and /compact recommendation. */
 (() => {
   'use strict';
-  const VERSION = '1.5.14';
+  const VERSION = '1.5.16';
   const initialOverride = globalThis.__AGPA_CONTEXT_OVERRIDE__ !== false;
   if (globalThis.__AGContextBudget?.version === VERSION) {
     globalThis.__AGContextBudget.setOverrideNative?.(initialOverride);
@@ -10,8 +10,9 @@
   globalThis.__AGContextBudget?.destroy();
 
   const rules = globalThis.__AGPA_CONTEXT_BUDGET__ || (typeof require !== 'undefined' ? require('./context-budget.cjs') : null);
-  const i18n = globalThis.__AGPAI18n;
+  const getI18n = () => globalThis.__AGPAI18n;
   const t = (key, values) => {
+    const i18n = getI18n();
     if (i18n && typeof i18n.t === 'function') return i18n.t(key, values);
     if (!values) return key;
     let res = key;
@@ -257,7 +258,7 @@
     const totalSec = Math.round(ms / 1000);
     const mins = Math.floor(totalSec / 60);
     const secs = totalSec % 60;
-    const lang = i18n?.language || 'en';
+    const lang = getI18n()?.language || 'en';
     if (lang === 'zh' || lang === 'zh-TW') {
       const s = lang === 'zh-TW' ? '秒' : '秒';
       return mins > 0 ? `${mins}分${String(secs).padStart(2, '0')}${s}` : `${secs}${s}`;
@@ -884,11 +885,56 @@
     return matched >= 0 ? matched : null;
   }
 
+  function formatTurnDuration(ms) {
+    const val = Number(ms);
+    if (!Number.isFinite(val) || val <= 0) return '';
+    const lang = String(getI18n()?.language || '').toLowerCase();
+    const isZhHant = lang.startsWith('zh-tw') || lang.startsWith('zh-hk') || lang.startsWith('zh-mo') || lang === 'zh-hant';
+    const isZhHans = !isZhHant && (lang === 'zh' || lang.startsWith('zh-'));
+    const isJa = lang.startsWith('ja');
+    const isCjk = isZhHans || isZhHant || isJa;
+    const secs = Math.max(0.1, val / 1000);
+    if (secs < 10) {
+      const s = (Math.round(secs * 10) / 10).toFixed(1);
+      return isCjk ? `${s}秒` : `${s}s`;
+    }
+    const totalSec = Math.round(secs);
+    if (totalSec < 60) {
+      return isCjk ? `${totalSec}秒` : `${totalSec}s`;
+    }
+    const totalMin = Math.floor(totalSec / 60);
+    const remSec = totalSec % 60;
+    if (totalMin < 60) {
+      if (isCjk) return remSec > 0 ? `${totalMin}分${remSec}秒` : `${totalMin}分`;
+      return remSec > 0 ? `${totalMin}m ${remSec}s` : `${totalMin}m`;
+    }
+    const hrs = Math.floor(totalMin / 60);
+    const remMin = totalMin % 60;
+    const padMin = remMin < 10 ? `0${remMin}` : String(remMin);
+    if (isZhHans) return remMin > 0 ? `${hrs}小时${padMin}分` : `${hrs}小时`;
+    if (isZhHant) return remMin > 0 ? `${hrs}小時${padMin}分` : `${hrs}小時`;
+    if (isJa) return remMin > 0 ? `${hrs}時間${padMin}分` : `${hrs}時間`;
+    return remMin > 0 ? `${hrs}h ${padMin}m` : `${hrs}h`;
+  }
+
+  function buildTurnDurationTooltip(turn, entry, formattedTotal) {
+    const base = `${t('Turn #{turn}', { turn: String(turn) })} · ${t('Took {duration}', { duration: formattedTotal })}`;
+    const parts = [];
+    if (entry.modelMs > 0) parts.push(t('Model {duration}', { duration: formatTurnDuration(entry.modelMs) }));
+    if (entry.toolMs > 0) parts.push(t('Tools {duration}', { duration: formatTurnDuration(entry.toolMs) }));
+    if (entry.waitMs >= 10000) parts.push(t('Wait {duration}', { duration: formatTurnDuration(entry.waitMs) }));
+    if (entry.steps > 0) parts.push(t('{steps} steps', { steps: String(entry.steps) }));
+    if (!parts.length) return base;
+    const lang = String(getI18n()?.language || '').toLowerCase();
+    const isCjk = lang === 'zh' || lang.startsWith('zh-') || lang.startsWith('ja');
+    return isCjk ? `${base}（${parts.join(' · ')}）` : `${base} (${parts.join(' · ')})`;
+  }
+
   function syncTurnBadges(stats, precollectedBars = null) {
     const vp = getViewportRoot(document);
     if (!vp) {
       if (hasTurnBadges) {
-        document.querySelectorAll('[data-agpa-turn-badge]').forEach(n => n.remove());
+        document.querySelectorAll('[data-agpa-turn-badge],[data-agpa-turn-duration]').forEach(n => n.remove());
         hasTurnBadges = false;
       }
       return;
@@ -921,7 +967,7 @@
 
     if (!entries.length) {
       if (hasTurnBadges) {
-        document.querySelectorAll('[data-agpa-turn-badge]').forEach(n => n.remove());
+        document.querySelectorAll('[data-agpa-turn-badge],[data-agpa-turn-duration]').forEach(n => n.remove());
         hasTurnBadges = false;
       }
       return;
@@ -984,8 +1030,17 @@
       }
     }
 
+    const durationByTurn = new Map();
+    if (Array.isArray(stats?.turnDurations)) {
+      for (const item of stats.turnDurations) {
+        if (item && Number.isInteger(item.turn) && item.turn >= 1 && Number(item.totalMs) > 0) {
+          durationByTurn.set(item.turn, item);
+        }
+      }
+    }
+
     if (hasTurnBadges) {
-      document.querySelectorAll('[data-agpa-turn-badge]').forEach(node => {
+      document.querySelectorAll('[data-agpa-turn-badge],[data-agpa-turn-duration]').forEach(node => {
         const row = node.parentElement;
         const desired = desiredByRow.get(row);
         if (!desired) {
@@ -1024,9 +1079,41 @@
           info.tsEl.after(badge);
         }
       }
+
+      const durInfo = durationByTurn.get(info.turn);
+      const formattedTotal = durInfo ? formatTurnDuration(durInfo.totalMs) : '';
+      let durEl = row.querySelector?.(':scope > [data-agpa-turn-duration]') || row.querySelector?.('[data-agpa-turn-duration]');
+      if (durInfo && formattedTotal) {
+        const durText = t('Took {duration}', { duration: formattedTotal });
+        const durTitle = buildTurnDurationTooltip(info.turn, durInfo, formattedTotal);
+        if (!durEl) {
+          durEl = element('span', {
+            class: 'agpa-turn-duration',
+            'data-agpa-turn-duration': '',
+            'data-agpa-turn-number': String(info.turn),
+            'aria-label': durTitle,
+            title: durTitle,
+            text: durText,
+          });
+          if (typeof badge.after === 'function') badge.after(durEl);
+          else row.append(durEl);
+        } else {
+          if (durEl.textContent !== durText) durEl.textContent = durText;
+          if (durEl.getAttribute('data-agpa-turn-number') !== String(info.turn)) {
+            durEl.setAttribute('data-agpa-turn-number', String(info.turn));
+          }
+          if (durEl.getAttribute('title') !== durTitle) durEl.setAttribute('title', durTitle);
+          if (durEl.getAttribute('aria-label') !== durTitle) durEl.setAttribute('aria-label', durTitle);
+          if (durEl.previousElementSibling !== badge && typeof badge.after === 'function') {
+            badge.after(durEl);
+          }
+        }
+      } else if (durEl) {
+        durEl.remove();
+      }
       placed++;
     }
-    hasTurnBadges = placed > 0 || document.querySelectorAll('[data-agpa-turn-badge]').length > 0;
+    hasTurnBadges = placed > 0 || document.querySelectorAll('[data-agpa-turn-badge],[data-agpa-turn-duration]').length > 0;
   }
 
   function element(tag, attributes = {}, ...children) {
@@ -1778,7 +1865,8 @@
         stored && Array.isArray(stored.throughputSeries) && stored.throughputSeries.length > 0 && (
           stored.throughputSeries.some(p => p && p.routedModel === undefined) ||
           !Array.isArray(stored.turnThroughputSeries) ||
-          !stored.turnThroughputSeries.length
+          !stored.turnThroughputSeries.length ||
+          !Array.isArray(stored.turnDurations)
         )
       );
       const needsReq = !stored || !stored.apiTokens || missingCompactionHydration || missingRoutedModels || (navTurns > 0 && navTurns > (stored.maxTurns || 0)) || mtimePending || responseCompleted;
@@ -1812,7 +1900,7 @@
       closePopup();
       syncCompactionMarkers({ compactions: [] });
       if (hasTurnBadges) {
-        document.querySelectorAll('[data-agpa-turn-badge]').forEach(node => node.remove());
+        document.querySelectorAll('[data-agpa-turn-badge],[data-agpa-turn-duration]').forEach(node => node.remove());
         hasTurnBadges = false;
       }
       document.querySelectorAll('[data-agpa-context-budget],[data-agpa-speed-pill]').forEach(node => node.remove());
@@ -1991,7 +2079,7 @@
       height:28px;display:inline-flex;align-items:center;justify-content:center;
       flex-shrink:0;margin:0;border:0;border-radius:999px;
       background:transparent;color:var(--muted-foreground,#71717a);cursor:pointer;
-      font:500 11.5px/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;
+      font-family:inherit;font-size:11.5px;font-weight:500;line-height:1;font-variant-numeric:tabular-nums;
       transition:background .15s,color .15s;
     }
     .agpa-context-pill { order:12; width:28px; padding:0; }
@@ -2037,7 +2125,9 @@
       border-radius: 12px;
       background: var(--card, var(--background, #fff));
       color: var(--foreground, #0a0a0c);
-      font: 12px/1.45 system-ui, -apple-system, sans-serif;
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 1.45;
       box-shadow: 0 10px 28px rgba(0,0,0,.11);
       font-variant-numeric: tabular-nums;
     }
@@ -2049,7 +2139,7 @@
     .agpa-context-headline {min-width:0;display:flex;flex-direction:column;gap:1px}
     .agpa-context-full {font-size:13.5px;font-weight:600;color:var(--foreground,#0a0a0c);margin:0}
     .agpa-context-hero-pct {font-size:13px;font-weight:600;color:var(--context-color,var(--primary,#2f75c3));flex-shrink:0}
-    .agpa-context-close {border:0;background:transparent;color:var(--muted-foreground,#71717a);font:16px/1 system-ui;cursor:pointer;padding:2px 4px;border-radius:6px}
+    .agpa-context-close {border:0;background:transparent;color:var(--muted-foreground,#71717a);font-family:inherit;font-size:16px;line-height:1;cursor:pointer;padding:2px 4px;border-radius:6px}
     .agpa-context-close:hover {background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c)}
     .agpa-context-close:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
     .agpa-context-used {font-size:11.5px;font-weight:400;color:var(--muted-foreground,#71717a)}
@@ -2112,7 +2202,9 @@
       border-radius: 999px;
       background: var(--secondary, rgba(10,10,12,.06));
       color: var(--foreground, #0a0a0c);
-      font: 500 12.5px system-ui, -apple-system, sans-serif;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
       cursor: pointer;
       transition: background 150ms ease;
     }
@@ -2128,7 +2220,7 @@
       border:0;
       background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);
       color:var(--primary,#2f75c3);border-radius:999px;padding:1px 8px;
-      font:500 11px/1.45 system-ui,-apple-system,sans-serif;cursor:pointer;
+      font-family:inherit;font-size:11px;font-weight:500;line-height:1.45;cursor:pointer;
       transition:background 120ms ease;
     }
     .agpa-context-compaction-chip:hover {
@@ -2139,7 +2231,7 @@
       margin-left:auto;border:0;background:transparent;padding:2px 0;
       display:inline-flex;align-items:center;gap:4px;
       color:var(--muted-foreground,#71717a);border-radius:6px;
-      font:500 12px/1.35 system-ui,-apple-system,sans-serif;cursor:pointer;
+      font-family:inherit;font-size:12px;font-weight:500;line-height:1.35;cursor:pointer;
       transition:color 120ms ease;
     }
     .agpa-context-compaction-toggle:hover {
@@ -2167,9 +2259,9 @@
     .agpa-compaction-flash {
       box-shadow:0 0 0 2px var(--primary,#2f75c3),0 0 10px color-mix(in srgb,var(--primary,#2f75c3) 40%,transparent);
     }
-    .agpa-turn-badge {
+    .agpa-turn-badge, .agpa-turn-duration {
       display:inline-flex;align-items:center;padding:0 4px;
-      font-size:13px;line-height:1.4;font-weight:400;
+      font-family:inherit;font-size:13px;line-height:1.4;font-weight:400;
       font-variant-numeric:tabular-nums;
       color:var(--muted-foreground,#71717a);opacity:.8;
       user-select:none;white-space:nowrap;
@@ -2183,9 +2275,20 @@
     Boolean(n.closest?.('[data-agpa-context-ui], [data-agpa-context-budget], .agpa-context-popup'))
   );
 
+  let cachedVp = null;
   const observer = new MutationObserver(records => {
+    const vpAlive = !!(cachedVp && cachedVp.isConnected);
+    if (
+      !vpAlive &&
+      globalThis.__AGPAAffectsRegion?.(
+        records,
+        '[data-testid=autoscroll-viewport],[data-testid=conversation-view],[data-testid=composer],[contenteditable=true],[data-agpa-context-ui],[data-agpa-context-budget]',
+      ) === false
+    ) {
+      return;
+    }
     let relevant = false;
-    const vp = getViewportRoot(document);
+    const vp = vpAlive ? cachedVp : (cachedVp = getViewportRoot(document));
     for (const r of records) {
       const target = r.target.nodeType === 1 ? r.target : r.target.parentElement;
       if (!target) continue;
@@ -2265,7 +2368,7 @@
   };
   window.addEventListener?.('storage', onStorage);
 
-  const unsubscribe = i18n?.subscribe ? i18n.subscribe(() => schedule(true)) : () => {};
+  const unsubscribe = getI18n()?.subscribe ? getI18n().subscribe(() => schedule(true)) : () => {};
 
   globalThis.__AGContextBudget = {
     version: VERSION,
@@ -2290,7 +2393,8 @@
         stored.throughputSeries.length > 0 &&
         (stored.throughputSeries.some(p => p && p.routedModel === undefined) ||
           !Array.isArray(stored.turnThroughputSeries) ||
-          !stored.turnThroughputSeries.length)
+          !stored.turnThroughputSeries.length ||
+          !Array.isArray(stored.turnDurations))
       ) return true;
       if (stored.mtime && stored.updatedAt && stored.mtime > stored.updatedAt) return true;
       return false;
@@ -2331,7 +2435,7 @@
       style.remove();
       unhideNativeContext();
       document.querySelectorAll('[data-agpa-context-adjacent]').forEach(node=>node.removeAttribute('data-agpa-context-adjacent'));
-      document.querySelectorAll('[data-agpa-context-budget], [data-agpa-speed-pill], [data-agpa-turn-badge], [data-agpa-context-ui], .agpa-turn-token-badge, .agpa-turn-tooltip').forEach(n => n.remove());
+      document.querySelectorAll('[data-agpa-context-budget], [data-agpa-speed-pill], [data-agpa-turn-badge], [data-agpa-turn-duration], [data-agpa-context-ui], .agpa-turn-token-badge, .agpa-turn-tooltip').forEach(n => n.remove());
       delete globalThis.__AGContextBudget;
     }
   };

@@ -1,4 +1,23 @@
+<p align="center">
+  <a href="CHANGELOG.zh-CN.md">简体中文</a> · <strong>English</strong> · <a href="CHANGELOG.zh-TW.md">繁體中文</a>
+</p>
+
 # Changelog
+
+## 1.28.12
+
+- **Upstream `v1.26.0` + `v1.27.0` merge & Antigravity `2.40.0+` native `wcvBrowser` Gemini support** (`common/gemini-switch.js` `1.3.0`, `common/gemini-switch.css`, `common/gemini-tools.js`, `common/window-polling.cjs`, `common/renderer-state.cjs`, `common/daemon.cjs`, `common/computer-use-release.cjs`, `common/cache-maintenance.cjs`, `macos/native-controller.cjs`, `windows/native-controller.cjs`):
+  - Adopt Antigravity `2.40+` native `wcvBrowser` host for embedded Gemini with an L-shaped transparent cutout (`data-agpa-wcv-visible`) supporting both native full-screen and docked dual-pane sidebar fusion without occluding the titlebar or left sidebar, plus `gemini-tools.js` (`Ctrl+F` / `Ctrl+J` / Save image), dual-partition cache pruning (`persist:hub-browser-agpa-gemini` + `persist:agpa-gemini`), and shared Flow session partition on `2.40+`.
+  - Introduce event-driven window polling (`window-polling.cjs`), single-probe renderer state checks (`renderer-state.cjs`) with `__AGPAAffectsRegion` mutation guards (zero global DOM queries during streamed output), centralized CDP binding allowlist, and upgrade Computer Use driver pin to **Cua Driver `0.73.7`**.
+- **Per-turn task duration next to `#N` response turn badges** (`common/transcript-reader.cjs`, `common/context-budget.cjs`, `common/context-budget.js` `1.5.16`, `common/locales.json`):
+  - Compute end-to-end per-turn task durations (`totalMs`, `modelMs`, `toolMs`, `waitMs`, `steps`) from `transcript.jsonl` + `.db` `gen_metadata` (`ttftMs + streamingDurationMs`, excluding inter-turn reading pauses and isolating >10s human-wait spans) with cache persistence and automatic re-hydration.
+  - Display localized duration badges directly after `#N` on every assistant response toolbar across all 8 locales without leading dots (e.g., `#214  耗时10分28秒` / `#74  Took 2m 18s`) with a hover breakdown tooltip (Turn, Total, Model, Tools, Wait, Steps), and make `context-budget.js` dynamically read `globalThis.__AGPAI18n` across hot reloads.
+- **Cross-platform plugin settings typography alignment (Windows, Linux & macOS)** (`common/app-settings.js` `1.1.24`, `common/computer-use-settings.js`, `common/usage-dashboard.js`, `common/flow-image.js`, plus all settings UI modules):
+  - Sample Antigravity's native computed font stack, title/control sizes, and line heights via `syncNativeSettingsTheme()` into `--agpa-settings-font` / `--agpa-page-title-*` / `--agpa-control-font-*`, remove hardcoded `system-ui` fallbacks and invalid `font: ... inherit` CSS shorthands, fix `text-sm` muted-description misclassification, and align `.agpa-cu-panel` / `.agpa-cu-summary` with native typography across Windows, Linux, and macOS.
+- **Google Flow (Nano Banana) reliability fixes, user-language prompts & model-driven fallback** (`common/flow-dom.cjs`, `common/flow-window-cdp.cjs`, `common/flow-image.cjs`, `common/flow-image.js` `1.0.6`, `common/flow-image-skill.md`, `common/daemon.cjs`):
+  - Fix submit-button prioritization so the composer's bottom-right `→` send button always takes precedence over unrelated sidebar/suggestion buttons (such as `"了解生成费用"` or `"创建集合"`), fix macOS CDP prompt clearing with `commands: ["selectAll"]` / `["deleteBackward"]` + composer `×` clear button so retries never splice prompts together, and add post-submit verification with fast-fail (`submitNotConfirmed` in ~4s instead of hanging 120s).
+  - Add **`flow_inspect`** and **`flow_act`** MCP tools (for both standalone native Flow window and `<webview>` fallback) plus automatic diagnostic snapshots & rotated screenshots on preset failure, allowing the model to inspect live UI elements and self-select modes/buttons/extraction when Google Flow changes its UI; auto-sync unmodified `SKILL.md` on daemon startup.
+  - Preserve the user's request language by default for image generation prompts (and localize `formatFlowPrompt` prefixes for Chinese, Japanese, and English instead of prepending English text to non-English prompts).
 
 ## 1.28.11
 

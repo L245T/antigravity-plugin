@@ -159,6 +159,7 @@ function hydrateFromTranscript(convKey, data, storage) {
   entry.toolDurationMs = typeof data.toolDurationMs === 'number' ? data.toolDurationMs : (entry.toolDurationMs || 0);
   entry.throughputSeries = Array.isArray(data.throughputSeries) ? data.throughputSeries : (entry.throughputSeries || []);
   entry.turnThroughputSeries = Array.isArray(data.turnThroughputSeries) ? data.turnThroughputSeries : (entry.turnThroughputSeries || []);
+  entry.turnDurations = Array.isArray(data.turnDurations) ? data.turnDurations : (entry.turnDurations || []);
   entry.mtime = typeof data.mtime === 'number' ? data.mtime : (entry.mtime || 0);
   entry.pendingChars = data.pendingChars || 0;
   entry.pendingCodeChars = data.pendingCodeChars || 0;
@@ -204,6 +205,7 @@ function hydrateFromTranscript(convKey, data, storage) {
     toolDurationMs: entry.toolDurationMs || 0,
     throughputSeries: entry.throughputSeries || [],
     turnThroughputSeries: entry.turnThroughputSeries || [],
+    turnDurations: entry.turnDurations || [],
     mtime: entry.mtime || 0,
     pendingChars: entry.pendingChars || 0,
     pendingCodeChars: entry.pendingCodeChars || 0,
@@ -2006,6 +2008,8 @@ function extractConversationStats(doc = document, storage = undefined) {
         pendingTurns: stored.pendingTurns || 0,
         transcriptChars: stored.transcriptChars || 0,
         transcriptTurns: stored.transcriptTurns || 0,
+        turnThroughputSeries: Array.isArray(stored.turnThroughputSeries) ? stored.turnThroughputSeries : [],
+        turnDurations: Array.isArray(stored.turnDurations) ? stored.turnDurations : [],
         compactions: Array.isArray(stored.compactions) ? stored.compactions : [],
         compactionHydrated: Boolean(stored.compactionHydrated),
         ceiling: stored.ceiling || 1000000,
@@ -2347,6 +2351,7 @@ function extractConversationStats(doc = document, storage = undefined) {
     toolDurationMs: entry.toolDurationMs || 0,
     throughputSeries: Array.isArray(entry.throughputSeries) ? entry.throughputSeries : [],
     turnThroughputSeries: Array.isArray(entry.turnThroughputSeries) ? entry.turnThroughputSeries : [],
+    turnDurations: Array.isArray(entry.turnDurations) ? entry.turnDurations : [],
     mtime: entry.mtime || 0,
     compactions: entry.compactions || [],
     tokens,

@@ -584,3 +584,177 @@ test("Plugin settings tab groups updates, Gemini, extensions, and fixes while St
   await expect(fixDescs.first()).toContainText("4)");
   await expect(fixDescs.first()).toContainText("sending a message");
 });
+
+test("plugin settings controls and standalone pages inherit native font stack and heading metrics across platforms", async ({
+  page,
+}) => {
+  const i18nSource = fs.readFileSync(
+    require.resolve("../../common/i18n.js"),
+    "utf8",
+  );
+  const locales = JSON.parse(
+    fs.readFileSync(require.resolve("../../common/locales.json"), "utf8"),
+  );
+  const appSettingsSource = fs.readFileSync(
+    require.resolve("../../common/app-settings.js"),
+    "utf8",
+  );
+  const settingsNavSource = fs.readFileSync(
+    require.resolve("../../common/settings-navigation.js"),
+    "utf8",
+  );
+  const pluginUpdatesSource = fs.readFileSync(
+    require.resolve("../../common/plugin-update-settings.js"),
+    "utf8",
+  );
+
+  await page.setContent(`<!doctype html>
+    <html>
+      <head>
+        <style>
+          body {
+            margin: 0;
+            font-family: "AgpaNativeMockFont", "Inter", sans-serif;
+          }
+          .shell { position: relative; display: flex; width: 900px; height: 640px; }
+          .nav { width: 220px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+          .main { position: relative; flex: 1; }
+          .flex.w-full.h-full.overflow-auto.min-h-0 { width: 100%; height: 100%; overflow: auto; }
+          .p-6 { padding: 24px; }
+          [role=dialog] h2 { font-size: 22px; font-weight: 500; line-height: 28px; }
+          [role=dialog] h3 { font-size: 13px; font-weight: 600; line-height: 18px; }
+          .agy-card { border-radius: 12px; }
+          .native-row { padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; }
+          .text-sm { font-size: 14px; font-weight: 500; line-height: 20px; }
+          .text-xs.text-muted-foreground { font-size: 12px; line-height: 17px; }
+          .native-ctrl { font-family: inherit; font-size: 13px; font-weight: 600; }
+        </style>
+      </head>
+      <body>
+        <div role="dialog" class="shell">
+          <div class="nav">
+            <div><button data-testid="settings-nav-item-App" class="bg-sidebar-secondary"><span>Application</span></button></div>
+          </div>
+          <div class="main">
+            <div class="flex w-full h-full overflow-auto min-h-0">
+              <div class="p-6" data-panel="app">
+                <h2>Application</h2>
+                <div>
+                  <h3>General</h3>
+                  <div class="agy-card">
+                    <div class="native-row">
+                      <div>
+                        <span class="text-sm">Open links in</span>
+                        <span class="text-xs text-muted-foreground">Choose default link target.</span>
+                      </div>
+                      <button type="button" class="native-ctrl">Built-in</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </body>
+    </html>`);
+
+  await page.evaluate(
+    ({
+      i18nSource,
+      locales,
+      settingsNavSource,
+      pluginUpdatesSource,
+      appSettingsSource,
+    }) => {
+      window.__AGPA_TRANSLATIONS__ = locales;
+      window.__AGPA_LANGUAGE__ = "en";
+      eval(i18nSource);
+      window.__AGPA_APP_SETTINGS__ = {
+        taskbarIcon: "antigravity",
+        startupView: "antigravity",
+        autostart: false,
+        autostartSupported: true,
+        desktopIconAvailable: true,
+        language: "en",
+        geminiPrewarm: true,
+        geminiSidebarLimit: -1,
+        geminiRestyle: true,
+        flowImageEnabled: true,
+        flowImageAvailable: true,
+      };
+      window.__AGPA_PATCH_STATUS__ = {
+        version: "1.28.11",
+        state: "compatible",
+      };
+      window.__AGPA_APP_ICON_ASSETS__ = {
+        antigravity: "data:image/svg+xml,<svg/>",
+        gemini: "data:image/svg+xml,<svg/>",
+      };
+      window.__agpaAppSettings = () => {};
+      window.__agpaPluginUpdate = (raw) => {
+        const req = JSON.parse(raw);
+        setTimeout(() => {
+          window.__AGPluginUpdates?.onResult(req.requestId, true, {
+            installedVersion: "1.28.11",
+            pluginEnabled: true,
+            automatic: true,
+            supported: true,
+            available: false,
+          });
+        }, 0);
+      };
+      eval(settingsNavSource);
+      eval(pluginUpdatesSource);
+      eval(appSettingsSource);
+      window.__AGSettingsNavigation?.open?.("plugin");
+    },
+    {
+      i18nSource,
+      locales,
+      settingsNavSource,
+      pluginUpdatesSource,
+      appSettingsSource,
+    },
+  );
+
+  await expect(page.locator("[data-agpa-plugin-page=plugin]")).toBeVisible();
+
+  const typography = await page.evaluate(() => {
+    const pluginPage = document.querySelector("[data-agpa-plugin-page=plugin]");
+    const pageTitle = pluginPage.querySelector(".agpa-settings-page-title h2");
+    const rowTitle = pluginPage.querySelector(".agpa-native-row-title");
+    const rowDesc = pluginPage.querySelector(".agpa-app-icon-description");
+    const selectEl = pluginPage.querySelector(".agpa-native-select");
+    const updateBtn = pluginPage.querySelector(".agpa-pu-actions button");
+    const startupBtn = document.querySelector(
+      "[data-agpa-startup-view=antigravity]",
+    );
+    return {
+      pageFont: getComputedStyle(pluginPage).fontFamily,
+      pageTitleSize: getComputedStyle(pageTitle).fontSize,
+      pageTitleWeight: getComputedStyle(pageTitle).fontWeight,
+      rowTitleSize: getComputedStyle(rowTitle).fontSize,
+      rowTitleWeight: getComputedStyle(rowTitle).fontWeight,
+      rowDescSize: getComputedStyle(rowDesc).fontSize,
+      selectFont: getComputedStyle(selectEl).fontFamily,
+      selectSize: getComputedStyle(selectEl).fontSize,
+      selectWeight: getComputedStyle(selectEl).fontWeight,
+      updateBtnFont: getComputedStyle(updateBtn).fontFamily,
+      updateBtnSize: getComputedStyle(updateBtn).fontSize,
+      startupBtnFont: getComputedStyle(startupBtn).fontFamily,
+    };
+  });
+
+  expect(typography.pageFont).toContain("AgpaNativeMockFont");
+  expect(typography.selectFont).toContain("AgpaNativeMockFont");
+  expect(typography.updateBtnFont).toContain("AgpaNativeMockFont");
+  expect(typography.startupBtnFont).toContain("AgpaNativeMockFont");
+  expect(typography.pageTitleSize).toBe("22px");
+  expect(typography.pageTitleWeight).toBe("500");
+  expect(typography.rowTitleSize).toBe("14px");
+  expect(typography.rowTitleWeight).toBe("500");
+  expect(typography.rowDescSize).toBe("12px");
+  expect(typography.selectSize).toBe("13px");
+  expect(typography.selectWeight).toBe("600");
+  expect(typography.updateBtnSize).toBe("13px");
+});

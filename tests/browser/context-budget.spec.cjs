@@ -11,6 +11,13 @@ const contextUI = fs.readFileSync(
   path.join(__dirname, "../../common/context-budget.js"),
   "utf8",
 );
+const i18nScript = fs.readFileSync(
+  path.join(__dirname, "../../common/i18n.js"),
+  "utf8",
+);
+const locales = JSON.parse(
+  fs.readFileSync(path.join(__dirname, "../../common/locales.json"), "utf8"),
+);
 
 async function setup(page) {
   await page.route("https://native.test/", (r) =>
@@ -949,25 +956,73 @@ test("response action toolbars show exact turn badges next to timestamps even in
     vp.append(buildTurn(73, "2m ago"), buildTurn(74, "just now"));
     globalThis.__AGContextBudget.hydrateFromTranscript(
       "/c/turn-badge-fixture",
-      { maxChars: 24000, maxTurns: 75, apiTokens: 180000 },
+      {
+        maxChars: 24000,
+        maxTurns: 75,
+        apiTokens: 180000,
+        turnDurations: [
+          {
+            turn: 74,
+            totalMs: 138000,
+            modelMs: 48000,
+            toolMs: 90000,
+            waitMs: 0,
+            steps: 7,
+          },
+          {
+            turn: 75,
+            totalMs: 3800,
+            modelMs: 3800,
+            toolMs: 0,
+            waitMs: 0,
+            steps: 1,
+          },
+        ],
+      },
     );
     globalThis.__AGContextBudget.refresh();
   });
 
   const badges = page.locator("[data-agpa-turn-badge]");
+  const durations = page.locator("[data-agpa-turn-duration]");
   await expect(badges).toHaveCount(2);
   await expect(badges.nth(0)).toHaveText("#74");
   await expect(badges.nth(1)).toHaveText("#75");
+  await expect(durations).toHaveCount(2);
+  await expect(durations.nth(0)).toHaveText("Took 2m 18s");
+  await expect(durations.nth(1)).toHaveText("Took 3.8s");
+  await expect(durations.nth(0)).toHaveAttribute(
+    "title",
+    "Turn #74 · Took 2m 18s (Model 48s · Tools 1m 30s · 7 steps)",
+  );
 
-  // Placed directly after the native "just now" timestamp span
-  const placedAfterTimestamp = await badges
-    .nth(1)
-    .evaluate(
-      (el) =>
-        el.previousElementSibling?.getAttribute("data-screenshot-volatile") ===
-        "true",
-    );
-  expect(placedAfterTimestamp).toBe(true);
+  // Placed directly after the native "just now" timestamp span, with duration right after #turn
+  const placement = await badges.nth(1).evaluate((el) => ({
+    afterTimestamp:
+      el.previousElementSibling?.getAttribute("data-screenshot-volatile") ===
+      "true",
+    followedByDuration:
+      el.nextElementSibling?.hasAttribute("data-agpa-turn-duration") === true,
+  }));
+  expect(placement).toEqual({ afterTimestamp: true, followedByDuration: true });
+
+  // Localizes cleanly to Chinese (Scheme B with zero CJK-Latin spacing)
+  await page.evaluate(
+    ({ catalogs, source }) => {
+      delete globalThis.__AGPAI18n;
+      globalThis.__AGPA_TRANSLATIONS__ = catalogs;
+      globalThis.__AGPA_LANGUAGE__ = "zh";
+      (0, eval)(source);
+      globalThis.__AGContextBudget.refresh();
+    },
+    { catalogs: locales, source: i18nScript },
+  );
+  await expect(durations.nth(0)).toHaveText("耗时2分18秒");
+  await expect(durations.nth(1)).toHaveText("耗时3.8秒");
+  await expect(durations.nth(0)).toHaveAttribute(
+    "title",
+    "第74轮 · 耗时2分18秒（模型48秒 · 工具1分30秒 · 7步）",
+  );
 
   // Stays visible even when native context indicator override is turned off
   await page.evaluate(() => {
@@ -980,10 +1035,12 @@ test("response action toolbars show exact turn badges next to timestamps even in
   });
   await expect(badges).toHaveCount(2);
   await expect(badges.nth(1)).toHaveText("#75");
+  await expect(durations).toHaveCount(2);
 
   // Cleans up cleanly on destroy
   await page.evaluate(() => globalThis.__AGContextBudget.destroy());
   await expect(badges).toHaveCount(0);
+  await expect(durations).toHaveCount(0);
 });
 
 test("subagent composer mirrors main progressive layout without duplicate rings or unsupported controls", async ({

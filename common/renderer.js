@@ -1,7 +1,7 @@
 /* Local project appearance. No conversation, project metadata, or tool mutations. */
 (() => {
   'use strict';
-  const VERSION = '1.11.8';
+  const VERSION = '1.11.9';
   const i18n=globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_CONFIG__ || { projects: {} };
   delete globalThis.__AGPA_CONFIG__;
@@ -58,7 +58,7 @@
     .agpa-rail-divider {width:25px;height:1px;min-height:1px;background:var(--border,#383838);margin:7px 0}
     .agpa-rail-projects {display:flex;flex-direction:column;align-items:center;gap:5px;overflow-y:auto;overflow-x:hidden;min-height:0;width:100%;scrollbar-width:none;flex:1}
     [data-agpa-menu-edit]:hover,[data-agpa-menu-edit]:focus {background:var(--secondary,#404040);color:var(--foreground,#eee)}
-    .agpa-dialog {box-sizing:border-box;width:min(530px,calc(100vw - 40px));max-height:calc(100vh - 48px);overflow:visible;margin:auto;border:1px solid var(--border,#444);border-radius:20px;padding:22px;background:var(--card,#2b2b2b);color:var(--foreground,#eee);font:14px/1.4 system-ui,sans-serif;box-shadow:0 24px 80px #0006}
+    .agpa-dialog {box-sizing:border-box;width:min(530px,calc(100vw - 40px));max-height:calc(100vh - 48px);overflow:visible;margin:auto;border:1px solid var(--border,#444);border-radius:20px;padding:22px;background:var(--card,#2b2b2b);color:var(--foreground,#eee);font-family:var(--agpa-settings-font,inherit);font-size:14px;line-height:1.4;box-shadow:0 24px 80px #0006}
     .agpa-dialog::backdrop {background:rgba(0,0,0,.38)}
     .agpa-dialog * {box-sizing:border-box}
     .agpa-dialog [hidden] {display:none!important}

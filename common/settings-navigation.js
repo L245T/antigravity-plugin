@@ -1,7 +1,7 @@
 /* Small, reversible additions to the native Settings navigation. */
 (() => {
  'use strict';
- const VERSION = '1.3.6';
+ const VERSION = '1.3.7';
  if (globalThis.__AGSettingsNavigation?.version === VERSION) return;
  globalThis.__AGSettingsNavigation?.destroy();
  const i18n = globalThis.__AGPAI18n;
@@ -68,19 +68,20 @@
   [data-testid^=settings-nav-item-]:not(.bg-sidebar-secondary)>[data-agpa-settings-icon]:not([data-project-style]){color:var(--secondary-foreground,#9d9d9d)}
   [data-agpa-native-settings-hidden]{display:none!important}
   [data-agpa-project-folder-native]{display:none!important}
-  [data-agpa-external-browser]{margin-top:24px;display:flex;flex-direction:column;gap:8px}
-  [data-agpa-external-browser]>h3{display:inline-flex;align-items:center;gap:6px;font-size:var(--agpa-section-title-size,14px);font-weight:var(--agpa-section-title-weight,500);line-height:1.4;color:var(--foreground,#0a0a0c);margin:0}
+  [data-agpa-external-browser]{margin-top:24px;display:flex;flex-direction:column;gap:8px;font-family:var(--agpa-settings-font,inherit)}
+  [data-agpa-external-browser]>h3{display:inline-flex;align-items:center;gap:6px;font-size:var(--agpa-section-title-size,14px);font-weight:var(--agpa-section-title-weight,500);line-height:var(--agpa-section-title-lh,1.4);color:var(--foreground,#0a0a0c);margin:0}
   [data-agpa-external-browser]>h3::after,.agpa-settings-page-title h2::after{content:var(--agpa-plugin-badge,"(plugin)") / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3);flex-shrink:0}
   [data-agpa-plugin-nav]>span::after{content:var(--agpa-plugin-nav-badge," (plugin)") / "";font-size:11px;font-weight:400;opacity:.68}
   [data-agpa-plugin-nav=plugin]>span::after,[data-agpa-plugin-page=plugin] .agpa-settings-page-title h2::after{content:none}
   [data-agpa-plugin-page=plugin] .agpa-app-icon-section,[data-agpa-plugin-page=plugin] .agpa-plugin-update-section{margin-top:0}
   [data-agpa-plugin-page=plugin] .agpa-app-icon-section>h3::after,[data-agpa-plugin-page=plugin] .agpa-plugin-update-section>h3::after{content:none}
   [data-agpa-cu-nav-wrapper][hidden]{display:none!important}
-  .agpa-settings-page{position:absolute;inset:0;overflow:auto;background:var(--background,#fff);z-index:2}
+  .agpa-settings-page{position:absolute;inset:0;overflow:auto;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font-family:var(--agpa-settings-font,inherit);z-index:2}
+  .agpa-settings-page :is(button,input,select,textarea){font-family:inherit}
   .agpa-settings-page[hidden]{display:none}
   .agpa-settings-page-inner{max-width:672px;margin:auto;padding:24px;display:flex;flex-direction:column;gap:18px}
   .agpa-settings-page-title{display:flex;align-items:center;justify-content:space-between;gap:16px}
-  .agpa-settings-page-title h2{font-size:20px;font-weight:600;margin:0;display:flex;align-items:center;gap:8px;color:var(--foreground,#0a0a0c)}
+  .agpa-settings-page-title h2{font-size:var(--agpa-page-title-size,20px);font-weight:var(--agpa-page-title-weight,600);line-height:var(--agpa-page-title-lh,1.35);margin:0;display:flex;align-items:center;gap:8px;color:var(--foreground,#0a0a0c)}
   .agpa-settings-close{border:0;background:none;color:inherit;font-size:22px;cursor:pointer;padding:0 5px}
   [data-agpa-plugin-nav]{color:var(--secondary-foreground,#9d9d9d)}
   [data-agpa-plugin-nav][aria-current=page]{background:var(--sidebar-secondary,#333);color:var(--foreground,#ccc)}
@@ -212,6 +213,9 @@
  document.addEventListener('click', onClick, true);
  window.addEventListener('agpa:project-presentation',schedule);
  const observer = new MutationObserver(records => {
+  const watched = '[role=dialog],[data-testid^=settings-nav-item-],[data-agpa-plugin-page]' +
+   (dialog?.isConnected ? ',[data-testid=project-header],[data-sidebar-section-drop-id]' : '');
+  if (globalThis.__AGPAAffectsRegion?.(records, watched) === false) return;
   if (records.some(r => r.attributeName !== 'style' || (browserSection && r.target.contains(browserSection)))) schedule();
  }); observer.observe(document.body, {subtree: true, childList: true, attributes:true, attributeFilter:['data-project-icon','data-project-label','style']});
  globalThis.__AGSettingsNavigation = {version: VERSION, getPage(key='computer') {if(key==='browser' && browserSection?.isConnected)return browserSection;return pages.get(key)?.isConnected ? pages.get(key).firstElementChild : null;}, isOpen: (key='computer') => active === key || (key==='browser' && browserIsVisible()),

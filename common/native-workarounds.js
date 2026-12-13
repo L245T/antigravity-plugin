@@ -1662,7 +1662,16 @@
     if (!document.body) return;
     scanSnowButtons();
     if (snowObserver || typeof MutationObserver !== "function") return;
-    snowObserver = new MutationObserver(() => scheduleSnowScan());
+    snowObserver = new MutationObserver((records) => {
+      if (
+        globalThis.__AGPAAffectsRegion?.(
+          records,
+          "[data-testid=holiday-snow-overlay],[data-testid=holiday-snow-ridge-hit],canvas,[data-testid=composer]",
+        ) === false
+      )
+        return;
+      scheduleSnowScan();
+    });
     snowObserver.observe(document.body, {
       subtree: true,
       childList: true,

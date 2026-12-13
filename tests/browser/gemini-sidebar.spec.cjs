@@ -394,7 +394,7 @@ test("Gemini sidebar mounts above Projects, syncs top X chats, docks split view,
 test("Gemini guest isolated-world extracts chats, triggers native menu actions, and guards contrast on restyle", async ({
   page,
 }) => {
-  await page.setContent(`<!doctype html>
+  const html = `<!doctype html>
   <html class="dark-theme">
     <head>
       <style>
@@ -445,7 +445,11 @@ test("Gemini guest isolated-world extracts chats, triggers native menu actions, 
       </bard-sidenav-container>
       <div class="cdk-overlay-container"></div>
     </body>
-  </html>`);
+  </html>`;
+  await page.route("https://gemini.google.com/**", (route) =>
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: html }),
+  );
+  await page.goto("https://gemini.google.com/app");
 
   const result = await page.evaluate(
     async ({ inlineCode, createRulesSrc, externalSrc, icon }) => {
@@ -1507,6 +1511,13 @@ test("signed-out Gemini immediately stops spinning and displays sign-in prompt a
 
   // 2. Guest-side signed-out landing page on gemini.google.com with a modern "登录" button
   //    (without legacy .signed-out-buttons) is detected immediately as signedOut: true
+  await page.route("https://gemini.google.com/**", (route) =>
+    route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: '<!doctype html><html><body><header><a href="https://accounts.google.com/v3/signin">登录</a></header><bard-sidenav></bard-sidenav></body></html>',
+    }),
+  );
+  await page.goto("https://gemini.google.com/app");
   const guestSignedOut = await page.evaluate(
     ({ inlineCode, createRulesSrc, externalSrc, icon }) => {
       const match = inlineCode.match(

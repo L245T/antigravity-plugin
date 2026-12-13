@@ -46,9 +46,10 @@ function installNativeController(options){
   try{fs.mkdirSync(path.dirname(options.flowStatusFile),{recursive:true});fs.writeFileSync(temp,JSON.stringify(payload));fs.renameSync(temp,options.flowStatusFile);}catch{try{fs.unlinkSync(temp);}catch{}}
  }
  function allowedFlowUrl(raw){try{const u=new URL(String(raw||''));return ['https://flow.google.com','https://labs.google'].includes(u.origin)?u.href:'https://flow.google.com/';}catch{return 'https://flow.google.com/';}}
+ function flowPartition(){try{const m=String(app.getVersion?.()||'').match(/^(\d+)\.(\d+)/);if(m){const major=Number(m[1]),minor=Number(m[2]);if(major>2||(major===2&&minor>=40))return 'persist:hub-browser-agpa-gemini';}}catch{}return 'persist:agpa-gemini';}
  function ensureFlowWindow(url,show){
   if(flowWin&&!flowWin.isDestroyed()){if(show){if(flowWin.isMinimized?.())flowWin.restore();flowWin.show();flowWin.focus();}writeFlowStatus();return flowWin;}
-  flowWin=new BrowserWindow({width:1200,height:820,show:!!show,title:'Google Flow',autoHideMenuBar:true,webPreferences:{partition:'persist:agpa-gemini',contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false}});
+  flowWin=new BrowserWindow({width:1200,height:820,show:!!show,title:'Google Flow',autoHideMenuBar:true,webPreferences:{partition:flowPartition(),contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false}});
   flowWin.webContents.setWindowOpenHandler(({url:nextUrl})=>{try{const u=new URL(nextUrl);if(['https://flow.google.com','https://labs.google','https://accounts.google.com','https://consent.google.com'].includes(u.origin))flowWin?.loadURL(u.href);else if(['https:','http:'].includes(u.protocol))shell?.openExternal?.(u.href);}catch{}return {action:'deny'};});
   flowWin.on('show',writeFlowStatus);flowWin.on('hide',writeFlowStatus);flowWin.on('closed',()=>{flowWin=null;writeFlowStatus();});
   flowWin.webContents.on('did-navigate',writeFlowStatus);flowWin.webContents.on('did-navigate-in-page',writeFlowStatus);

@@ -75,6 +75,28 @@ test("pruneGeminiPartitionCache removes expired and over-budget cache files whil
     assert.equal(fs.existsSync(path.join(part, "Preferences")), true);
     assert.equal(fs.existsSync(path.join(cacheData, "index")), true);
     assert.equal(fs.existsSync(path.join(indexDir, "the-real-index")), true);
+
+    // Also prunes Antigravity 2.40 hub-browser-agpa-gemini partition
+    const nativePart = path.join(root, "Partitions", "hub-browser-agpa-gemini");
+    const nativeCache = path.join(nativePart, "Cache", "Cache_Data");
+    await fsp.mkdir(nativeCache, { recursive: true });
+    const nativeOld = path.join(nativeCache, "eeee0001_0");
+    await fsp.writeFile(nativeOld, Buffer.alloc(1200, 5));
+    await fsp.utimes(
+      nativeOld,
+      (now - 9 * dayMs) / 1000,
+      (now - 9 * dayMs) / 1000,
+    );
+    await fsp.writeFile(path.join(nativePart, "Cookies"), "native-session");
+    const res2 = await pruneGeminiPartitionCache({
+      profileDir: root,
+      maxBytes: 2000,
+      maxAgeMs: 7 * dayMs,
+      now,
+    });
+    assert.equal(res2.removedFiles, 1);
+    assert.equal(fs.existsSync(nativeOld), false);
+    assert.equal(fs.existsSync(path.join(nativePart, "Cookies")), true);
   } finally {
     await fsp.rm(root, { recursive: true, force: true });
   }

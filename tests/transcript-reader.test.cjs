@@ -679,3 +679,52 @@ test('parseTranscriptContent handles single-chunk ttft fallback, burst-after-thi
   // Step 3: streamSpeed=800/0.26=3076 > 2000 -> falls back to totalMs=8000 -> 800/8 = 100 tok/s
   assert.equal(parsed.throughputSeries[1].tokPerSec, 100);
 });
+
+test('parseTranscriptContent computes per-turn end-to-end duration, model/tool breakdown, and long-wait detection', () => {
+  const genMetaByStep = new Map([
+    [1, { routedModel: 'gemini-4-neon', ttftMs: 1200, streamingDurationMs: 2600 }],
+    [3, { routedModel: 'gemini-4-neon', ttftMs: 1500, streamingDurationMs: 4500 }],
+    [5, { routedModel: 'gemini-4-neon', ttftMs: 1000, streamingDurationMs: 5000 }],
+    [7, { routedModel: 'gemini-4-neon', ttftMs: 1000, streamingDurationMs: 3000 }],
+    [9, { routedModel: 'gemini-4-neon', ttftMs: 1000, streamingDurationMs: 3000 }],
+  ]);
+  const lines = [
+    // Turn 1: single-step turn (USER_INPUT and PLANNER_RESPONSE share timestamp; exact duration comes from gen_metadata = 3800ms)
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-13T05:00:00Z', content: 'ping' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-13T05:00:00Z', model: 'gemini-4-neon', input_tokens: 500, output_tokens: 120, content: 'pong' },
+    // Turn 2: multi-step agent turn (6s model + 14s tool + 6s final model = 26s total)
+    { step_index: 2, type: 'USER_INPUT', created_at: '2026-12-13T05:01:00Z', content: 'run tests' },
+    { step_index: 3, type: 'PLANNER_RESPONSE', created_at: '2026-12-13T05:01:00Z', model: 'gemini-4-neon', input_tokens: 1000, output_tokens: 200, tool_calls: [{ name: 'run_command' }] },
+    { step_index: 4, type: 'GENERIC', created_at: '2026-12-13T05:01:06Z', content: 'ok' },
+    { step_index: 5, type: 'PLANNER_RESPONSE', created_at: '2026-12-13T05:01:20Z', model: 'gemini-4-neon', input_tokens: 1500, output_tokens: 300, content: 'all passed' },
+    // Turn 3: turn with 120s human approval pause before final step
+    { step_index: 6, type: 'USER_INPUT', created_at: '2026-12-13T05:05:00Z', content: 'deploy' },
+    { step_index: 7, type: 'PLANNER_RESPONSE', created_at: '2026-12-13T05:05:00Z', model: 'gemini-4-neon', input_tokens: 1500, output_tokens: 100, tool_calls: [{ name: 'ask_permission' }] },
+    { step_index: 8, type: 'SYSTEM_MESSAGE', created_at: '2026-12-13T05:07:04Z', content: 'approved' },
+    { step_index: 9, type: 'PLANNER_RESPONSE', created_at: '2026-12-13T05:07:04Z', model: 'gemini-4-neon', input_tokens: 1600, output_tokens: 100, content: 'deployed' },
+  ].map(JSON.stringify).join('\n');
+
+  const parsed = parseTranscriptContent(lines, { genMetaByStep });
+  assert.equal(parsed.turnDurations.length, 3);
+  assert.deepEqual(parsed.turnDurations[0], {
+    turn: 1,
+    totalMs: 3800,
+    modelMs: 3800,
+    toolMs: 0,
+    waitMs: 0,
+    steps: 1,
+  });
+  assert.deepEqual(parsed.turnDurations[1], {
+    turn: 2,
+    totalMs: 26000,
+    modelMs: 12000,
+    toolMs: 14000,
+    waitMs: 0,
+    steps: 2,
+  });
+  assert.equal(parsed.turnDurations[2].turn, 3);
+  assert.equal(parsed.turnDurations[2].totalMs, 128000);
+  assert.equal(parsed.turnDurations[2].modelMs, 8000);
+  assert.equal(parsed.turnDurations[2].waitMs, 120000);
+  assert.equal(parsed.turnDurations[2].steps, 2);
+});

@@ -39,7 +39,7 @@ function createGeminiLinks({
     active = null;
   }
   async function isolated(guestId, code) {
-    const expression = `(async()=>{const guest=document.querySelector('[data-agpa-gemini] webview');if(!guest||guest.getWebContentsId()!==${JSON.stringify(guestId)})return false;await globalThis.electronNative.executeJavaScriptInIsolatedWorld(${JSON.stringify(guestId)},${WORLD},${JSON.stringify(code)});return true})()`;
+    const expression = `(async()=>{const guest=document.querySelector('[data-agpa-gemini] :is(webview,[data-agpa-gemini-view])');if(!guest||guest.getWebContentsId?.()!==${JSON.stringify(guestId)})return false;await globalThis.electronNative.executeJavaScriptInIsolatedWorld(${JSON.stringify(guestId)},${WORLD},${JSON.stringify(code)});return true})()`;
     const result = await nativeCall("Runtime.evaluate", {
       expression,
       returnByValue: true,
@@ -47,18 +47,20 @@ function createGeminiLinks({
     });
     return !result.exceptionDetails && result.result?.value === true;
   }
-  async function sync() {
+  async function sync(knownGuestId) {
     if (stopped || syncing) return;
     syncing = true;
-    let guestId,
+    let guestId = knownGuestId,
       proofSet = false;
     try {
-      const result = await nativeCall("Runtime.evaluate", {
-        expression:
-          "(()=>{try{return document.querySelector('[data-agpa-gemini] webview')?.getWebContentsId()||null}catch{return null}})()",
-        returnByValue: true,
-      });
-      guestId = result.result?.value;
+      if (guestId === undefined) {
+        const result = await nativeCall("Runtime.evaluate", {
+          expression:
+            "(()=>{try{return document.querySelector('[data-agpa-gemini] :is(webview,[data-agpa-gemini-view])')?.getWebContentsId?.()||null}catch{return null}})()",
+          returnByValue: true,
+        });
+        guestId = result.result?.value;
+      }
       if (!Number.isSafeInteger(guestId) || guestId <= 0) {
         close();
         return;

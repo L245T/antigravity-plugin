@@ -4,7 +4,7 @@
  */
 (() => {
   "use strict";
-  const VERSION = "1.1.3";
+  const VERSION = "1.1.6";
   if (globalThis.__AGGeminiOrigin?.version === VERSION) return;
   globalThis.__AGGeminiOrigin?.destroy();
   const classify = globalThis.__AGPAClassifyGuestURL;
@@ -51,7 +51,7 @@
   editMenu.setAttribute("role", "menu");
   const style = document.createElement("style");
   style.textContent = `
-    .agpa-guest-identity{display:flex;align-items:center;flex-wrap:wrap;gap:12px;flex:none;min-height:44px;padding:7px 14px;box-sizing:border-box;border-bottom:1px solid var(--border,#444);background:var(--background,#171717);color:var(--foreground,#eee);font:12px system-ui,sans-serif;-webkit-app-region:no-drag}
+    .agpa-guest-identity{display:flex;align-items:center;flex-wrap:wrap;gap:12px;flex:none;min-height:44px;padding:7px 14px;box-sizing:border-box;border-bottom:1px solid var(--border,#444);background:var(--background,#171717);color:var(--foreground,#eee);font-family:inherit;font-size:12px;-webkit-app-region:no-drag}
     .agpa-gemini:has(>.agpa-guest-identity:not([hidden]))>.agpa-gemini-fallback{display:none!important}
     .agpa-guest-identity[hidden]{display:none!important}.agpa-guest-identity strong{flex:none;font-weight:500}.agpa-guest-origin{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;unicode-bidi:isolate}
     .agpa-guest-identity button{flex:none;border:1px solid var(--border,#444);border-radius:8px;background:transparent;color:inherit;padding:6px 10px;font:inherit;cursor:pointer}.agpa-guest-identity button:focus-visible{outline:2px solid #398bdb;outline-offset:2px}`;
@@ -64,9 +64,12 @@
   function closeEditMenu(restoreFocus = false) {
     if (!editMenu.matches(":popover-open")) return;
     editMenu.hidePopover();
+    editMenu.replaceChildren();
+    guest?.setMenuOpen?.(false);
     if (restoreFocus && dialog?.open) guest?.focus();
   }
   const editIcons = {
+    saveImage: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
     cut: "M6 6m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M6 18m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M8 8l12 12M8 16 20 4",
     copy: "M8 8h12v12H8zM16 5V4H4v12h1",
     paste: "M8 5H5v15h14V5h-3M8 3h8v4H8zM8 11h8m-8 4h6",
@@ -75,7 +78,16 @@
   function openEditMenu(event) {
     if (!dialog?.open || !event.params) return;
     const { editFlags = {}, isEditable, x, y } = event.params;
+    const image = event.params.mediaType === "image" && event.params.srcURL;
+    const canSave =
+      image &&
+      identity.trusted &&
+      typeof globalThis.electronNative?.downloadWebviewImage === "function" &&
+      /^(https?:\/\/|blob:https:\/\/gemini\.google\.com\/|data:image\/)/i.test(
+        image,
+      );
     const commands = [
+      ["Save image", "saveImage", canSave],
       ["Cut", "cut", isEditable && editFlags.canCut],
       ["Copy", "copy", editFlags.canCopy],
       ["Paste", "paste", isEditable],
@@ -84,7 +96,11 @@
     closeEditMenu();
     editMenu.replaceChildren();
     for (const [label, command, enabled] of commands) {
-      if (!enabled || typeof guest[command] !== "function") continue;
+      if (
+        !enabled ||
+        (command !== "saveImage" && typeof guest[command] !== "function")
+      )
+        continue;
       const item = document.createElement("button");
       item.type = "button";
       item.setAttribute("role", "menuitem");
@@ -108,12 +124,30 @@
       item.append(icon, i18n.t(label));
       item.onclick = () => {
         if (!dialog?.open || !guest?.isConnected) return;
+        const target = guest;
         closeEditMenu(true);
-        guest[command]();
+        if (command === "saveImage") {
+          const wc = target.getWebContentsId?.();
+          if (wc) {
+            Promise.resolve(
+              globalThis.electronNative?.downloadWebviewImage?.(wc, image),
+            )
+              .then((ok) => {
+                if (ok === false)
+                  target.dispatchEvent(new Event("agpa-image-download-failed"));
+              })
+              .catch(() =>
+                target.dispatchEvent(new Event("agpa-image-download-failed")),
+              );
+          }
+          return;
+        }
+        target[command]();
       };
       editMenu.append(item);
     }
     if (!editMenu.childElementCount) return;
+    guest?.setMenuOpen?.(true);
     editMenu.showPopover();
     const bounds = guest.getBoundingClientRect();
     editMenu.style.left = `${Math.max(0, Math.min(bounds.left + (x || 0), innerWidth - editMenu.offsetWidth))}px`;
@@ -203,7 +237,9 @@
   }
   function adopt() {
     if (stopped) return;
-    const next = document.querySelector("[data-agpa-gemini] webview");
+    const next = document.querySelector(
+      "[data-agpa-gemini] :is(webview,[data-agpa-gemini-view])",
+    );
     if (next === guest) return;
     detach();
     if (!next) {
@@ -261,12 +297,21 @@
     read();
   }
   back.addEventListener("click", () => {
-    if (guest?.isConnected) guest.src = "https://gemini.google.com/";
+    if (guest?.returnToGemini) guest.returnToGemini();
+    else if (guest?.isConnected) guest.src = "https://gemini.google.com/";
   });
   native.addEventListener("click", () => {
     document.querySelector("[data-agpa-return-antigravity]")?.click();
   });
-  const observer = new MutationObserver(adopt);
+  const observer = new MutationObserver((records) => {
+    if (
+      globalThis.__AGPAAffectsRegion?.(
+        records,
+        "[data-agpa-gemini],webview,[data-agpa-gemini-view]",
+      ) !== false
+    )
+      adopt();
+  });
   observer.observe(document.body, { subtree: true, childList: true });
   const unsubscribe = i18n.subscribe(paint);
   globalThis.__AGGeminiOrigin = {

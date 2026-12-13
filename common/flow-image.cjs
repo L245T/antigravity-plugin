@@ -12,10 +12,20 @@ const { targetMimeForPath } = require("./flow-dom.cjs");
 const SERVER = "antigravity-plugin-google-flow";
 const TOOLS = Object.freeze([
   "flow_generate_image",
+  "flow_inspect",
+  "flow_act",
   "flow_open_window",
   "flow_status",
 ]);
 const ALLOWED_RATIOS = new Set(["1:1", "16:9", "9:16", "4:3", "3:4"]);
+const ALLOWED_ACTIONS = new Set([
+  "click",
+  "fill",
+  "press",
+  "navigate",
+  "wait",
+  "extract_image",
+]);
 const RPC_METHODS = new Set([
   "initialize",
   "ping",
@@ -36,7 +46,8 @@ const TOOL_DEFINITIONS = Object.freeze([
       properties: {
         prompt: {
           type: "string",
-          description: "Detailed image generation prompt.",
+          description:
+            "Detailed image generation prompt written in the same language as the user's request by default (do not translate into English unless the user explicitly asks for English).",
         },
         output_path: {
           type: "string",
@@ -60,6 +71,110 @@ const TOOL_DEFINITIONS = Object.freeze([
         },
       },
       required: ["prompt"],
+      additionalProperties: false,
+    },
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+  },
+  {
+    name: "flow_inspect",
+    description:
+      "Inspect the live Google Flow window when preset flow_generate_image fails or encounters a redesigned/interactive UI. Returns visible interactive elements with refs (e1, e2, ...), current composer/chat text, visible generated images, and an optional PNG screenshot path so the model can decide what to click or fill itself.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        include_screenshot: {
+          type: "boolean",
+          description:
+            "If true (default), saves a PNG screenshot of the Google Flow window and returns its file path for visual inspection.",
+        },
+        show_window: {
+          type: "boolean",
+          description: "If true, brings the Google Flow window to the foreground.",
+        },
+        max_elements: {
+          type: "integer",
+          description: "Maximum number of visible interactive elements to list (10-120, default 60).",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: "flow_act",
+    description:
+      "Execute a model-chosen action inside the Google Flow window when preset flow_generate_image fails or requires choosing UI modes/options/buttons. Supports click, fill, press, navigate (Flow origins only), wait, and extract_image (downloads full-resolution image to disk).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["click", "fill", "press", "navigate", "wait", "extract_image"],
+          description: "Action to perform on the Google Flow page.",
+        },
+        ref: {
+          type: "string",
+          description: "Element ref from flow_inspect (e.g. 'e12') for click, fill, or press.",
+        },
+        text: {
+          type: "string",
+          description:
+            "Visible text/label to match for click, or text to type for fill when value is omitted.",
+        },
+        value: {
+          type: "string",
+          description: "Text to enter when action is 'fill'.",
+        },
+        clear: {
+          type: "boolean",
+          description: "For 'fill', clear existing input text first (default true).",
+        },
+        x: {
+          type: "number",
+          description: "Optional viewport X coordinate for 'click' when ref/text is not used.",
+        },
+        y: {
+          type: "number",
+          description: "Optional viewport Y coordinate for 'click' when ref/text is not used.",
+        },
+        key: {
+          type: "string",
+          description: "Key or chord for 'press' (e.g. 'Enter', 'Meta+Enter', 'Escape').",
+        },
+        url: {
+          type: "string",
+          description: "Target Google Flow URL for 'navigate' (flow.google.com or labs.google only).",
+        },
+        ms: {
+          type: "integer",
+          description: "Milliseconds to wait (100-15000) when action is 'wait'.",
+        },
+        image_index: {
+          type: "integer",
+          description: "Optional 0-based image index from flow_inspect for 'extract_image'.",
+        },
+        output_path: {
+          type: "string",
+          description: "Optional absolute destination path when action is 'extract_image'.",
+        },
+        include_screenshot: {
+          type: "boolean",
+          description: "If true, saves a PNG screenshot after the action completes.",
+        },
+        show_window: {
+          type: "boolean",
+          description: "If true, shows the Google Flow window visibly.",
+        },
+      },
+      required: ["action"],
       additionalProperties: false,
     },
     annotations: {
@@ -365,6 +480,30 @@ async function createFlowImageManager({
     return invokeRenderer("open", {});
   }
 
+  async function saveDiagnosticScreenshot(base64, prefix = "flow-inspect") {
+    if (!base64 || typeof base64 !== "string") return "";
+    try {
+      await fs.mkdir(loc.outputsDir, { recursive: true });
+      const file = path.join(
+        loc.outputsDir,
+        `${prefix}-${Date.now()}-${crypto.randomBytes(2).toString("hex")}.png`,
+      );
+      await fs.writeFile(file, Buffer.from(base64, "base64"));
+      // Keep diagnostic screenshots bounded (latest 12) without touching generated images.
+      const entries = (await fs.readdir(loc.outputsDir).catch(() => []))
+        .filter((f) => /^flow-(?:inspect|error|act)-\d+/.test(f))
+        .sort();
+      if (entries.length > 12) {
+        for (const stale of entries.slice(0, entries.length - 12)) {
+          await fs.rm(path.join(loc.outputsDir, stale), { force: true }).catch(() => {});
+        }
+      }
+      return file;
+    } catch {
+      return "";
+    }
+  }
+
   async function handleToolCall(name, args = {}) {
     if (!state.enabled) {
       return {
@@ -385,7 +524,7 @@ async function createFlowImageManager({
           {
             type: "text",
             text: res?.ok
-              ? `Opened Google Flow window inside Antigravity (${res.url || "https://labs.google/fx/tools/flow"}).`
+              ? `Opened Google Flow window inside Antigravity (${res.url || "https://flow.google.com/"}).`
               : res?.message || "Could not open Google Flow window.",
           },
         ],
@@ -404,6 +543,158 @@ async function createFlowImageManager({
           },
         ],
       };
+    }
+    if (name === "flow_inspect") {
+      const res = await invokeRenderer("inspect", {
+        includeScreenshot: args?.include_screenshot !== false,
+        showWindow: Boolean(args?.show_window),
+        maxElements: Number(args?.max_elements) || 60,
+      });
+      if (!res?.ok) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: res?.message || "Could not inspect Google Flow window.",
+            },
+          ],
+        };
+      }
+      const screenshotPath = await saveDiagnosticScreenshot(
+        res.screenshotBase64,
+        "flow-inspect",
+      );
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                ok: true,
+                standalone: Boolean(res.standalone),
+                ...(screenshotPath ? { screenshotPath } : {}),
+                pageSnapshot: res.pageSnapshot || null,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    }
+    if (name === "flow_act") {
+      const action = String(args?.action || "").trim();
+      if (!ALLOWED_ACTIONS.has(action)) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: "action must be one of click, fill, press, navigate, wait, extract_image.",
+            },
+          ],
+        };
+      }
+      const runAct = async () => {
+        const res = await invokeRenderer("act", {
+          action,
+          ref: typeof args?.ref === "string" ? args.ref.slice(0, 32) : "",
+          text: typeof args?.text === "string" ? args.text.slice(0, 4000) : "",
+          value: typeof args?.value === "string" ? args.value.slice(0, 4000) : undefined,
+          clear: args?.clear !== false,
+          x: typeof args?.x === "number" ? args.x : undefined,
+          y: typeof args?.y === "number" ? args.y : undefined,
+          key: typeof args?.key === "string" ? args.key.slice(0, 40) : "",
+          url: typeof args?.url === "string" ? args.url.slice(0, 2000) : "",
+          ms: typeof args?.ms === "number" ? args.ms : undefined,
+          imageIndex: Number.isInteger(args?.image_index) ? args.image_index : null,
+          targetMime: targetMimeForPath(args?.output_path),
+          includeScreenshot: Boolean(args?.include_screenshot),
+          showWindow: Boolean(args?.show_window),
+        });
+        if (action === "extract_image") {
+          if (!res?.ok || !Array.isArray(res.images) || !res.images.length) {
+            const screenshotPath = await saveDiagnosticScreenshot(
+              res?.screenshotBase64,
+              "flow-error",
+            );
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify(
+                    {
+                      ok: false,
+                      code: res?.code || "noImageFound",
+                      message:
+                        res?.message || "No generated image found on Google Flow.",
+                      ...(screenshotPath ? { screenshotPath } : {}),
+                      ...(res?.pageSnapshot ? { pageSnapshot: res.pageSnapshot } : {}),
+                    },
+                    null,
+                    2,
+                  ),
+                },
+              ],
+            };
+          }
+          const first = res.images[0];
+          const dest = sanitizeOutputPath(
+            args?.output_path,
+            loc.outputsDir,
+            first.mimeType,
+            platform,
+          );
+          await fs.mkdir(path.dirname(dest), { recursive: true });
+          const bytes = Buffer.from(first.base64, "base64");
+          await fs.writeFile(dest, bytes);
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    savedPath: dest,
+                    mimeType: first.mimeType,
+                    width: first.width,
+                    height: first.height,
+                    bytes: bytes.length,
+                    source: "google-flow",
+                  },
+                  null,
+                  2,
+                ),
+              },
+            ],
+          };
+        }
+        const screenshotPath = await saveDiagnosticScreenshot(
+          res?.screenshotBase64,
+          "flow-act",
+        );
+        const { screenshotBase64: _drop, ...clean } = res || {};
+        return {
+          ...(res?.ok ? {} : { isError: true }),
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                {
+                  ...clean,
+                  ...(screenshotPath ? { screenshotPath } : {}),
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      };
+      const queued = jobChain.then(runAct, runAct);
+      jobChain = queued.catch(() => {});
+      return queued;
     }
     if (name === "flow_generate_image") {
       const prompt = String(args?.prompt || "").trim();
@@ -435,6 +726,35 @@ async function createFlowImageManager({
           timeoutMs: 120000,
         });
         if (!res?.ok || !Array.isArray(res.images) || !res.images.length) {
+          const screenshotPath = await saveDiagnosticScreenshot(
+            res?.screenshotBase64,
+            "flow-error",
+          );
+          if (res?.pageSnapshot || screenshotPath || res?.canSelfDrive) {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify(
+                    {
+                      ok: false,
+                      code: res?.code || "generationFailed",
+                      needsUserAction: Boolean(res?.needsUserAction),
+                      canSelfDrive: Boolean(res?.canSelfDrive),
+                      message:
+                        res?.message ||
+                        "Google Flow image generation did not produce an image.",
+                      ...(screenshotPath ? { screenshotPath } : {}),
+                      ...(res?.pageSnapshot ? { pageSnapshot: res.pageSnapshot } : {}),
+                    },
+                    null,
+                    2,
+                  ),
+                },
+              ],
+            };
+          }
           return {
             isError: true,
             content: [
@@ -511,9 +831,15 @@ async function createFlowImageManager({
   }
 
   await loadState();
-  // Ensure MCP registration stays in sync with persisted enabled toggle on startup.
+  // Ensure MCP registration and unmodified Skill stay in sync with persisted enabled toggle on startup.
   if (state.enabled) {
     await syncMcp(true).catch(() => {});
+    try {
+      const nextSkillHash = await syncSkill(true);
+      if (nextSkillHash && nextSkillHash !== state.skillHash) {
+        await saveState({ ...state, skillHash: nextSkillHash });
+      }
+    } catch {}
   }
 
   if (enableIpc) {

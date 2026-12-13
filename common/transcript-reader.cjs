@@ -709,6 +709,25 @@ function parseTranscriptContent(content, options = {}) {
   // Compute per-step and per-turn throughput & model vs tool durations from entry timestamps.
   const throughputSeries = [];
   const turnBuckets = new Map();
+  const turnTimings = new Map();
+  const ensureTurnTiming = (turnNum) => {
+    let tt = turnTimings.get(turnNum);
+    if (!tt) {
+      tt = {
+        turn: turnNum,
+        startTs: null,
+        lastEntryTs: null,
+        lastPlannerTs: null,
+        lastPlannerStep: null,
+        lastPlannerOut: 0,
+        steps: 0,
+        modelMs: 0,
+        toolMs: 0,
+      };
+      turnTimings.set(turnNum, tt);
+    }
+    return tt;
+  };
   let speedSum = 0;
   let speedCount = 0;
   let peakTokPerSec = 0;
@@ -717,9 +736,28 @@ function parseTranscriptContent(content, options = {}) {
     const cur = parsedEntries[idx];
     const next = parsedEntries[idx + 1];
     const dt = cur.ts !== null && next && next.ts !== null ? next.ts - cur.ts : null;
+    const sameTurnNext = Boolean(next && next.turn === cur.turn && cur.turn > 0);
+    if (cur.turn > 0) {
+      const tt = ensureTurnTiming(cur.turn);
+      if (cur.type === 'USER_INPUT' && cur.ts !== null && tt.startTs === null) {
+        tt.startTs = cur.ts;
+      }
+      if (cur.ts !== null) {
+        if (tt.startTs === null) tt.startTs = cur.ts;
+        tt.lastEntryTs = cur.ts;
+      }
+    }
     if (cur.type === 'PLANNER_RESPONSE') {
       const { speedDt: validDt, modelDt } = resolvePlannerDurations(cur.step, cur.outputTokens, next, dt);
       if (modelDt) modelDurationMs += modelDt;
+      if (cur.turn > 0) {
+        const tt = ensureTurnTiming(cur.turn);
+        tt.steps += 1;
+        if (modelDt) tt.modelMs += modelDt;
+        if (cur.ts !== null) tt.lastPlannerTs = cur.ts;
+        tt.lastPlannerStep = cur.step;
+        tt.lastPlannerOut = cur.outputTokens || 0;
+      }
       let tokPerSec = 0;
       if (validDt && cur.outputTokens > 0) {
         const rawSpeed = (cur.outputTokens / validDt) * 1000;
@@ -790,7 +828,12 @@ function parseTranscriptContent(content, options = {}) {
         });
       }
     } else if (cur.type === 'GENERIC') {
-      if (dt !== null && dt >= 0 && dt <= 600000) toolDurationMs += dt;
+      if (dt !== null && dt >= 0 && dt <= 600000) {
+        toolDurationMs += dt;
+        if (sameTurnNext) {
+          ensureTurnTiming(cur.turn).toolMs += dt;
+        }
+      }
     }
   }
 
@@ -815,6 +858,43 @@ function parseTranscriptContent(content, options = {}) {
     ? Math.round((totalCacheReadTokens / cacheDenominator) * 1000) / 10
     : 0;
   const avgTokPerSec = speedCount > 0 ? Math.round((speedSum / speedCount) * 10) / 10 : 0;
+
+  const turnDurations = [];
+  for (const tt of Array.from(turnTimings.values()).sort((a, b) => a.turn - b.turn)) {
+    if (tt.steps <= 0) continue;
+    let finalStepMs = 0;
+    const gm = tt.lastPlannerStep != null && genMetaByStep ? genMetaByStep.get(tt.lastPlannerStep) : null;
+    const gmTotal = gm ? (gm.ttftMs || 0) + (gm.streamingDurationMs || 0) : 0;
+    if (gmTotal > 0 && gmTotal <= 600000) {
+      finalStepMs = gmTotal;
+    } else if (tt.lastPlannerOut > 0 && (tt.lastEntryTs === null || tt.lastPlannerTs === null || tt.lastEntryTs <= tt.lastPlannerTs)) {
+      const estRate = avgTokPerSec >= 5 ? avgTokPerSec : 80;
+      finalStepMs = Math.max(200, Math.min(30000, Math.round((tt.lastPlannerOut / estRate) * 1000)));
+    }
+    let wallMs = 0;
+    if (tt.startTs !== null && (tt.lastEntryTs !== null || tt.lastPlannerTs !== null)) {
+      const anchorEnd = Math.max(tt.lastEntryTs ?? 0, tt.lastPlannerTs ?? 0);
+      const endWithFinal =
+        tt.lastPlannerTs !== null && anchorEnd <= tt.lastPlannerTs
+          ? tt.lastPlannerTs + finalStepMs
+          : anchorEnd;
+      wallMs = Math.max(0, endWithFinal - tt.startTs);
+    }
+    const modelMs = Math.round(tt.modelMs);
+    const toolMs = Math.round(tt.toolMs);
+    const activeMs = modelMs + toolMs;
+    const totalMs = Math.round(Math.max(wallMs, activeMs));
+    if (totalMs <= 0) continue;
+    const waitMs = totalMs > activeMs + 10000 ? Math.round(totalMs - activeMs) : 0;
+    turnDurations.push({
+      turn: tt.turn,
+      totalMs,
+      modelMs,
+      toolMs,
+      waitMs,
+      steps: tt.steps,
+    });
+  }
 
   return {
     turns,
@@ -847,6 +927,7 @@ function parseTranscriptContent(content, options = {}) {
     toolDurationMs,
     throughputSeries: throughputSeries.slice(-40),
     turnThroughputSeries,
+    turnDurations,
     models: modelsMap,
     modelOutcomes,
     daily: dailyMap,
@@ -920,6 +1001,7 @@ function readTranscriptStats(conversationKey, options = {}) {
       toolDurationMs: parsed.toolDurationMs,
       throughputSeries: parsed.throughputSeries,
       turnThroughputSeries: parsed.turnThroughputSeries,
+      turnDurations: parsed.turnDurations,
       pendingChars: parsed.pendingChars,
       pendingCodeChars: parsed.pendingCodeChars,
       pendingTurns: parsed.pendingTurns,

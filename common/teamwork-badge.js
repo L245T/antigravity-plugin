@@ -1,7 +1,7 @@
 /* Top titlebar badge displaying active and completed subagents in Teamwork mode. */
 (() => {
   'use strict';
-  const VERSION = '1.0.4';
+  const VERSION = '1.0.6';
   if (globalThis.__AGTeamworkBadge?.version === VERSION) return;
   globalThis.__AGTeamworkBadge?.destroy();
 
@@ -248,7 +248,10 @@
       border-radius: 999px;
       background: rgba(124, 58, 237, 0.09);
       color: #6d28d9;
-      font: 500 12px/1 system-ui, -apple-system, sans-serif;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1;
       font-variant-numeric: tabular-nums;
       cursor: pointer;
       white-space: nowrap;
@@ -316,7 +319,9 @@
       border-radius: 12px;
       background: var(--card, var(--background, #fff));
       color: var(--foreground, #0a0a0c);
-      font: 12px/1.4 system-ui, -apple-system, sans-serif;
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 1.4;
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
     }
     :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-team-popover {
@@ -341,7 +346,9 @@
       border: 0;
       background: transparent;
       color: var(--muted-foreground, #71717a);
-      font: 16px/1 system-ui;
+      font-family: inherit;
+      font-size: 16px;
+      line-height: 1;
       cursor: pointer;
       padding: 2px 5px;
       border-radius: 6px;
@@ -428,6 +435,10 @@
   `;
   document.head.append(style);
 
+  const watched = 'button,[role=button],[data-testid*=subagent],[data-testid*=step],' +
+    '[data-testid=pane-titlebar-toolbar],[data-testid=model-selector-trigger],' +
+    '[data-uri="slashCommand:teamwork"],[data-uri="slashCommand:/teamwork"],' +
+    '[data-testid=status-loading-spinner],[class*=animate-spin],[data-status=running]';
   const observer = new MutationObserver(records => {
     let relevant = false;
     for (const r of records) {
@@ -437,7 +448,7 @@
       relevant = true;
       break;
     }
-    if (relevant) schedule();
+    if (relevant && globalThis.__AGPAAffectsRegion?.(records, watched) !== false) schedule();
   });
   observer.observe(document.body, { childList: true, subtree: true });
 

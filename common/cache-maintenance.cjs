@@ -4,6 +4,10 @@ const fsp = require("node:fs/promises");
 const path = require("node:path");
 
 const GEMINI_PARTITION_NAME = "agpa-gemini";
+const GEMINI_PARTITION_NAMES = Object.freeze([
+  "agpa-gemini",
+  "hub-browser-agpa-gemini",
+]);
 const GEMINI_CACHE_SUBDIRS = Object.freeze([
   "Cache",
   "Code Cache",
@@ -81,24 +85,21 @@ async function pruneGeminiPartitionCache({
   };
   if (!profileDir || typeof profileDir !== "string") return result;
 
-  const partitionDir = path.join(
-    profileDir,
-    "Partitions",
-    GEMINI_PARTITION_NAME,
-  );
-  const partStat = await fsp.lstat(partitionDir).catch(() => null);
-  if (!partStat || !partStat.isDirectory() || partStat.isSymbolicLink()) {
-    return result;
-  }
-
   const files = [];
-  for (const sub of GEMINI_CACHE_SUBDIRS) {
-    const subDir = path.join(partitionDir, sub);
-    const subStat = await fsp.lstat(subDir).catch(() => null);
-    if (!subStat || !subStat.isDirectory() || subStat.isSymbolicLink()) {
+  for (const partitionName of GEMINI_PARTITION_NAMES) {
+    const partitionDir = path.join(profileDir, "Partitions", partitionName);
+    const partStat = await fsp.lstat(partitionDir).catch(() => null);
+    if (!partStat || !partStat.isDirectory() || partStat.isSymbolicLink()) {
       continue;
     }
-    await collectCacheFiles(subDir, "", files);
+    for (const sub of GEMINI_CACHE_SUBDIRS) {
+      const subDir = path.join(partitionDir, sub);
+      const subStat = await fsp.lstat(subDir).catch(() => null);
+      if (!subStat || !subStat.isDirectory() || subStat.isSymbolicLink()) {
+        continue;
+      }
+      await collectCacheFiles(subDir, "", files);
+    }
   }
 
   result.scannedFiles = files.length;
@@ -196,6 +197,7 @@ function rotateLogFile(filePath, { maxBytes = DEFAULT_LOG_MAX_BYTES } = {}) {
 
 module.exports = {
   GEMINI_PARTITION_NAME,
+  GEMINI_PARTITION_NAMES,
   GEMINI_CACHE_SUBDIRS,
   DEFAULT_GEMINI_MAX_BYTES,
   DEFAULT_GEMINI_MAX_AGE_MS,

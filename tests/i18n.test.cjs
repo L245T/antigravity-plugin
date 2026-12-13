@@ -475,9 +475,9 @@ test('hot-reload preserves and independently re-injects native-i18n even when i1
  const daemonSrc = fs.readFileSync(path.join(__dirname, '../common/daemon.cjs'), 'utf8');
  const reloadSrc = fs.readFileSync(path.join(__dirname, '../common/prepare-reload.cjs'), 'utf8');
  assert.match(reloadSrc, /'__AGPAI18n'\s*,\s*'__AGPANativeI18n'/);
- const i18nGuard = daemonSrc.indexOf('globalThis.__AGPAI18n?.version');
+ const i18nGuard = daemonSrc.indexOf('installed.i18n !== versions.i18n');
  const i18nCatalogRefresh = daemonSrc.indexOf('globalThis.__AGPAI18n.setCatalogs');
- const nativeGuard = daemonSrc.indexOf('globalThis.__AGPANativeI18n?.version');
+ const nativeGuard = daemonSrc.indexOf('installed.nativeI18n !== versions.nativeI18n');
  const nativeCatalogRefresh = daemonSrc.indexOf('globalThis.__AGPANativeI18n.setCatalogs');
  assert.ok(i18nGuard > 0 && i18nCatalogRefresh > i18nGuard);
  // Native i18n injection must happen AFTER the __AGPAI18n if/else block, never nested inside it.

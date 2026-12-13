@@ -159,6 +159,19 @@ function installNativeController(options) {
       return "https://flow.google.com/";
     }
   }
+  function flowPartition() {
+    try {
+      const m = String(app.getVersion?.() || "").match(/^(\d+)\.(\d+)/);
+      if (m) {
+        const major = Number(m[1]),
+          minor = Number(m[2]);
+        if (major > 2 || (major === 2 && minor >= 40)) {
+          return "persist:hub-browser-agpa-gemini";
+        }
+      }
+    } catch {}
+    return "persist:agpa-gemini";
+  }
   function ensureFlowWindow(url, show) {
     if (flowWin && !flowWin.isDestroyed()) {
       if (show) {
@@ -176,7 +189,7 @@ function installNativeController(options) {
       title: "Google Flow",
       autoHideMenuBar: true,
       webPreferences: {
-        partition: "persist:agpa-gemini",
+        partition: flowPartition(),
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,

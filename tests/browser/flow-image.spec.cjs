@@ -392,3 +392,118 @@ test("flow-dom opens detail view when grid thumbnail URL cannot be upgraded dire
   expect(extracted.images[0].mimeType).toBe("image/png");
   expect(await page.evaluate(() => window.__returnedBack)).toBe(true);
 });
+
+test("flow-dom prefers composer bottom-right arrow over sidebar '了解生成费用'/'创建集合', clears stale prompt cleanly, and supports interactive snapshot + act", async ({
+  page,
+}) => {
+  await page.route("https://flow.google.com/project/test-redesign", (r) =>
+    r.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: `<!doctype html><html><body style="margin:0;padding:0;background:#0a0a0c;color:#fff;display:flex;width:1200px;height:800px">
+        <aside style="width:220px;padding:16px">
+          <button id="create-collection" type="button" aria-label="创建集合">+</button>
+        </aside>
+        <main style="flex:1;padding:24px">
+          <div>未命名的集合</div>
+        </main>
+        <section style="width:360px;padding:16px;display:flex;flex-direction:column;justify-content:flex-end;gap:12px">
+          <button id="cost-chip" type="button" style="padding:10px;text-align:left">了解生成费用</button>
+          <button id="organize-chip" type="button" style="padding:10px;text-align:left">将网格内容整理成集合</button>
+          <div class="composer-card" style="width:320px;height:240px;border:1px solid #333;padding:12px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between">
+            <div style="display:flex;align-items:flex-start;gap:8px">
+              <textarea id="prompt-box" style="width:260px;height:150px">stale previous prompt text that must never be concatenated</textarea>
+              <button id="clear-btn" type="button" aria-label="清除" style="width:24px;height:24px">×</button>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <button id="attach-btn" type="button" aria-label="添加" style="width:28px;height:28px">+</button>
+              <button id="send-btn" type="button" style="width:32px;height:32px;border-radius:999px;background:#fff"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 12h14"/></svg></button>
+            </div>
+          </div>
+        </section>
+        <script>
+          window.__clicks = [];
+          document.getElementById('create-collection').addEventListener('click', () => window.__clicks.push('create-collection'));
+          document.getElementById('cost-chip').addEventListener('click', () => window.__clicks.push('cost-chip'));
+          document.getElementById('clear-btn').addEventListener('click', () => {
+            window.__clicks.push('clear');
+            document.getElementById('prompt-box').value = '';
+          });
+          document.getElementById('send-btn').addEventListener('click', () => {
+            window.__clicks.push('send');
+            window.__sentValue = document.getElementById('prompt-box').value;
+          });
+        </script>
+      </body></html>`,
+    }),
+  );
+
+  await page.goto("https://flow.google.com/project/test-redesign");
+
+  // 1. Locate submit button must pick composer bottom-right arrow, NEVER "了解生成费用" or "创建集合"
+  const located = await page.evaluate(
+    flowDom.buildLocateSubmitButtonExpression(),
+  );
+  expect(located.found).toBe(true);
+  expect(located.method).toBe("composer-bottom-right");
+
+  // 2. Clear composer clicks the × clear button and leaves 0 remaining characters
+  const cleared = await page.evaluate(flowDom.buildClearComposerExpression());
+  expect(cleared.ok).toBe(true);
+  expect(cleared.remaining).toBe(0);
+  expect(cleared.method).toBe("clear-button");
+
+  // 3. Re-populate stale text, then submit via buildSubmitPromptExpression -> zero splicing, clicks send-btn
+  await page.evaluate(() => {
+    window.__clicks = [];
+    document.getElementById("prompt-box").value = "old leftover prompt";
+  });
+  const submitRes = await page.evaluate(
+    flowDom.buildSubmitPromptExpression({
+      prompt: "Crystal Nailong laughing",
+      aspectRatio: "1:1",
+    }),
+  );
+  expect(submitRes.ok).toBe(true);
+  expect(submitRes.method).toBe("composer-bottom-right");
+  const outcome = await page.evaluate(() => ({
+    clicks: window.__clicks,
+    sentValue: window.__sentValue,
+  }));
+  expect(outcome.clicks).toContain("send");
+  expect(outcome.clicks).not.toContain("cost-chip");
+  expect(outcome.clicks).not.toContain("create-collection");
+  expect(outcome.sentValue).toContain("Crystal Nailong laughing");
+  expect(outcome.sentValue).not.toContain("old leftover prompt");
+
+  // 4. Interactive snapshot assigns refs for model self-selection and flow_act can fill + click by ref
+  const snap = await page.evaluate(
+    flowDom.buildInteractiveSnapshotExpression(),
+  );
+  expect(snap.state).toBe("ready");
+  expect(snap.composer.found).toBe(true);
+  expect(snap.composer.ref).toMatch(/^e\d+$/);
+  expect(snap.composer.submitRef).toMatch(/^e\d+$/);
+
+  await page.evaluate(() => {
+    window.__clicks = [];
+    window.__sentValue = "";
+  });
+  const fillRes = await page.evaluate(
+    flowDom.buildDomActExpression({
+      action: "fill",
+      ref: snap.composer.ref,
+      value: "Model chosen custom prompt",
+    }),
+  );
+  expect(fillRes.ok).toBe(true);
+  const clickRes = await page.evaluate(
+    flowDom.buildDomActExpression({
+      action: "click",
+      ref: snap.composer.submitRef,
+    }),
+  );
+  expect(clickRes.ok).toBe(true);
+  expect(await page.evaluate(() => window.__sentValue)).toBe(
+    "Model chosen custom prompt",
+  );
+});

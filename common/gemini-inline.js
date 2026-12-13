@@ -1,7 +1,7 @@
 /* Layout extension for the existing Gemini guest; no session or native API bridge. */
 (() => {
   'use strict';
-  const VERSION='1.2.25';
+  const VERSION='1.2.26';
   const i18n=globalThis.__AGPAI18n;
   const externalURL=globalThis.__AGPA_EXTERNAL_URL__;delete globalThis.__AGPA_EXTERNAL_URL__;
   const icon=globalThis.__AGPA_INLINE_ICON__;
@@ -17,6 +17,7 @@
   }
   globalThis.__AGGeminiInline?.destroy();
   if(!icon||!globalThis.__AGGeminiSwitch)return;
+  const createTools=globalThis.__AGPACreateGeminiTools;delete globalThis.__AGPACreateGeminiTools;
   const WORLD=6731;
   const shortcutFactory=globalThis.__AGPACreateShortcutRules;
   let toggleShortcut=globalThis.__AGPA_TOGGLE_SHORTCUT__;
@@ -83,8 +84,9 @@
     return {visible,docked,prewarmed};
   }
   function installInGuest(settings,createRules,validateExternal){
+    if(location.origin!=='https://gemini.google.com')return {installed:false};
     const rules=createRules();
-    const VERSION='1.2.25';
+    const VERSION='1.2.26';
     const old=globalThis.__agpaInlineReturn;
     if(old?.version===VERSION){old.configure(settings);return old.status();}
     old?.destroy();
@@ -113,21 +115,63 @@
     button.setAttribute('aria-label',current.returnLabel);button.title=current.returnLabel;
     const image=document.createElement('img');image.src=current.icon;image.alt='';image.width=20;image.height=20;
     const label=document.createElement('span');label.textContent='Antigravity';button.append(image,label);
-    const activate=e=>{e.preventDefault();e.stopImmediatePropagation();console.info(current.signal);};
-    const shortcut=e=>{if(rules.matches(e,current.toggleShortcut))activate(e);};
+    const pending=[];
+    function notify(payload){
+      // Antigravity 2.40 wcvBrowser forwards only warn/error console events.
+      // Queue actions inside this isolated world and wake the host with a signal.
+      if(current.nativeView){
+        if(payload.chats!==undefined){
+          const idx=pending.findIndex(item=>item.chats!==undefined);
+          if(idx>=0)pending.splice(idx,1);
+        }else if(payload.title!==undefined){
+          const idx=pending.findIndex(item=>item.title!==undefined);
+          if(idx>=0)pending.splice(idx,1);
+        }
+        if(pending.length>=12)pending.shift();
+        pending.push(payload);
+        console.warn(current.signal);
+        return;
+      }
+      if(payload.tool)console.info(current.signal+':tool:'+payload.tool);
+      else if(payload.url)console.info(current.signal+':external:'+JSON.stringify(payload.url));
+      else if(payload.title!==undefined)console.info(current.signal+':title:'+JSON.stringify(payload.title));
+      else if(payload.chats!==undefined)console.info(current.signal+':chats:'+payload.chats);
+      else console.info(current.signal);
+    }
+    const activate=e=>{e.preventDefault();e.stopImmediatePropagation();notify({back:true});};
+    const shortcut=e=>{
+      if(current.toggleShortcut&&rules.matches(e,current.toggleShortcut))return activate(e);
+      if(!e.isTrusted||e.isComposing||e.repeat||e.shiftKey||e.getModifierState?.('AltGraph'))return;
+      if(!e.altKey&&e.ctrlKey!==e.metaKey&&['f','j'].includes(e.key.toLowerCase())){
+        e.preventDefault();e.stopImmediatePropagation();
+        return notify({tool:e.key.toLowerCase()==='f'?'find':'downloads'});
+      }
+      if(!current.nativeView)return;
+      // Keep navigation local to the Gemini tab, even when the host has its own history.
+      if(e.altKey&&!e.ctrlKey&&!e.metaKey&&['ArrowLeft','ArrowRight'].includes(e.key)){
+        e.preventDefault();e.stopImmediatePropagation();
+        history.go(e.key==='ArrowLeft'?-1:1);
+      }else if(!e.altKey&&((e.key==='F5'&&!e.ctrlKey&&!e.metaKey)||
+        (e.key?.toLowerCase()==='r'&&e.ctrlKey!==e.metaKey))){
+        e.preventDefault();e.stopImmediatePropagation();
+        location.reload();
+      }
+    };
     window.addEventListener('keydown',shortcut,true);
     button.addEventListener('click',activate);
     function externalLink(event){
       if(!event.isTrusted||!([0,1].includes(event.button))||typeof validateExternal!=='function')return;
       const link=event.composedPath().find(node=>node?.tagName==='A'&&node.href);
-      if(!link)return;
+      // Leave explicit downloads (including authenticated attachment redirects)
+      // with the guest's own session and native download policy.
+      if(!link||link.hasAttribute('download'))return;
       const url=validateExternal(link.href);if(!url)return;
       const parsed=new URL(url);
       // Sign-in redirects need the embedded session; other outbound links use
       // the system browser. Button-driven window.open is handled by the daemon.
       if(link.target!=='_blank'&&['https://accounts.google.com','https://consent.google.com'].includes(parsed.origin))return;
       event.preventDefault();event.stopImmediatePropagation();
-      console.info(current.signal+':external:'+JSON.stringify(url));
+      notify({url});
     }
     document.addEventListener('click',externalLink,true);document.addEventListener('auxclick',externalLink,true);
     function parseGuestRgb(color){
@@ -547,7 +591,7 @@
       const serialized=JSON.stringify(snapshot);
       if(serialized===lastReportedChats)return;
       lastReportedChats=serialized;
-      console.info(current.signal+':chats:'+serialized);
+      notify({chats:serialized});
     }
     function loadMoreConversations(){
       if(stopped)return {ok:false};
@@ -793,8 +837,9 @@
       const next=readConversationTitle();
       if(next===lastReportedTitle)return;
       lastReportedTitle=next;
-      console.info(current.signal+':title:'+JSON.stringify(next));
+      notify({title:next});
     }
+    let headerRoot=null;
     function place(){
       if(stopped)return;
       applyRestyle();
@@ -802,8 +847,9 @@
       syncTitle();
       scheduleSyncConversations();
       button.hidden=!!current.hideButton;
-      if(button.hidden){button.remove();return;}
+      if(button.hidden){headerRoot=null;button.remove();return;}
       const target=anchor();
+      headerRoot=target?.closest?.('.top-bar-actions,.signed-out-buttons')||target?.parentElement||null;
       if(target?.parentElement){
         if(button.parentElement!==target.parentElement||button.nextElementSibling!==target)target.before(button);
         if(button.hasAttribute('data-floating'))button.removeAttribute('data-floating');
@@ -855,10 +901,22 @@
       return true;
     }
     window.addEventListener('resize',place);
-    const observer=new MutationObserver(()=>{if(queued||stopped)return;queued=true;queueMicrotask(()=>{queued=false;place();});});
+    const observer=new MutationObserver(records=>{
+      if(queued||stopped)return;
+      const buttonOk=current.hideButton||(button.isConnected&&headerRoot?.isConnected);
+      if(buttonOk&&!records.some(r=>{
+        const el=r.target?.nodeType===1?r.target:r.target?.parentElement;
+        if(!el)return false;
+        if(headerRoot?.contains(el))return true;
+        return !!el.closest?.('header,[role="banner"],.top-bar,.top-bar-actions,.signed-out-buttons,.conversation-title-container,bard-sidenav,mat-sidenav,side-navigation-content,conversations-list,.input-buttons-wrapper-bottom,bard-mode-switcher');
+      }))return;
+      queued=true;queueMicrotask(()=>{queued=false;place();});
+    });
     observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-label','aria-current','aria-selected','class','hidden']});
     globalThis.__agpaInlineReturn={
       version:VERSION,
+      takeAction(){return pending.shift()||null;},
+      takeActions(){return pending.splice(0,pending.length);},
       focusInput,
       openConversation,
       newChat,
@@ -1000,6 +1058,7 @@
       const guestConfig={
         icon,
         signal,
+        nativeView:tracked.hasAttribute('data-agpa-gemini-view'),
         returnLabel:i18n.t('Return to Antigravity'),
         toggleShortcut,
         hideButton:hasTopToggle,
@@ -1020,15 +1079,53 @@
     }catch{installed=false;fallback.hidden=!!document.querySelector('[data-agpa-open-gemini]');}
     finally{busy=false;if(rerun&&!destroyed){rerun=false;queueMicrotask(inject);}}
   }
+  function handleChatsPayload(raw){
+    try{
+      const parsed=typeof raw==='string'?JSON.parse(raw):raw;
+      if(parsed&&Array.isArray(parsed.items)){
+        const cleanItems=parsed.items.slice(0,2000).filter(it=>it&&typeof it.title==='string').map(it=>({
+          id:typeof it.id==='string'?it.id:'',
+          href:typeof it.href==='string'&&it.href.startsWith('https://gemini.google.com/')?it.href:null,
+          title:it.title.slice(0,160),
+          pinned:!!it.pinned,
+          index:Number.isInteger(it.index)?it.index:0
+        }));
+        // Keep previously synced non-empty items if Gemini's drawer temporarily unhydrates
+        // (e.g. during window resize or initial boot), unless the user is signed out.
+        const isReady=!!parsed.ready||cleanItems.length>0||!!parsed.signedOut;
+        const keepPrevious=!cleanItems.length&&!parsed.signedOut&&(!isReady||lastSnapshot.items.length>0);
+        if(isReady){
+          lastRefreshAt=Date.now();
+          globalThis.__AGGeminiSwitch?.markFirstLoadReady?.();
+        }
+        lastSnapshot={
+          signedOut:!!parsed.signedOut,
+          activeId:typeof parsed.activeId==='string'?parsed.activeId:'',
+          items:keepPrevious?lastSnapshot.items:cleanItems,
+          ready:isReady
+        };
+        globalThis.__AGGeminiSidebar?.setSnapshot?.(lastSnapshot);
+      }
+    }catch{}
+  }
   function track(){
     if(destroyed)return;
     const dialog=document.querySelector('[data-agpa-gemini]');
-    const guest=dialog?.querySelector('webview');
-    if(!dialog||!guest)return;
+    const guest=dialog?.querySelector('webview,[data-agpa-gemini-view]');
+    if(!dialog||!guest){
+      if(tracked){
+        for(const remove of unbind)remove();
+        unbind.length=0;tracked=null;installed=false;
+        fallback.remove();
+      }
+      return;
+    }
     if(fallback.parentElement!==dialog)dialog.append(fallback);
     if(tracked===guest)return;
     for(const remove of unbind)remove();unbind.length=0;
     tracked=guest;installed=false;fallback.hidden=false;
+    const tools=createTools?.(guest,dialog,i18n);
+    if(tools)unbind.push(()=>tools.destroy());
     const listen=(type,fn)=>{guest.addEventListener(type,fn);unbind.push(()=>guest.removeEventListener(type,fn));};
     listen('dom-ready',()=>{
       const now=Date.now();
@@ -1057,6 +1154,31 @@
       globalThis.__AGGeminiSidebar?.setSyncing?.(false);
     });
     listen('console-message',event=>{
+      if(guest.hasAttribute('data-agpa-gemini-view')){
+        if(event.message!==signal)return;
+        isolated("location.origin==='https://gemini.google.com' && (globalThis.__agpaInlineReturn?.takeActions?.() ?? globalThis.__agpaInlineReturn?.takeAction())").then(raw=>{
+          if(destroyed||tracked!==guest||!raw)return;
+          const actions=Array.isArray(raw)?raw:[raw];
+          for(const action of actions){
+            if(!action)continue;
+            if(typeof action.title==='string'){
+              globalThis.__AGGeminiOrigin?.setConversationTitle?.(action.title);
+              continue;
+            }
+            if(action.chats!==undefined){
+              handleChatsPayload(action.chats);
+              continue;
+            }
+            if(!dialog.open)continue;
+            if(action.tool){tools?.open(action.tool);continue;}
+            if(action.back){returnToApp();continue;}
+            const url=externalURL(action.url);
+            if(url)Promise.resolve(globalThis.electronNative?.openExternal(url)).catch(()=>{});
+          }
+        }).catch(()=>{});
+        return;
+      }
+      if(event.message.startsWith(signal+':tool:'))return tools?.open(event.message.slice(signal.length+6));
       if(event.message===signal){returnToApp();return;}
       if(event.message.startsWith(signal+':title:')){
         try{if(new URL(guest.getURL()).origin!=='https://gemini.google.com')return;
@@ -1067,31 +1189,7 @@
       }
       if(event.message.startsWith(signal+':chats:')){
         try{if(new URL(guest.getURL()).origin!=='https://gemini.google.com')return;
-          const parsed=JSON.parse(event.message.slice((signal+':chats:').length));
-          if(parsed&&Array.isArray(parsed.items)){
-            const cleanItems=parsed.items.slice(0,2000).filter(it=>it&&typeof it.title==='string').map(it=>({
-              id:typeof it.id==='string'?it.id:'',
-              href:typeof it.href==='string'&&it.href.startsWith('https://gemini.google.com/')?it.href:null,
-              title:it.title.slice(0,160),
-              pinned:!!it.pinned,
-              index:Number.isInteger(it.index)?it.index:0
-            }));
-            // Keep previously synced non-empty items if Gemini's drawer temporarily unhydrates
-            // (e.g. during window resize or initial boot), unless the user is signed out.
-            const isReady=!!parsed.ready||cleanItems.length>0||!!parsed.signedOut;
-            const keepPrevious=!cleanItems.length&&!parsed.signedOut&&(!isReady||lastSnapshot.items.length>0);
-            if(isReady){
-              lastRefreshAt=Date.now();
-              globalThis.__AGGeminiSwitch?.markFirstLoadReady?.();
-            }
-            lastSnapshot={
-              signedOut:!!parsed.signedOut,
-              activeId:typeof parsed.activeId==='string'?parsed.activeId:'',
-              items:keepPrevious?lastSnapshot.items:cleanItems,
-              ready:isReady
-            };
-            globalThis.__AGGeminiSidebar?.setSnapshot?.(lastSnapshot);
-          }
+          handleChatsPayload(event.message.slice((signal+':chats:').length));
         }catch{}
         return;
       }
@@ -1171,7 +1269,9 @@
   refreshTimer=setInterval(()=>{
     if(!destroyed)refreshConversations({force:false}).catch(()=>{});
   },AUTO_REFRESH_INTERVAL_MS);
-  const observer=new MutationObserver(track);observer.observe(document.body,{subtree:true,childList:true});
+  const observer=new MutationObserver(records=>{
+    if(globalThis.__AGPAAffectsRegion?.(records,'[data-agpa-gemini],webview,[data-agpa-gemini-view]')!==false)track();
+  });observer.observe(document.body,{subtree:true,childList:true});
   const scheduleThemeSync=()=>{
     if(destroyed||themeTimer)return;
     themeTimer=setTimeout(()=>{themeTimer=null;inject();},120);
@@ -1274,7 +1374,7 @@
       }
       if(!isTrustedGeminiGuest()){
         const urls={library:'https://gemini.google.com/mystuff',scheduled:'https://gemini.google.com/scheduled',gems:'https://gemini.google.com/gems/view',notebooks:'https://gemini.google.com/app'};
-        if(tracked&&urls[kind]){tracked.src=urls[kind];return true;}
+        if(tracked&&urls[kind]){forceFreshLoad(urls[kind],false);return true;}
         return false;
       }
       try{return !!(await isolated(`globalThis.__agpaInlineReturn?.openQuickLink?.(${JSON.stringify(kind)})`));}

@@ -6,7 +6,7 @@ body:has([data-agpa-gemini][open]) [data-testid="title-menu-bar"] > :not([data-a
 }
 body:has([data-agpa-gemini][open]) [data-agpa-gemini-menu-title] {
   position:absolute;inset:0 auto 0 18px;display:flex;align-items:center;
-  color:var(--muted-foreground,#aaa);font:13px system-ui,sans-serif;white-space:nowrap;
+  color:var(--muted-foreground,#aaa);font-family:inherit;font-size:13px;white-space:nowrap;
 }
 [data-agpa-gemini-pane-title] {display:none}
 body:has([data-agpa-gemini][open]) [data-agpa-native-pane-title],
@@ -15,7 +15,7 @@ body:has([data-agpa-gemini][open]) [data-testid="titlebar-service-announcement-s
 }
 body:has([data-agpa-gemini][open]) [data-agpa-gemini-pane-title] {
   display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;
-  font:500 13px/20px system-ui,-apple-system,sans-serif;
+  font-family:inherit;font-size:13px;font-weight:500;line-height:20px;
   color:var(--foreground,#0a0a0c);white-space:nowrap;overflow:hidden;
   pointer-events:none;user-select:none;
 }

@@ -290,3 +290,295 @@ test("standalone Flow CDP driver sends independent BrowserWindow commands and ge
     await fsp.rm(root, { recursive: true, force: true });
   }
 });
+
+test("flow-image manager supports flow_inspect, flow_act self-driving fallback, error diagnostics, and startup skill sync", async () => {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "agpa-flow-selfdrive-"));
+  const home = path.join(root, "home");
+  const configDir = path.join(root, "config");
+
+  try {
+    const seenActions = [];
+    const mgr = await createFlowImageManager({
+      home,
+      configDir,
+      runtime: "/mock/node",
+      enableIpc: false,
+      invokeRenderer: async (action, args) => {
+        seenActions.push({ action, args });
+        if (action === "generateImage") {
+          return {
+            ok: false,
+            code: "submitNotConfirmed",
+            canSelfDrive: true,
+            message: "Prompt typed but submission not confirmed.",
+            screenshotBase64: TINY_PNG_BASE64,
+            pageSnapshot: {
+              url: "https://flow.google.com/project/1",
+              state: "ready",
+              elements: [{ ref: "e1", tag: "button", text: "Send" }],
+            },
+          };
+        }
+        if (action === "inspect") {
+          return {
+            ok: true,
+            standalone: true,
+            screenshotBase64: TINY_PNG_BASE64,
+            pageSnapshot: {
+              url: "https://flow.google.com/project/1",
+              state: "ready",
+              elements: [
+                { ref: "e1", tag: "textarea", isPrimaryInput: true },
+                { ref: "e2", tag: "button", text: "Send", inComposer: true },
+              ],
+              images: [{ index: 0, width: 2048, height: 2048 }],
+            },
+          };
+        }
+        if (action === "act" && args.action === "click") {
+          return {
+            ok: true,
+            action: "click",
+            target: { found: true, ref: args.ref },
+            pageSnapshot: { state: "ready", hasBusy: true },
+          };
+        }
+        if (action === "act" && args.action === "extract_image") {
+          return {
+            ok: true,
+            action: "extract_image",
+            images: [
+              {
+                mimeType: "image/png",
+                base64: TINY_PNG_BASE64,
+                width: 2048,
+                height: 2048,
+              },
+            ],
+          };
+        }
+        return { ok: false };
+      },
+    });
+
+    await mgr.setEnabled(true);
+
+    // 1. Preset failure returns structured diagnostic + saved screenshot so model can self-drive
+    const failRes = await mgr.handleRpc("tools/call", {
+      name: "flow_generate_image",
+      arguments: { prompt: "Crystal dinosaur" },
+    });
+    assert.equal(failRes.isError, true);
+    const failPayload = JSON.parse(failRes.content[0].text);
+    assert.equal(failPayload.code, "submitNotConfirmed");
+    assert.equal(failPayload.canSelfDrive, true);
+    assert.equal(failPayload.pageSnapshot.elements[0].ref, "e1");
+    assert.ok(failPayload.screenshotPath && fs.existsSync(failPayload.screenshotPath));
+
+    // 2. Model calls flow_inspect -> gets interactive refs + screenshot
+    const inspectRes = await mgr.handleRpc("tools/call", {
+      name: "flow_inspect",
+      arguments: { include_screenshot: true },
+    });
+    assert.equal(inspectRes.isError, undefined);
+    const inspectPayload = JSON.parse(inspectRes.content[0].text);
+    assert.equal(inspectPayload.ok, true);
+    assert.equal(inspectPayload.pageSnapshot.elements[1].ref, "e2");
+    assert.ok(
+      inspectPayload.screenshotPath && fs.existsSync(inspectPayload.screenshotPath),
+    );
+
+    // 3. Model calls flow_act click + extract_image -> saves full-res PNG
+    const clickRes = await mgr.handleRpc("tools/call", {
+      name: "flow_act",
+      arguments: { action: "click", ref: "e2" },
+    });
+    assert.equal(clickRes.isError, undefined);
+    const outPath = path.join(root, "self-driven.png");
+    const extRes = await mgr.handleRpc("tools/call", {
+      name: "flow_act",
+      arguments: { action: "extract_image", image_index: 0, output_path: outPath },
+    });
+    assert.equal(extRes.isError, undefined);
+    const extPayload = JSON.parse(extRes.content[0].text);
+    assert.equal(extPayload.savedPath, outPath);
+    assert.equal(extPayload.width, 2048);
+    assert.equal(fs.existsSync(outPath), true);
+
+    // 4. Reject invalid action safely
+    const badAct = await mgr.handleRpc("tools/call", {
+      name: "flow_act",
+      arguments: { action: "eval_arbitrary_js" },
+    });
+    assert.equal(badAct.isError, true);
+
+    await mgr.close();
+
+    // 5. Startup auto-syncs unmodified SKILL.md when template changes
+    const oldContent = "# outdated skill";
+    const oldHash = require("node:crypto")
+      .createHash("sha256")
+      .update(oldContent)
+      .digest("hex");
+    await fsp.writeFile(mgr.paths.skillFile, oldContent);
+    const stData = JSON.parse(await fsp.readFile(mgr.paths.stateFile, "utf8"));
+    stData.skillHash = oldHash;
+    await fsp.writeFile(mgr.paths.stateFile, JSON.stringify(stData));
+
+    const mgr2 = await createFlowImageManager({
+      home,
+      configDir,
+      runtime: "/mock/node",
+      enableIpc: false,
+    });
+    const refreshedSkill = await fsp.readFile(mgr2.paths.skillFile, "utf8");
+    assert.ok(refreshedSkill.includes("flow_inspect"));
+    assert.ok(refreshedSkill.includes("flow_act"));
+    await mgr2.close();
+  } finally {
+    await fsp.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("standalone Flow CDP driver fails fast with diagnostic snapshot when submission is unconfirmed and uses macOS selectAll command", async () => {
+  const { createStandaloneFlowDriver } = require("../common/flow-window-cdp.cjs");
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "agpa-flow-fastfail-"));
+  const configDir = path.join(root, "config");
+  const profileDir = path.join(root, "profile");
+  await fsp.mkdir(configDir, { recursive: true });
+  await fsp.mkdir(profileDir, { recursive: true });
+  await fsp.writeFile(
+    path.join(profileDir, "DevToolsActivePort"),
+    "9223\n/devtools/browser/1\n",
+  );
+  await fsp.writeFile(
+    path.join(configDir, "macos-native-status.json"),
+    JSON.stringify({
+      version: 1,
+      active: true,
+      flowWindowSupported: true,
+      updatedAt: Date.now(),
+    }),
+  );
+
+  try {
+    const keyCalls = [];
+    const driver = createStandaloneFlowDriver({
+      configDir,
+      profileDir,
+      platform: "darwin",
+      fetcher: async () => ({
+        ok: true,
+        async json() {
+          return [
+            {
+              type: "page",
+              url: "https://flow.google.com/project/fastfail",
+              webSocketDebuggerUrl: "ws://127.0.0.1:9223/devtools/page/FF1",
+            },
+          ];
+        },
+      }),
+      connectCdp: async () => ({
+        async call(method, params) {
+          if (method === "Input.dispatchKeyEvent") {
+            keyCalls.push(params);
+            return {};
+          }
+          if (method === "Page.captureScreenshot") {
+            return { data: TINY_PNG_BASE64 };
+          }
+          if (method.startsWith("Input.")) return {};
+          const expr = params?.expression || "";
+          if (expr.includes("data-agpa-flow-ref")) {
+            return {
+              result: {
+                value: {
+                  url: "https://flow.google.com/project/fastfail",
+                  state: "ready",
+                  elements: [{ ref: "e1", tag: "button", text: "Send" }],
+                },
+              },
+            };
+          }
+          if (expr.includes("needs_human_check")) {
+            return {
+              result: {
+                value: { state: "ready", url: "https://flow.google.com/project/fastfail" },
+              },
+            };
+          }
+          if (expr.includes("already-empty")) {
+            return { result: { value: { ok: true, cleared: false, remaining: 42 } } };
+          }
+          if (expr.includes("naturalWidth >= 128")) {
+            return { result: { value: [] } };
+          }
+          if (expr.includes("scrollIntoView")) {
+            return { result: { value: { found: true, tag: "TEXTAREA", x: 960, y: 700 } } };
+          }
+          if (expr.includes("composerTextLen")) {
+            // Simulate stubborn composer that never clears on click or Enter
+            return {
+              result: {
+                value: {
+                  found: true,
+                  method: "composer-bottom-right",
+                  label: "",
+                  composerTextLen: 120,
+                  hasBusy: false,
+                  x: 1120,
+                  y: 780,
+                },
+              },
+            };
+          }
+          return { result: { value: null } };
+        },
+        close() {},
+      }),
+    });
+
+    const t0 = Date.now();
+    const res = await driver.generateImage({
+      prompt: "Crystal dinosaur",
+      timeoutMs: 60000,
+    });
+    const elapsed = Date.now() - t0;
+
+    assert.equal(res.ok, false);
+    assert.equal(res.code, "submitNotConfirmed");
+    assert.equal(res.canSelfDrive, true);
+    assert.equal(res.screenshotBase64, TINY_PNG_BASE64);
+    assert.equal(res.pageSnapshot.elements[0].ref, "e1");
+    assert.ok(elapsed < 12000, `Expected fast fail (<12s), took ${elapsed}ms`);
+    assert.ok(
+      keyCalls.some(
+        (k) => Array.isArray(k.commands) && k.commands.includes("selectAll"),
+      ),
+      "macOS CDP clear must pass commands:['selectAll']",
+    );
+  } finally {
+    await fsp.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("formatFlowPrompt keeps prompt language instead of prepending English to CJK/Japanese prompts", () => {
+  const { formatFlowPrompt } = require("../common/flow-dom.cjs");
+  assert.equal(
+    formatFlowPrompt({ prompt: "水晶质感奶龙爆笑的3D图", aspectRatio: "1:1" }),
+    "生成图片，比例1:1：水晶质感奶龙爆笑的3D图",
+  );
+  assert.equal(
+    formatFlowPrompt({ prompt: "生成一张水晶质感奶龙爆笑的图片", aspectRatio: "16:9" }),
+    "比例16:9：生成一张水晶质感奶龙爆笑的图片",
+  );
+  assert.equal(
+    formatFlowPrompt({ prompt: "クリスタル風の恐竜キャラクター", aspectRatio: "1:1" }),
+    "画像を生成、アスペクト比1:1：クリスタル風の恐竜キャラクター",
+  );
+  assert.equal(
+    formatFlowPrompt({ prompt: "Glass banana icon", aspectRatio: "1:1" }),
+    "Generate an image, aspect ratio 1:1: Glass banana icon",
+  );
+});

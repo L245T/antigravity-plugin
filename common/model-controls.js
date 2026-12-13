@@ -1,7 +1,7 @@
 /* Unified model/effort controls embedded inside the native model selector panel. */
 (() => {
   "use strict";
-  const VERSION = "1.6.18";
+  const VERSION = "1.6.19";
   let powerSaveEnabled = globalThis.__AGPA_BATTERY_POWER_SAVE__ !== false;
   let powerOnBattery = globalThis.__AGPA_POWER_STATE__?.onBattery === true;
   const isBatteryPowerSave = () => powerSaveEnabled && powerOnBattery;
@@ -3874,7 +3874,7 @@
     background:var(--secondary,#303030)
   }
   .agpa-multi-agent{order:10;display:inline-flex;align-items:center;height:28px;flex:none;border-radius:999px}
-  .agpa-swarm-trigger{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;flex:none;border:0;border-radius:999px;background:transparent;color:inherit;font:14px/1 system-ui;cursor:pointer;transition:background .15s}
+  .agpa-swarm-trigger{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;flex:none;border:0;border-radius:999px;background:transparent;color:inherit;font-family:inherit;font-size:14px;line-height:1;cursor:pointer;transition:background .15s}
   .agpa-mode-icon{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;line-height:1;flex:none}.agpa-mode-icon img{display:block;width:15px;height:15px;object-fit:contain}
   .agpa-swarm-trigger[aria-pressed=false]>span{opacity:.65}.agpa-swarm-trigger:hover,.agpa-swarm-trigger[aria-pressed=true]{background:#e3ad2426}.agpa-swarm-trigger[aria-pressed=true]{box-shadow:inset 0 0 0 1px #e3ad2466}.agpa-swarm-trigger:focus-visible{outline:2px solid var(--primary,#2f75c3)}.agpa-swarm-trigger[aria-busy]{cursor:progress}.agpa-swarm-error{order:50;color:#dc2626;font-size:11px;flex-basis:100%;padding:4px 8px}
   .agpa-multi-agent-arrow{display:inline-flex;align-items:center;justify-content:center;width:20px;height:28px;border:0;border-radius:999px;background:transparent;color:var(--muted-foreground,#71717a);cursor:pointer;padding:0;transition:background .15s,color .15s}
@@ -3883,8 +3883,8 @@
   .agpa-multi-agent-arrow[data-active]{color:#c78b10}
   .agpa-multi-agent-arrow:focus-visible,.agpa-multi-agent-menu button:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:-2px}
   .agpa-multi-agent-menu{position:fixed;inset:auto;margin:0;padding:4px;min-width:144px;border:1px solid var(--border,rgba(10,10,12,.12));border-radius:12px;background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);box-shadow:0 8px 24px rgba(0,0,0,.14)}
-  .agpa-multi-agent-heading{padding:5px 8px 4px;color:var(--muted-foreground,#71717a);font:500 11px/1.35 system-ui,-apple-system,sans-serif}
-  .agpa-multi-agent-menu button{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:8px;background:none;color:var(--foreground,#0a0a0c);font:13px/1.35 system-ui,-apple-system,sans-serif;text-align:start;cursor:pointer}
+  .agpa-multi-agent-heading{padding:5px 8px 4px;color:var(--muted-foreground,#71717a);font-family:inherit;font-size:11px;font-weight:500;line-height:1.35}
+  .agpa-multi-agent-menu button{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:8px;background:none;color:var(--foreground,#0a0a0c);font-family:inherit;font-size:13px;line-height:1.35;text-align:start;cursor:pointer}
   .agpa-multi-agent-menu button:is(:hover,:focus-visible){background:var(--secondary,rgba(10,10,12,.06))}
   .agpa-multi-agent-menu button[aria-checked=true]::after{content:"✓";margin-inline-start:auto;color:var(--primary,#2f75c3);font-weight:600}
   :root[data-agpa-effort-bridge] [role=menu],
