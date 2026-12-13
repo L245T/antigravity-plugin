@@ -2,8 +2,10 @@
 "use strict";
 // Transparent MCP transport to the official engine. Browser tools live upstream.
 const readline = require("node:readline"),
+  crypto = require("node:crypto"),
   { connect } = require("./companion-core.cjs");
 async function main() {
+  const clientId = crypto.randomUUID();
   let connection,
     connecting,
     initialized = false;
@@ -63,7 +65,7 @@ async function main() {
           const p = await transport();
           result = await p.request(
             "rpc",
-            { method: m.method, params: m.params },
+            { method: m.method, params: m.params, clientId },
             240000,
           );
         } catch (err) {
@@ -79,7 +81,7 @@ async function main() {
           const p = await transport();
           result = await p.request(
             "rpc",
-            { method: m.method, params: m.params },
+            { method: m.method, params: m.params, clientId },
             240000,
           );
         }

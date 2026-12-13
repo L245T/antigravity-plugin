@@ -9,6 +9,7 @@ const core = require("./plugin-update-core.cjs"),
   { getPaths } = require("./platform-paths.cjs");
 const run = promisify(execFile);
 const CHECK_INTERVAL = 24 * 60 * 60 * 1000;
+const CROSS_VERSION_NOTICE_ID = "2.40";
 function createUpdater({
   paths = getPaths(),
   current = require("./versions.cjs").suite,
@@ -43,6 +44,10 @@ function createUpdater({
           lastAttempt:
             typeof raw.lastAttempt === "string" ? raw.lastAttempt : null,
           latest: typeof raw.latest === "string" ? raw.latest : null,
+          acknowledgedNotice:
+            typeof raw.acknowledgedNotice === "string"
+              ? raw.acknowledgedNotice
+              : null,
         };
       }
     } catch {}
@@ -87,6 +92,8 @@ function createUpdater({
             : null,
       platform,
       supported: core.isSupportedTarget(platform, arch),
+      crossVersionNoticeAck:
+        prefs.acknowledgedNotice === CROSS_VERSION_NOTICE_ID,
     };
   }
   async function check() {
@@ -150,6 +157,10 @@ function createUpdater({
     }
   }
   async function install(manual = false) {
+    if (manual && prefs.acknowledgedNotice !== CROSS_VERSION_NOTICE_ID) {
+      prefs.acknowledgedNotice = CROSS_VERSION_NOTICE_ID;
+      await persist();
+    }
     if (installing) return status();
     const before = await status();
     if (

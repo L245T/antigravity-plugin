@@ -4,6 +4,16 @@
 
 # 更新日誌
 
+## 1.28.13
+
+- **修正更新提示彈窗獨立置中顯示並消除重複彈窗**：
+  - 將外掛更新、原生重新啟動更新與停用確認彈窗統一獨立掛載至 `document.body`，補上 `data-browser-occluder="true"` 與明確 `position: fixed; inset: 0; margin: auto; height: fit-content;` 置中樣式，解決受 Tailwind `* { margin: 0 }` 影響導致彈窗卡在左上角蓋住 macOS 視窗按鈕的問題。
+  - 於持久化 `updates/preferences.json` 記錄已確認的跨版本提示（`acknowledgedNotice: "2.40"`），確認一次後後續小版本外掛更新直接安裝、不再重複跳出 `2.39 → 2.40+` 提示；同時防止原生「重新啟動以更新」彈窗連點重複觸發。
+- **修正外部瀏覽器多視窗/多任務並行衝突（防互相搶焦點）**：
+  - 為全部 Playwright 擴充功能工作階段預設啟用 `--background`，徹底避免多任務同時操作 Chrome 時互相搶奪視窗焦點與切換分頁。
+  - 調整 `getBrowserSessionContext()` 平行偵測所有 Antigravity 視窗，優先選取目前聚焦/可見視窗並附上 `windowId` 備援，修正多開視窗總是撞進第一個視窗工作階段的問題。
+  - 為每個 `browser-mcp.cjs` 處理程序配置獨立 `clientId`，執行中任務鎖定歸屬防切換視窗劫持；不同活躍 Peer 衝突時自動隔離至獨立引擎、配置全域唯一 `--session-name` 與不同群組顏色（上限提升至 8 並行工作階段）；支援 MCP `_meta` 明確工作階段 ID，同工作階段請求序列執行（跨工作階段維持完全平行），並為共用單執行個體的遠端除錯模式加入並行呼叫佇列。
+
 ## 1.28.12
 
 - **同步上游 `v1.26.0` + `v1.27.0` 與 Antigravity `2.40.0+` 原生 `wcvBrowser` Gemini 支援**：

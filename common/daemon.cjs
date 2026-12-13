@@ -1835,11 +1835,11 @@ async function main() {
     );
     return;
   }
+  let lastFocusedBrowserWindowId = "";
   async function getBrowserSessionContext() {
-    const activeClient = [...clients.values()].find((c) => c.origin);
-    if (!activeClient) return { id: "", title: "" };
-    try {
-      const raw = await activeClient.evaluate(`(() => {
+    const activeClients = [...clients.values()].filter((c) => c.origin);
+    if (!activeClients.length) return { id: "", title: "", windowId: "" };
+    const probeScript = `(() => {
         const generic = /^(Antigravity|Gemini|New Conversation|新建对话|新增對話)$/i;
         const cleanTitle = (value) => String(value || '')
           .replace(/\\s+/g, ' ')
@@ -1872,17 +1872,52 @@ async function main() {
           const docTitle = cleanTitle((document.title || '').replace(/\\s*[-—–|·]\\s*Antigravity$/i, ''));
           if (docTitle && !generic.test(docTitle)) title = docTitle;
         }
-        return JSON.stringify({ id, title });
-      })()`);
-      if (typeof raw === "string") {
-        const parsed = JSON.parse(raw);
-        return {
-          id: typeof parsed?.id === "string" ? parsed.id : "",
-          title: typeof parsed?.title === "string" ? parsed.title : "",
-        };
-      }
-    } catch {}
-    return { id: "", title: "" };
+        return JSON.stringify({
+          id,
+          title,
+          focused: typeof document.hasFocus === 'function' ? document.hasFocus() : false,
+          visible: document.visibilityState !== 'hidden',
+        });
+      })()`;
+    const snapshots = await Promise.all(
+      activeClients.map(async (c) => {
+        try {
+          const raw = await c.evaluate(probeScript);
+          if (typeof raw !== "string") return null;
+          const parsed = JSON.parse(raw);
+          return {
+            windowId: String(c.id || ""),
+            id: typeof parsed?.id === "string" ? parsed.id : "",
+            title: typeof parsed?.title === "string" ? parsed.title : "",
+            focused: parsed?.focused === true,
+            visible: parsed?.visible !== false && !c.hidden,
+          };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const valid = snapshots.filter(Boolean);
+    if (!valid.length) return { id: "", title: "", windowId: "" };
+    const picked =
+      valid.find((s) => s.focused) ||
+      valid.find(
+        (s) =>
+          lastFocusedBrowserWindowId &&
+          s.windowId === lastFocusedBrowserWindowId &&
+          s.visible,
+      ) ||
+      valid.find((s) => s.visible && (s.id || s.title)) ||
+      valid.find((s) => s.visible) ||
+      valid[0];
+    if (picked.focused && picked.windowId) {
+      lastFocusedBrowserWindowId = picked.windowId;
+    }
+    return {
+      id: picked.id,
+      title: picked.title,
+      windowId: picked.windowId,
+    };
   }
   companion = await require("./companion.cjs").createCompanion({
     getSessionContext: getBrowserSessionContext,

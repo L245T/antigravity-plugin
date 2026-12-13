@@ -24,7 +24,7 @@ const SERVER = "antigravity-plugin-browser",
     "yellow",
     "red",
   ]),
-  MAX_PLAYWRIGHT_SESSIONS = 6,
+  MAX_PLAYWRIGHT_SESSIONS = 8,
   RPC = new Set([
     "initialize",
     "ping",
@@ -356,9 +356,12 @@ async function createCompanion({
   let idleTimer = null,
     pendingRequests = 0,
     controlling = false;
-  const playwrightSessions = new Map();
+  const playwrightSessions = new Map(),
+    livePeerIds = new Set(),
+    peerSessionMap = new Map();
   let playwrightMetaEngine = null,
     playwrightColorCursor = 0,
+    debuggerQueue = Promise.resolve(),
     mcpRefreshNeeded = false;
   let component = null,
     npxInfo = null,
@@ -413,6 +416,7 @@ async function createCompanion({
       "-y",
       "@playwright/mcp@latest",
       "--extension",
+      "--background",
       "--cdp-timeout",
       forTest ? "25000" : "180000",
       "--session-name",
@@ -421,7 +425,7 @@ async function createCompanion({
       sessionColor,
     ];
     if (forTest) {
-      args.push("--background", "--close-tabs-on-disconnect");
+      args.push("--close-tabs-on-disconnect");
     } else if (store.settings.playwrightToken) {
       args.push("--resume-session");
     }
@@ -480,6 +484,9 @@ async function createCompanion({
     session.idleTimer = null;
     if (playwrightSessions.get(session.key) === session)
       playwrightSessions.delete(session.key);
+    for (const [pid, key] of [...peerSessionMap.entries()]) {
+      if (key === session.key) peerSessionMap.delete(pid);
+    }
     const prev = session.engine;
     session.engine = null;
     prev?.close();
@@ -489,10 +496,29 @@ async function createCompanion({
       closePlaywrightSession(session);
     }
     playwrightSessions.clear();
+    peerSessionMap.clear();
     const prevMeta = playwrightMetaEngine;
     playwrightMetaEngine = null;
     prevMeta?.close();
     playwrightColorCursor = 0;
+  }
+  function allocateUniqueSessionName(baseName, excludeSession = null) {
+    const used = new Set();
+    for (const s of playwrightSessions.values()) {
+      if (s !== excludeSession && s.sessionName) used.add(s.sessionName);
+    }
+    if (!used.has(baseName)) return baseName;
+    for (let n = 2; n < 100; n++) {
+      const candidate =
+        baseName === "AGY" ? `AGY·#${n}` : `${baseName}·${n}`;
+      if (!used.has(candidate)) return candidate;
+    }
+    return `${baseName}·${Date.now() % 1000}`;
+  }
+  function enqueueWork(chainRef, task) {
+    const run = chainRef.current.then(task, task);
+    chainRef.current = run.catch(() => {});
+    return run;
   }
   function schedulePlaywrightSessionRelease(session) {
     clearTimeout(session.idleTimer);
@@ -519,14 +545,34 @@ async function createCompanion({
       closePlaywrightSession(oldest);
     }
   }
-  async function resolveSessionContext() {
+  async function resolveSessionContext(params) {
+    const meta = params && typeof params === "object" ? params._meta : null;
+    if (meta && typeof meta === "object") {
+      const explicitId = String(
+        meta.conversationId ||
+          meta.sessionId ||
+          meta.threadId ||
+          meta.chatId ||
+          "",
+      ).trim();
+      const explicitTitle = String(
+        meta.conversationTitle || meta.title || "",
+      ).trim();
+      if (explicitId) {
+        return { key: explicitId, title: explicitTitle };
+      }
+    }
     try {
       if (typeof getSessionContext === "function") {
         const ctx = await Promise.resolve(getSessionContext());
         if (ctx && typeof ctx === "object") {
           const title = String(ctx.title || "").trim();
           const id = String(ctx.id || "").trim();
-          return { key: id || title || "default", title };
+          const windowId = String(ctx.windowId || "").trim();
+          return {
+            key: id || (windowId ? `win:${windowId}` : "") || title || "default",
+            title,
+          };
         }
       }
       const label = String(await Promise.resolve(getSessionLabel()) || "").trim();
@@ -658,7 +704,7 @@ async function createCompanion({
       if (!endpoint) verified = false;
     }
   }
-  async function rpc(method, params, { timeout } = {}) {
+  async function rpc(method, params, { timeout, peerId = "" } = {}) {
     if (!store.settings.browserEnabled) throw Error("Browser use is disabled.");
     if (!RPC.has(method)) throw Error("Unsupported browser request.");
     if (method === "tools/call" && params?.name === RELEASE_TOOL.name) {
@@ -737,62 +783,109 @@ async function createCompanion({
           throw Error("Browser connection changed.");
         return result;
       }
-      const ctx = await resolveSessionContext();
+      const ctx = await resolveSessionContext(params);
       if (revision !== generation || !store.settings.browserEnabled)
         throw Error("Browser connection changed.");
-      let session = playwrightSessions.get(ctx.key);
-      const reusedSession = !!session?.engine;
+      let session = null;
+      // 1. If this peer already owns a live session that is currently mid-task, keep it pinned so
+      //    switching Antigravity windows/chats never hijacks an in-flight browser workflow.
+      if (peerId) {
+        const pinnedKey = peerSessionMap.get(peerId);
+        const pinned = pinnedKey ? playwrightSessions.get(pinnedKey) : null;
+        if (pinned && (pinned.pendingRequests > 0 || pinned.key === ctx.key)) {
+          session = pinned;
+        }
+      }
+      // 2. Look up by resolved conversation/window key — but never share a session owned by a
+      //    different live peer (or currently busy with another window's task).
       if (!session) {
-        evictOldestPlaywrightSessionIfNeeded();
-        session = {
-          key: ctx.key,
-          sessionName: formatPlaywrightSessionName(ctx.title),
-          color:
-            PLAYWRIGHT_GROUP_COLORS[
-              playwrightColorCursor++ % PLAYWRIGHT_GROUP_COLORS.length
-            ],
-          engine: null,
-          idleTimer: null,
-          pendingRequests: 0,
-          lastUsedAt: Date.now(),
-        };
-        playwrightSessions.set(ctx.key, session);
-      } else if (ctx.title && session.sessionName === "AGY") {
-        session.sessionName = formatPlaywrightSessionName(ctx.title);
+        const existing = playwrightSessions.get(ctx.key);
+        const conflictWithOtherPeer = Boolean(
+          existing &&
+            peerId &&
+            existing.ownerPeerId &&
+            existing.ownerPeerId !== peerId &&
+            (livePeerIds.has(existing.ownerPeerId) ||
+              existing.pendingRequests > 0 ||
+              !!existing.engine),
+        );
+        if (existing && !conflictWithOtherPeer) {
+          session = existing;
+        } else {
+          const isolatedKey =
+            conflictWithOtherPeer && peerId
+              ? `${ctx.key}::${peerId.slice(0, 8)}`
+              : ctx.key;
+          session = playwrightSessions.get(isolatedKey) || null;
+          if (!session) {
+            evictOldestPlaywrightSessionIfNeeded();
+            const baseName = formatPlaywrightSessionName(ctx.title);
+            session = {
+              key: isolatedKey,
+              sessionName: allocateUniqueSessionName(baseName),
+              color:
+                PLAYWRIGHT_GROUP_COLORS[
+                  playwrightColorCursor++ % PLAYWRIGHT_GROUP_COLORS.length
+                ],
+              ownerPeerId: peerId || "",
+              engine: null,
+              idleTimer: null,
+              pendingRequests: 0,
+              queue: { current: Promise.resolve() },
+              lastUsedAt: Date.now(),
+            };
+            playwrightSessions.set(isolatedKey, session);
+          }
+        }
+      }
+      if (peerId) {
+        session.ownerPeerId = peerId;
+        peerSessionMap.set(peerId, session.key);
+      }
+      if (ctx.title && /^AGY(?:·#\d+)?$/.test(session.sessionName)) {
+        session.sessionName = allocateUniqueSessionName(
+          formatPlaywrightSessionName(ctx.title),
+          session,
+        );
       }
       clearTimeout(session.idleTimer);
       session.idleTimer = null;
       session.lastUsedAt = Date.now();
-      let current = session.engine || spawnPlaywrightSessionEngine(session);
       pendingRequests++;
       session.pendingRequests++;
       let result;
       try {
-        try {
-          result = await current.request(method, params, timeout);
-        } catch (err) {
-          if (
-            reusedSession &&
-            isRecoverableEngineError(err) &&
-            revision === generation &&
-            store.settings.browserEnabled &&
-            !closed
-          ) {
-            if (session.engine === current) session.engine = null;
-            current.close();
-            await inspect(true);
+        result = await enqueueWork(session.queue, async () => {
+          if (revision !== generation || !store.settings.browserEnabled || closed)
+            throw Error("Browser connection changed.");
+          const reusedSession = !!session.engine;
+          let current =
+            session.engine || spawnPlaywrightSessionEngine(session);
+          try {
+            return await current.request(method, params, timeout);
+          } catch (err) {
             if (
-              revision !== generation ||
-              !store.settings.browserEnabled ||
-              !npxInfo
-            )
-              throw Error("Browser connection changed.", { cause: err });
-            current = spawnPlaywrightSessionEngine(session);
-            result = await current.request(method, params, timeout);
-          } else {
+              reusedSession &&
+              isRecoverableEngineError(err) &&
+              revision === generation &&
+              store.settings.browserEnabled &&
+              !closed
+            ) {
+              if (session.engine === current) session.engine = null;
+              current.close();
+              await inspect(true);
+              if (
+                revision !== generation ||
+                !store.settings.browserEnabled ||
+                !npxInfo
+              )
+                throw Error("Browser connection changed.", { cause: err });
+              current = spawnPlaywrightSessionEngine(session);
+              return await current.request(method, params, timeout);
+            }
             throw err;
           }
-        }
+        });
       } catch (err) {
         if (isTimeoutError(err)) {
           closePlaywrightSession(session);
@@ -830,15 +923,16 @@ async function createCompanion({
     }
     clearTimeout(idleTimer);
     idleTimer = null;
-    const reusedEngine = !!engine;
     const wasControlling = controlling;
-    let current = engine || spawnEngine();
     if (method === "tools/call") controlling = true;
     pendingRequests++;
-    let result;
-    try {
+    const runDebugger = async () => {
+      if (revision !== generation || !store.settings.browserEnabled || closed)
+        throw Error("Browser connection changed.");
+      const reusedEngine = !!engine;
+      let current = engine || spawnEngine();
       try {
-        result = await current.request(method, params, timeout);
+        return await current.request(method, params, timeout);
       } catch (err) {
         if (
           reusedEngine &&
@@ -861,21 +955,31 @@ async function createCompanion({
             throw Error("Browser connection changed.", { cause: err });
           current = spawnEngine();
           if (method === "tools/call") controlling = true;
-          result = await current.request(method, params, timeout);
-        } else {
-          throw err;
+          return await current.request(method, params, timeout);
         }
+        throw err;
+      }
+    };
+    let result;
+    try {
+      if (method === "tools/call") {
+        const queued = debuggerQueue.then(runDebugger, runDebugger);
+        debuggerQueue = queued.catch(() => {});
+        result = await queued;
+      } else {
+        result = await runDebugger();
       }
     } catch (err) {
       if (isTimeoutError(err)) {
-        if (engine === current) {
+        if (engine) {
+          const wedged = engine;
           engine = null;
           controlling = false;
           verified = false;
+          wedged.close();
         }
-        current.close();
         changed();
-      } else if (!wasControlling && engine === current) {
+      } else if (!wasControlling && pendingRequests <= 1) {
         controlling = false;
       }
       throw err;
@@ -1004,7 +1108,9 @@ async function createCompanion({
   await fs.writeFile(loc.token, token + "\n", { mode: 0o600 });
   await fs.chmod(loc.token, 0o600);
   const server = net.createServer((socket) => {
+    const socketPeerId = crypto.randomUUID();
     let authenticated = false,
+      activePeerId = socketPeerId,
       p;
     const timer = setTimeout(() => socket.destroy(), 2000);
     p = core.peer(
@@ -1025,11 +1131,23 @@ async function createCompanion({
             )
               throw Error("Unauthorized local connection.");
             authenticated = true;
+            livePeerIds.add(activePeerId);
             clearTimeout(timer);
             result = true;
-          } else if (m.action === "rpc" && typeof m.value?.method === "string")
-            result = await rpc(m.value.method, m.value.params);
-          else throw Error("Unsupported browser request.");
+          } else if (m.action === "rpc" && typeof m.value?.method === "string") {
+            const clientId =
+              typeof m.value.clientId === "string" && m.value.clientId.trim()
+                ? m.value.clientId.trim().slice(0, 64)
+                : socketPeerId;
+            if (clientId !== activePeerId) {
+              livePeerIds.delete(activePeerId);
+              activePeerId = clientId;
+              livePeerIds.add(activePeerId);
+            }
+            result = await rpc(m.value.method, m.value.params, {
+              peerId: activePeerId,
+            });
+          } else throw Error("Unsupported browser request.");
           if (m.id) p.send({ reply: m.id, result });
         } catch (e) {
           if (m.id)
@@ -1044,6 +1162,11 @@ async function createCompanion({
       },
       () => {
         clearTimeout(timer);
+        livePeerIds.delete(activePeerId);
+        for (const s of playwrightSessions.values()) {
+          if (s.ownerPeerId === activePeerId) s.ownerPeerId = "";
+        }
+        peerSessionMap.delete(activePeerId);
         peers.delete(p);
       },
     );

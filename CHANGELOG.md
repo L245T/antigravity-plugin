@@ -4,6 +4,16 @@
 
 # Changelog
 
+## 1.28.13
+
+- **Centered standalone update dialogs & one-time cross-version notice deduplication** (`common/plugin-update-settings.js` `1.2.13`, `common/plugin-update.cjs`):
+  - Mount plugin update, native restart-update, and disable confirmation `<dialog>`s directly on `document.body` with `data-browser-occluder="true"` and explicit `position: fixed; inset: 0; margin: auto; height: fit-content;` centering so Tailwind's `* { margin: 0 }` reset no longer pins modals to the top-left corner over macOS traffic lights.
+  - Persist `acknowledgedNotice` (`"2.40"`) in `updates/preferences.json` once the user confirms a manual plugin update, exposing `crossVersionNoticeAck` so subsequent minor plugin updates install directly without repeating the `2.39 → 2.40+` cross-version prompt; guard rapid double-clicks on the native Restart to Update dialog.
+- **Multi-window & concurrent external browser task isolation** (`common/companion.cjs`, `common/browser-mcp.cjs`, `common/daemon.cjs`):
+  - Enable `--background` by default for all Playwright MCP Bridge sessions so concurrent browser tasks stop stealing Chrome window/tab focus from each other.
+  - Probe all attached Antigravity windows in `getBrowserSessionContext()` and prioritize the focused/visible window (with `windowId` fallback) instead of always reading the oldest window.
+  - Attach a stable per-process `clientId` in `browser-mcp.cjs`, pin in-flight peer tasks so switching windows/chats never hijacks active workflows, isolate colliding peers onto separate engines with globally unique `--session-name` labels and distinct tab-group colors (up to 8 concurrent sessions), support explicit MCP `_meta` session IDs, serialize per-session Playwright calls (while keeping different sessions parallel), and serialize shared Remote Debugging `tools/call` requests.
+
 ## 1.28.12
 
 - **Upstream `v1.26.0` + `v1.27.0` merge & Antigravity `2.40.0+` native `wcvBrowser` Gemini support** (`common/gemini-switch.js` `1.3.0`, `common/gemini-switch.css`, `common/gemini-tools.js`, `common/window-polling.cjs`, `common/renderer-state.cjs`, `common/daemon.cjs`, `common/computer-use-release.cjs`, `common/cache-maintenance.cjs`, `macos/native-controller.cjs`, `windows/native-controller.cjs`):

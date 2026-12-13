@@ -132,10 +132,12 @@ test("DOM changes during plugin disable keep the correct operation state", async
 test("plugin install and native Restart to Update show platform-specific confirmation dialogs before proceeding", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
   await page.route("https://native.test/", (route) =>
     route.fulfill({
-      contentType: "text/html",
+      contentType: "text/html; charset=utf-8",
       body:
+        "<style>*,::before,::after{margin:0;padding:0;box-sizing:border-box}</style>" +
         '<div data-testid="title-menu-bar"><div><button data-testid="title-menu-bar-item">Antigravity</button>' +
         '<div><div><button data-testid="title-menu-bar-option" id="native-restart-btn"><span>Restart to Update</span></button></div></div></div></div>' +
         '<button data-testid="settings-nav-item-App">Application</button><div role="dialog"><div class="p-6"><h2>Application</h2></div></div>',
@@ -158,6 +160,7 @@ test("plugin install and native Restart to Update show platform-specific confirm
     window.installCalls = 0;
     window.nativeRestartClicks = 0;
     window.mockPlatform = "darwin";
+    window.noticeAck = false;
     document
       .getElementById("native-restart-btn")
       .addEventListener("click", () => {
@@ -165,7 +168,10 @@ test("plugin install and native Restart to Update show platform-specific confirm
       });
     window.__agpaPluginUpdate = (raw) => {
       const payload = JSON.parse(raw);
-      if (payload.action === "install") window.installCalls++;
+      if (payload.action === "install") {
+        window.installCalls++;
+        window.noticeAck = true;
+      }
       queueMicrotask(() =>
         window.__AGPluginUpdates.onResult(payload.requestId, true, {
           pluginEnabled: true,
@@ -174,6 +180,7 @@ test("plugin install and native Restart to Update show platform-specific confirm
           available: true,
           automatic: true,
           platform: window.mockPlatform,
+          crossVersionNoticeAck: window.noticeAck,
         }),
       );
     };
@@ -185,7 +192,7 @@ test("plugin install and native Restart to Update show platform-specific confirm
     ),
   );
 
-  // 1. Clicking Install update opens the confirmation dialog first without starting install
+  // 1. Clicking Install update opens the confirmation dialog centered independently on document.body
   const installBtn = page.locator("[data-pu-install]");
   await expect(installBtn).toBeVisible();
   await installBtn.click();
@@ -194,6 +201,22 @@ test("plugin install and native Restart to Update show platform-specific confirm
   await expect(installDialog).toContainText("Cmd+Q");
   await expect(installDialog).toContainText("Antigravity (Customized)");
   expect(await page.evaluate(() => window.installCalls)).toBe(0);
+
+  const installGeometry = await installDialog.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      parentTag: el.parentElement?.tagName,
+      occluder: el.getAttribute("data-browser-occluder"),
+      top: r.top,
+      centerXDiff: Math.abs(r.left + r.width / 2 - window.innerWidth / 2),
+      centerYDiff: Math.abs(r.top + r.height / 2 - window.innerHeight / 2),
+    };
+  });
+  expect(installGeometry.parentTag).toBe("BODY");
+  expect(installGeometry.occluder).toBe("true");
+  expect(installGeometry.top).toBeGreaterThan(60);
+  expect(installGeometry.centerXDiff).toBeLessThanOrEqual(2);
+  expect(installGeometry.centerYDiff).toBeLessThanOrEqual(2);
 
   // Cancel keeps install untouched
   await installDialog.getByRole("button", { name: "取消" }).click();
@@ -213,13 +236,31 @@ test("plugin install and native Restart to Update show platform-specific confirm
   await expect(installDialog).toBeHidden();
   expect(await page.evaluate(() => window.installCalls)).toBe(1);
 
-  // 2. Clicking native Restart to Update intercepts first, then proceeds on Confirm
+  // Subsequent Install clicks skip the already-acknowledged cross-version dialog (no repeat nag)
+  await installBtn.click();
+  await expect(installDialog).toBeHidden();
+  expect(await page.evaluate(() => window.installCalls)).toBe(2);
+
+  // 2. Clicking native Restart to Update intercepts first with a centered dialog, then proceeds on Confirm
   const nativeBtn = page.locator("#native-restart-btn");
   await expect(nativeBtn).toHaveText("重启Antigravity以更新");
   await nativeBtn.click();
   const appDialog = page.locator("[data-pu-app-update-dialog]");
   await expect(appDialog).toBeVisible();
   await expect(appDialog).toContainText("Antigravity (customized)");
+  const appGeometry = await appDialog.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      parentTag: el.parentElement?.tagName,
+      top: r.top,
+      centerXDiff: Math.abs(r.left + r.width / 2 - window.innerWidth / 2),
+      centerYDiff: Math.abs(r.top + r.height / 2 - window.innerHeight / 2),
+    };
+  });
+  expect(appGeometry.parentTag).toBe("BODY");
+  expect(appGeometry.top).toBeGreaterThan(60);
+  expect(appGeometry.centerXDiff).toBeLessThanOrEqual(2);
+  expect(appGeometry.centerYDiff).toBeLessThanOrEqual(2);
   expect(await page.evaluate(() => window.nativeRestartClicks)).toBe(0);
   await page.locator("[data-pu-app-update-confirm]").click();
   await expect(appDialog).toBeHidden();

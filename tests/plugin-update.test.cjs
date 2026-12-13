@@ -430,3 +430,29 @@ test("macOS universal update packages build, verify, and check against L245T/ant
   assert.equal(checked.error, "noRelease");
   updater.close();
 });
+
+test("manual plugin install persists crossVersionNoticeAck across restarts so the notice is not repeated", async (t) => {
+  const f = await installed(t),
+    api = feed(f),
+    configDir = await folder(t);
+  const options = {
+    current: "1.2.2",
+    paths: { configDir, installDir: f.directory },
+    platform: "darwin",
+    arch: "arm64",
+    managed: true,
+    fetcher: api.fetch,
+    dispatch: async () => {},
+  };
+  const first = createUpdater(options);
+  await first.initialize();
+  assert.equal((await first.status()).crossVersionNoticeAck, false);
+  await first.perform("install", true);
+  assert.equal((await first.status()).crossVersionNoticeAck, true);
+  first.close();
+
+  const restarted = createUpdater(options);
+  t.after(() => restarted.close());
+  await restarted.initialize();
+  assert.equal((await restarted.status()).crossVersionNoticeAck, true);
+});

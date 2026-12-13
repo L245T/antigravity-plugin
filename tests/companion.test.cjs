@@ -543,3 +543,123 @@ test("testBrowser reports failure details in Playwright mode and clears status o
   const cleared = await f.broker.perform("setPlaywrightToken", "");
   assert.equal(cleared.browser.testStatus, null);
 });
+
+test("multi-window Playwright tasks stay isolated with --background, unique session names, and per-session serialization without blocking other windows", async (t) => {
+  const inflightBySpawn = new Map();
+  const maxOverlapBySpawn = new Map();
+  let spawnCounter = 0;
+  let sharedCtx = { id: "same-task", title: "调研任务" };
+  let releaseFirst;
+  const firstEntered = new Promise((r) => {
+    releaseFirst = r;
+  });
+  let finishFirst;
+  let spawnIdxForCall = 0;
+
+  const f = await fixture(t, {
+    getSessionContext: async () => sharedCtx,
+    playwrightRequest: async (method, params) => {
+      if (method !== "tools/call") return { tools: [] };
+      const tag = params?.arguments?.tag || "default";
+      const cur = (inflightBySpawn.get(tag) || 0) + 1;
+      inflightBySpawn.set(tag, cur);
+      maxOverlapBySpawn.set(
+        tag,
+        Math.max(maxOverlapBySpawn.get(tag) || 0, cur),
+      );
+      try {
+        if (tag === "win1-first") {
+          releaseFirst();
+          await new Promise((r) => {
+            finishFirst = r;
+          });
+        } else {
+          await new Promise((r) => setTimeout(r, 15));
+        }
+        spawnIdxForCall++;
+        return { content: [{ type: "text", text: `ok:${tag}` }] };
+      } finally {
+        inflightBySpawn.set(tag, (inflightBySpawn.get(tag) || 1) - 1);
+      }
+    },
+  });
+  await f.broker.perform("setupBrowser", true);
+  await f.broker.perform("setConnectionMode", "playwright");
+  await f.broker.perform("setPlaywrightToken", "tok-multi-window");
+
+  // Window 1 starts a long browser call
+  const win1First = f.broker.rpc(
+    "tools/call",
+    { name: "browser_navigate", arguments: { tag: "win1-first" } },
+    { peerId: "peer-window-1" },
+  );
+  await firstEntered;
+
+  // Even while Window 1 is still running AND both resolve identical ctx, Window 2 gets its OWN
+  // separate engine, distinct color, unique session name, and --background (runs in parallel!)
+  const win2Result = await f.broker.rpc(
+    "tools/call",
+    { name: "browser_navigate", arguments: { tag: "win2" } },
+    { peerId: "peer-window-2" },
+  );
+  assert.equal(win2Result.content[0].text, "ok:win2");
+  assert.equal(f.playwrightSpawns.length, 2);
+
+  const [spawn1, spawn2] = f.playwrightSpawns;
+  assert.ok(spawn1.args.includes("--background"));
+  assert.ok(spawn2.args.includes("--background"));
+  const name1 = spawn1.args[spawn1.args.indexOf("--session-name") + 1];
+  const name2 = spawn2.args[spawn2.args.indexOf("--session-name") + 1];
+  const color1 = spawn1.args[spawn1.args.indexOf("--session-color") + 1];
+  const color2 = spawn2.args[spawn2.args.indexOf("--session-color") + 1];
+  assert.equal(name1, "AGY·调研任务");
+  assert.equal(name2, "AGY·调研任务·2");
+  assert.notEqual(color1, color2);
+
+  // If the user switches UI to another conversation while Window 1 is still mid-flight,
+  // Window 1's queued second call stays pinned to Window 1's session (no new spawn, no hijack)
+  sharedCtx = { id: "other-chat", title: "另一个对话" };
+  const win1Second = f.broker.rpc(
+    "tools/call",
+    { name: "browser_click", arguments: { tag: "win1-second" } },
+    { peerId: "peer-window-1" },
+  );
+  // Second call on Window 1 must wait until win1-first completes (serialized within session)
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(f.playwrightSpawns.length, 2);
+  finishFirst();
+  const [r1, r2] = await Promise.all([win1First, win1Second]);
+  assert.equal(r1.content[0].text, "ok:win1-first");
+  assert.equal(r2.content[0].text, "ok:win1-second");
+  assert.equal(f.playwrightSpawns.length, 2);
+  assert.ok(spawnIdxForCall >= 3);
+  void spawnCounter;
+});
+
+test("debugger mode serializes concurrent tools/call requests so tasks never interleave on the shared page", async (t) => {
+  const order = [];
+  let active = 0;
+  let maxActive = 0;
+  const f = await fixture(t, {
+    request: async (method, params) => {
+      if (method !== "tools/call") return {};
+      const label = params?.arguments?.label || "x";
+      active++;
+      maxActive = Math.max(maxActive, active);
+      order.push(`start:${label}`);
+      await new Promise((r) => setTimeout(r, label === "A" ? 35 : 10));
+      order.push(`end:${label}`);
+      active--;
+      return { content: [{ type: "text", text: label }] };
+    },
+  });
+  await f.broker.perform("setupBrowser", true);
+  const [a, b] = await Promise.all([
+    f.broker.rpc("tools/call", { name: "click", arguments: { label: "A" } }),
+    f.broker.rpc("tools/call", { name: "click", arguments: { label: "B" } }),
+  ]);
+  assert.equal(a.content[0].text, "A");
+  assert.equal(b.content[0].text, "B");
+  assert.equal(maxActive, 1);
+  assert.deepEqual(order, ["start:A", "end:A", "start:B", "end:B"]);
+});

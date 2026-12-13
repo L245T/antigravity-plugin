@@ -4,6 +4,16 @@
 
 # 更新日志
 
+## 1.28.13
+
+- **修复更新提示弹窗独立居中显示并消除重复弹窗**：
+  - 将插件更新、原生重启更新与停用确认弹窗统一独立挂载至 `document.body`，补充 `data-browser-occluder="true"` 与显式 `position: fixed; inset: 0; margin: auto; height: fit-content;` 居中规则，解决受 Tailwind `* { margin: 0 }` 影响导致弹窗顶在左上角盖住 macOS 窗口控制按钮的问题。
+  - 在持久化 `updates/preferences.json` 中记录已确认的跨版本提示（`acknowledgedNotice: "2.40"`），确认过一次后后续小版本插件更新直接安装、不再重复弹出 `2.39 → 2.40+` 提示；同时防止原生「重启以更新」弹窗连点重复触发。
+- **修复外部浏览器多窗口/多任务并发冲突（防打架）**：
+  - 为全部 Playwright 扩展会话默认启用 `--background`，彻底避免多任务同时操作 Chrome 时互相抢窗口焦点与激活标签页。
+  - 改造 `getBrowserSessionContext()` 并行探测所有 Antigravity 窗口，优先选用当前聚焦/可见窗口并附带 `windowId` 兜底，修复多开窗口始终撞进第一个窗口会话的问题。
+  - 为每个 `browser-mcp.cjs` 进程分配独立 `clientId`，进行中任务锁定归属防切换窗口劫持；不同活跃 Peer 冲突时自动隔离至独立引擎、分配全局唯一 `--session-name` 与不同分组颜色（上限提升至 8 并发会话）；支持 MCP `_meta` 显式会话 ID，同会话内请求串行（跨会话保持完全并行），并为共享单实例的远程调试模式增加并发调用串行队列。
+
 ## 1.28.12
 
 - **同步上游 `v1.26.0` + `v1.27.0` 与 Antigravity `2.40.0+` 原生 `wcvBrowser` Gemini 支持**：
