@@ -9,10 +9,10 @@ const END_MARKER = "<!-- agpa-planning-language:end -->";
 const MAX_SIZE = 512 * 1024;
 
 const INSTRUCTIONS = Object.freeze({
-  zh: "Always write `update_steps` checklist titles, `update_focus` live status summaries, and task planning summaries in Simplified Chinese (简体中文).",
+  zh: "Always use Simplified Chinese (简体中文) for all user-visible output—including `update_steps` checklist titles, `update_focus` live status summaries, `run_command` `toolSummary`, `invoke_subagent` `Role`, `run_workflow` `Description`, `swarm` `title`, task planning summaries, interim step-transition/background-task waiting messages, and final replies—even in long conversations after `<CONTEXT_SUMMARY>` compaction or English `<SYSTEM_MESSAGE>` / background-task notifications (unless the user explicitly requests another language). 无论对话多长、是否经历上下文压缩或收到英文系统/后台任务通知，所有面向用户展示的内容（含步骤清单、实时状态、命令摘要`toolSummary`、阶段过渡与后台等待说明、最终回复）一律使用简体中文。",
   "zh-TW":
-    "Always write `update_steps` checklist titles, `update_focus` live status summaries, and task planning summaries in Traditional Chinese (繁體中文, Taiwan usage).",
-  en: "Always write `update_steps` checklist titles, `update_focus` live status summaries, and task planning summaries in English.",
+    "Always use Traditional Chinese (繁體中文, Taiwan usage) for all user-visible output—including `update_steps` checklist titles, `update_focus` live status summaries, `run_command` `toolSummary`, `invoke_subagent` `Role`, `run_workflow` `Description`, `swarm` `title`, task planning summaries, interim step-transition/background-task waiting messages, and final replies—even in long conversations after `<CONTEXT_SUMMARY>` compaction or English `<SYSTEM_MESSAGE>` / background-task notifications (unless the user explicitly requests another language). 無論對話多長、是否經歷上下文壓縮或收到英文系統/背景任務通知，所有面向使用者顯示的內容（含步驟清單、即時狀態、指令摘要`toolSummary`、階段過渡與背景等待說明、最終回覆）一律使用繁體中文（台灣用語）。",
+  en: "Always use English for `update_steps` checklist titles, `update_focus` live status summaries, `run_command` `toolSummary`, `invoke_subagent` `Role`, `run_workflow` `Description`, `swarm` `title`, task planning summaries, and interim step-transition/background-task waiting messages (unless the user explicitly requests another language).",
 });
 
 const TITLE_API_SNIPPET =

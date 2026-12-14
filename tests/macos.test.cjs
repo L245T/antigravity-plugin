@@ -279,6 +279,9 @@ test("planning-language global rule updates and cleans up without touching user 
   let text = await fs.readFile(geminiFile, "utf8");
   assert.ok(text.includes("# User Custom Rules"));
   assert.ok(text.includes("Simplified Chinese (简体中文)"));
+  assert.ok(text.includes("`toolSummary`"));
+  assert.ok(text.includes("<CONTEXT_SUMMARY>"));
+  assert.ok(text.includes("<SYSTEM_MESSAGE>"));
   assert.ok(!text.includes("ConversationService/UpdateConversation"));
   assert.ok(!text.includes("conversations` skill"));
 

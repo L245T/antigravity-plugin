@@ -4,6 +4,14 @@
 
 # 更新日志
 
+## 1.28.14
+
+- **修复长对话压缩与后台通知后偶现英文思考/执行链，并汉化后台任务状态后缀**：
+  - 强化全局规划语言规则（`~/.gemini/GEMINI.md`），采用英文精确字段名+中文强制声明的双语锚定，补齐对 Antigravity `2.40+` 新增可见字块的约束——涵盖 `run_command` `toolSummary`、`invoke_subagent` `Role`、`run_workflow` `Description`、`swarm` `title`、步骤过渡进度说明、后台任务等待播报与最终回复，显式要求在长对话经历英文 `<CONTEXT_SUMMARY>` 压缩或 `<SYSTEM_MESSAGE>` 后台唤醒后依然保持中文。
+  - 在 `common/native-i18n.js`（`1.2.12`）步骤动作区补齐后台任务状态后缀汉化（`finished` → `已完成`、`failed` → `已失败`、`timed out` → `已超时`、`canceled` → `已取消`，简繁双语同步支持）。
+- **更新项目 Agent 开发须知（`AGENTS.md`）**：
+  - 补充并固化三语 `CHANGELOG` 与自动 Release Notes 校验、跨平台原生字体对齐、独立弹窗居中与持久化防重复提示、3+1 原版修复退场机制、流式性能守卫与缓存治理、外部浏览器多窗口隔离以及 Google Flow 预制优先+模型自主回退等工程规范。
+
 ## 1.28.13
 
 - **修复更新提示弹窗独立居中显示并消除重复弹窗**：

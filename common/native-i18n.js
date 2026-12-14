@@ -1,7 +1,7 @@
 /* Safe, reversible zh/zh-TW localization for native Antigravity UI chrome. */
 (() => {
   "use strict";
-  const VERSION = "1.2.11";
+  const VERSION = "1.2.12";
   let catalogs = globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   delete globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   if (globalThis.__AGPANativeI18n?.version === VERSION) {
@@ -706,6 +706,28 @@
       const stepPrefix = STEP_ACTION_PREFIX_RE.exec(trimmed);
       if (stepPrefix) {
         return STEP_ACTION_VERBS[stepPrefix[1]][idx] + stepPrefix[2];
+      }
+      const taskSuffix = /^(.+?)\s+(finished|failed|timed out|canceled|cancelled)$/i.exec(
+        trimmed,
+      );
+      if (taskSuffix) {
+        const statusKey = taskSuffix[2].toLowerCase();
+        const suffixMap = {
+          finished: ["已完成", "已完成"],
+          failed: ["已失败", "已失敗"],
+          "timed out": ["已超时", "已逾時"],
+          canceled: ["已取消", "已取消"],
+          cancelled: ["已取消", "已取消"],
+        };
+        const label = suffixMap[statusKey]?.[idx];
+        if (label) {
+          const head = taskSuffix[1].trim();
+          const headPrefix = STEP_ACTION_PREFIX_RE.exec(head);
+          const localizedHead = headPrefix
+            ? STEP_ACTION_VERBS[headPrefix[1]][idx] + headPrefix[2]
+            : head;
+          return `${localizedHead}${label}`;
+        }
       }
     }
     return null;

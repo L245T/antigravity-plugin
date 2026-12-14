@@ -1,6 +1,6 @@
 "use strict";
 module.exports = Object.freeze({
-  suite: "1.28.13",
+  suite: "1.28.14",
   library: "1.3.8",
   workspace: "1.2.8",
   sidebarLayout: "1.0.2",
@@ -20,7 +20,7 @@ module.exports = Object.freeze({
   flowImage: "1.0.6",
   settings: "1.1.24",
   i18n: "1.8.10",
-  nativeI18n: "1.2.11",
+  nativeI18n: "1.2.12",
   nativeWorkarounds: "1.1.8",
   shortcuts: "1.1.0",
   computerUse: "1.5.10",

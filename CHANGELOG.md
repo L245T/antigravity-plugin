@@ -4,6 +4,14 @@
 
 # Changelog
 
+## 1.28.14
+
+- **Prevent English drift in long compacted conversations & localize background-task status suffixes** (`common/planning-language-rule.cjs`, `common/native-i18n.js` `1.2.12`):
+  - Expand the global planning-language rule (`~/.gemini/GEMINI.md`) with bilingual anchoring covering Antigravity `2.40+`'s new user-visible fields and blocks—`run_command` `toolSummary`, `invoke_subagent` `Role`, `run_workflow` `Description`, `swarm` `title`, interim step-transition progress updates, and background-task waiting messages—explicitly reinforcing target-language consistency even after English `<CONTEXT_SUMMARY>` compaction or `<SYSTEM_MESSAGE>` background-task wakeups.
+  - Localize Antigravity `2.40+` native background-task status suffixes (`finished` / `failed` / `timed out` / `canceled`) inside step-action rows in `common/native-i18n.js` for `zh` and `zh-TW`.
+- **Update project engineering guidelines (`AGENTS.md`)**:
+  - Codify recent repository standards covering trilingual `CHANGELOG` + automated Release Notes validation, cross-platform native settings typography, centered standalone modals & persistent notice deduplication, `3+1` native workaround sunsetting, `MutationObserver` performance guards, resource/cache hygiene, multi-window external browser isolation, and Google Flow preset-first + model-driven fallback with user-language prompts.
+
 ## 1.28.13
 
 - **Centered standalone update dialogs & one-time cross-version notice deduplication** (`common/plugin-update-settings.js` `1.2.13`, `common/plugin-update.cjs`):

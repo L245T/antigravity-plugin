@@ -280,6 +280,9 @@ test('native-i18n translates step actions, live thinking timers synchronously, B
   makeNode('Archived Only',{popup:true}),
   makeNode('Manage Antigravity app settings.',{sidebarSplit:true}),
   makeNode('Advanced Settings',{sidebarSplit:true}),
+  makeNode('核查商业收入表 finished',{step:true}),
+  makeNode('Parse workbook failed',{step:true}),
+  makeNode('Build task timed out',{step:true}),
  ];
  let lang='zh';
  const context={
@@ -327,6 +330,9 @@ test('native-i18n translates step actions, live thinking timers synchronously, B
  assert.equal(stepNodes[27].nodeValue,'仅已归档');
  assert.equal(stepNodes[28].nodeValue,'管理Antigravity应用设置。');
  assert.equal(stepNodes[29].nodeValue,'高级设置');
+ assert.equal(stepNodes[30].nodeValue,'核查商业收入表已完成');
+ assert.equal(stepNodes[31].nodeValue,'Parse workbook已失败');
+ assert.equal(stepNodes[32].nodeValue,'Build task已超时');
 
  // Live timer tick via characterData must translate synchronously with zero debounce
  thinkingNode.nodeValue='Thinking for 2s';

@@ -4,6 +4,14 @@
 
 # 更新日誌
 
+## 1.28.14
+
+- **修正長對話壓縮與背景通知後偶現英文思考/執行鏈，並在地化背景任務狀態後綴**：
+  - 強化全域規劃語言規則（`~/.gemini/GEMINI.md`），採用英文精確欄位名稱+繁體中文強制聲明的雙語錨定，補齊對 Antigravity `2.40+` 新增可見區塊的約束——涵蓋 `run_command` `toolSummary`、`invoke_subagent` `Role`、`run_workflow` `Description`、`swarm` `title`、步驟過渡進度說明、背景任務等待播報與最終回覆，明確要求在長對話經歷英文 `<CONTEXT_SUMMARY>` 壓縮或 `<SYSTEM_MESSAGE>` 背景喚醒後仍維持繁體中文。
+  - 於 `common/native-i18n.js`（`1.2.12`）步驟動作區補齊背景任務狀態後綴翻譯（`finished` → `已完成`、`failed` → `已失敗`、`timed out` → `已逾時`、`canceled` → `已取消`）。
+- **更新專案 Agent 開發須知（`AGENTS.md`）**：
+  - 補充並固化三語 `CHANGELOG` 與自動 Release Notes 驗證、跨平台原生字體對齊、獨立彈窗置中與持久化防重複提示、3+1 原版修復退場機制、串流效能守衛與快取治理、外部瀏覽器多視窗隔離以及 Google Flow 預製優先+模型自主接手等工程規範。
+
 ## 1.28.13
 
 - **修正更新提示彈窗獨立置中顯示並消除重複彈窗**：
