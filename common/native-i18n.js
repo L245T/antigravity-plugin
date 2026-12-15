@@ -1,7 +1,7 @@
 /* Safe, reversible zh/zh-TW localization for native Antigravity UI chrome. */
 (() => {
   "use strict";
-  const VERSION = "1.2.12";
+  const VERSION = "1.2.17";
   let catalogs = globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   delete globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   if (globalThis.__AGPANativeI18n?.version === VERSION) {
@@ -94,16 +94,35 @@
     "Message subagent, @ to mention, / for actions",
     "Message subagent, @ to mention",
     "Just now",
+    "just now",
     "No automations yet",
     "No conversations yet",
     "Waiting for user input",
     "Waiting for approval",
+    "Waiting for your approval",
     "Waiting for permission",
     "Waiting for command",
     "Waiting for background task",
     "Waiting for subagent",
+    "Waiting for timer",
     "Running in background",
     "Background task",
+    "Background Tasks",
+    "No background tasks",
+    "Cancel Task",
+    "Overview",
+    "Customize Sections",
+    "Proceeded with",
+    "Artifacts",
+    "Subagents",
+    "Subagent",
+    "Side Questions",
+    "Goals",
+    "Documents",
+    "Links",
+    "Modified Files",
+    "Uploads",
+    "Skills Used",
     "Thinking",
     "Working",
     "Worked",
@@ -267,6 +286,7 @@
     "Collapse",
     "Show more",
     "Show less",
+    "See all",
     "New Automation",
     "Create Automation",
     "Installed",
@@ -290,14 +310,14 @@
     "explored": ["浏览", "瀏覽"],
     "explored file": ["浏览文件", "瀏覽檔案"],
     "explored files": ["浏览文件", "瀏覽檔案"],
-    "explored artifact": ["浏览制品", "瀏覽成品"],
-    "explored artifacts": ["浏览制品", "瀏覽成品"],
+    "explored artifact": ["浏览产物", "瀏覽成品"],
+    "explored artifacts": ["浏览产物", "瀏覽成品"],
     "read file": ["读取文件", "讀取檔案"],
     "read files": ["读取文件", "讀取檔案"],
     "edited file": ["编辑文件", "編輯檔案"],
     "edited files": ["编辑文件", "編輯檔案"],
-    "edited artifact": ["编辑制品", "編輯成品"],
-    "edited artifacts": ["编辑制品", "編輯成品"],
+    "edited artifact": ["编辑产物", "編輯成品"],
+    "edited artifacts": ["编辑产物", "編輯成品"],
     "created file": ["创建文件", "建立檔案"],
     "created files": ["创建文件", "建立檔案"],
     "deleted file": ["删除文件", "刪除檔案"],
@@ -458,8 +478,42 @@
 
     const waitingFor = /^Waiting for\s+(.+)$/.exec(trimmed);
     if (waitingFor) {
+      const timers = /^(\d+)\s+timers?$/i.exec(waitingFor[1]);
+      if (timers) {
+        return isTw
+          ? `等待${timers[1]}個計時器`
+          : `等待${timers[1]}个计时器`;
+      }
       const dur = formatDuration(waitingFor[1], isTw);
       if (dur) return `已等待${dur}`;
+    }
+
+    const tasksRunning = /^(\d+)\s+tasks?\s+running$/i.exec(trimmed);
+    if (tasksRunning) {
+      return isTw
+        ? `${tasksRunning[1]}個背景任務執行中`
+        : `${tasksRunning[1]}个后台任务运行中`;
+    }
+
+    const subagentsRunning = /^(\d+)\s+subagents?\s+running$/i.exec(trimmed);
+    if (subagentsRunning) {
+      return isTw
+        ? `${subagentsRunning[1]}個Subagent執行中`
+        : `${subagentsRunning[1]}个Subagent运行中`;
+    }
+
+    const mixedRunning = /^(\d+)\s+subagents\/tasks\s+running$/i.exec(trimmed);
+    if (mixedRunning) {
+      return isTw
+        ? `${mixedRunning[1]}個Subagent/背景任務執行中`
+        : `${mixedRunning[1]}个Subagent/后台任务运行中`;
+    }
+
+    const subagentsBlocked = /^(\d+)\s+subagents?\s+blocked$/i.exec(trimmed);
+    if (subagentsBlocked) {
+      return isTw
+        ? `${subagentsBlocked[1]}個Subagent待處理`
+        : `${subagentsBlocked[1]}个Subagent待处理`;
     }
 
     if (trimmed === "Thinking for") return "思考中";

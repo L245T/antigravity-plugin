@@ -21,6 +21,7 @@
 面向**macOS（Apple Silicon `arm64`与Intel `x64`）、Linux x86-64与Windows 11 x64**上Google Antigravity桌面应用的开源跨平台增强插件（衍生自[Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin)，现作为独立仓库维护）。使用前需先单独安装官方Antigravity应用——本插件**绝不修改**官方程序包体、代码签名或对话数据库。
 
 > [!NOTE]
+> - **即将发布版本预声明（Upcoming `v1.29.0`）**：当前 `main` 分支已合入 `v1.29.0` 全部源码，包含全新**跨平台独立原生 3D/2D 桌面宠物**（源码位于 [`native/pet/`](native/pet/)，支持 macOS / Windows / Linux 六架构独立可执行文件）、**Google 流光动效与主题色多 Agent / 后台任务顶栏角标**、**独立「桌面宠物」设置页与原生滚动条对齐**、**Google Flow 防空转自动补催**及 **Antigravity `2.40.1+` 兼容与热重载实时状态同步**。目前 macOS 通用二进制已完成签名与 Apple 公证，待 Windows 开源代码签名（用于通过 Windows 11 智能应用控制/SmartScreen）就绪后即正式发布 `v1.29.0` Release；本机开发者已可直接从源码体验。
 > - 全部共享UI增强、三语全链路汉化、Gemini后台预热、Redux MCP检测修复与启动自安装/增量同步均已移植并适配**macOS、Linux与Windows**三端。其中**macOS**已完成实机全量验证，**Linux与Windows**已完成全量自动化单测与CI校验，欢迎在实机环境验证反馈。
 > - 本项目为独立开源项目，与Google无隶属或背书关系。Antigravity与Gemini名称及商标归Google所有，详见[NOTICE](NOTICE.md)。
 
@@ -28,7 +29,7 @@
 
 | 平台 | 使用指南 | 状态 |
 | --- | --- | --- |
-| 🍎 macOS（Apple Silicon `arm64`与Intel `x64`） | [macOS使用指南](macos/README.md) | **已实测通过**(macOS + Antigravity 2.40.0) |
+| 🍎 macOS（Apple Silicon `arm64`与Intel `x64`） | [macOS使用指南](macos/README.md) | **已实测通过**(macOS + Antigravity 2.40.1) |
 | 🐧 Linux x86-64 | [Linux使用指南](linux/README.md) | **已移植并通过单测**（全套共享增强 + `linux/bootstrap.cjs`与`linux/start.sh`） |
 | <img src="assets/logos/windows.svg" width="18" alt="Windows"> Windows 11 x64 | [Windows使用指南](windows/README.md) | **已移植并通过单测**（全套共享增强 + `windows/bootstrap.cjs`与`windows/start.ps1`） |
 
@@ -59,6 +60,8 @@
 | **全链路i18n与原生界面汉化** | 仅插件控件跟随`<html lang>`，无语言选择器且不汉化原生界面 | 原生下拉语言选择（跟随系统/简体中文/繁體中文/English），默认优先系统语言；零闪烁同步直译**885+条Antigravity原生文案**（涵盖2.38/2.39新版**环境/网络密钥/环境变量**、**API密钥**、**Agent表情**、**侧边追问**、**原生Computer Use权限**、实时计时器、40+组步骤动作词、悬停提示、内置`/`与`@`菜单、用量弹窗与插件标签）；拆分**同步Agent规划语言**（零首轮耗时且热重载不丢失）与可选的**自动同步新对话标题**两个独立开关（兼容Windows CRLF） |
 | **缓存治理、内存裁剪与日志轮转** | 无自动清理，缓存与日志长期累积 | 自动定期清理`persist:agpa-gemini`过期HTTP Cache与Code Cache；启动时自动裁剪旧版本`cua-driver`与外部浏览器引擎目录；守护进程启动日志自动截断轮转并消除重复噪音；`transcript`/`viewer`/`library`内存缓存实施LRU封顶与非活跃闲置回收 |
 | **可选原版问题修复与电池省电** | 无 | 跨三端在**设置 → 插件 → 原版兼容与修复**独立提供**修复原版已知界面问题**与**修复原版已知功能问题**可逆开关（逐条分行展示修复清单并遵循[3+1退场策略](docs/NATIVE_WORKAROUNDS.md)）：涵盖macOS大图预览顶栏可点、确认/选择卡收起及发送消息后视口上移空白恢复、侧边栏右键菜单接管（2.39.0仍保持启用）、雪脊右击才显露`隐藏飘雪`（兼容2.39.0 `holiday-frost-dismiss-button`与双节日画布）、排队模式下模型提问（`ask_question`）防误取消与防插队；另在**设置 → 外观**提供**使用电池时启用动画省电**（原生OS电源检测，电池限频30 FPS且失焦静帧暂停） |
+| **独立原生 3D/2D 桌面宠物（`v1.29.0` 预声明）** | 无 | 纯原生零三方依赖独立可执行文件（源码位于 [`native/pet/`](native/pet/)：macOS Swift+Metal 4×MSAA、Windows C++20+D3D11+DirectComposition、Linux C++20+X11/EGL/GLES3）；提供 3 款 Google 四色 3D 原创宠物（星拱灵/流光灵珠/莫比乌斯环）、侧视角↔Gemini 双视角、最多 10 颗顺时针子代理伴星、外接高刷 3D ↔ 离电 2D 像素 0.72s 降维动画与空闲 `0 Draw/s` 休眠、多窗口优先级编排与单窗口常驻完成/审批/报错气泡、独立「设置 → 桌面宠物」原生设置页与热重载中途即时状态同步 |
+| **Google 流光动效与后台任务角标（`v1.29.0` 预声明）** | 无 | 透明 Gemini 流光胶囊（0.3s 持续悬浮触发）、Google Flow 2K 生图状态横幅、顶栏主题色 **Subagent** 与 **后台任务**双角标（基于 `agentStateProvider` 无需展开弹框即可实时检测后台任务数量，激活时持续主题色流光并阻止未结束后台任务时误判会话完成） |
 | **一键热重载、独立三端自动更新与三语文档** | 仅英文文档，更新器指向原仓库 | 独立`L245T/antigravity-plugin`更新器，同时构建`darwin-universal`、`linux-x64`、`win32-x64`更新包；插件更新栏新增**一键热重载**（保留Gemini登录态与窗口快速重载插件/本地源码并自愈运行态与样式）；配齐以简体中文为主的**简体中文 / English / 繁體中文**全套三语文档 |
 
 ## ✨ 核心功能
@@ -72,6 +75,8 @@
 - **本地用量仪表盘、官方状态监控、实时码表与上下文窗口**：新建页居中展示极简**本地用量概览卡片**（6项KPI、正方形活跃热力图、本地化名著换算、矮窗口自动隐藏保留输入框），点击侧边栏**查看用量**直达**完整53周用量仪表盘**（含接入**官方服务状态监控**、筛选联动的模型健康时间线、请求/错误/配额分页，支持标题栏返回关闭，悬停弹出配额浮卡）；输入框左侧提供纯圆环**上下文窗口**指示器（`70%`黄/`90%`红合理预警阈值，支持**接管原生上下文指示器**并自动同步各模型与思考档位上限、保留对话内压缩标记与`#轮次`跳转芯片及一键插入`/compact`）与基于纯文本/最终回复`gen_metadata`的3秒实时`0–110 tok/s`中性动态码表，点击展开**全历史可横向滑动会话统计折线图**（按真实对话轮次`#1..#N`记录，并只读解析本地SQLite路由后真实后端模型名如`gemini-4-neon-r`）；并在每条助手回复操作栏时间戳旁展示`#N`精确对话轮次与单轮任务耗时（悬停查看模型/工具/等待/步数拆解）。[上下文窗口说明](docs/CONTEXT_BUDGET.md)。
 - **离线资料库、项目图标、侧边栏模式与缓存/内存治理**：内置**资料库(Library)**支持图片、PDF、Office、Markdown、音视频、HTML与3D模型纯本地离线预览（[详情](docs/LIBRARY.md)）；支持自定义项目图标/Emoji/颜色（同步覆盖侧边栏、选择器与项目设置文件夹图标）；支持展开、紧凑与悬停展开侧边栏；后台自动执行Gemini磁盘HTTP/Code Cache清理、旧版驱动与浏览器引擎清理、日志轮转降噪及非活跃内存LRU回收。
 - **Google Flow（Nano Banana）共享登录态2K生图**：在**设置 → 插件 → 扩展能力**开启后，自动注册本地MCP（`antigravity-plugin-google-flow`）与Skill路由，引导Agent优先消耗Google Flow额度而非Antigravity生图额度；默认保留用户原语言提示词，复用内置Gemini登录态在独立原生窗口运行，支持预制快速生图并在界面变化或提交异常时自动附带现场快照/截图，交由模型通过`flow_inspect`与`flow_act`自主选控件、等待并拉取2K原图按目标后缀（`.png`/`.jpg`/`.webp`）无损落盘。
+- **独立原生 3D/2D 桌面宠物（Upcoming `v1.29.0`，源码位于 [`native/pet/`](native/pet/)）**：三端纯原生独立可执行文件（macOS [`pet-macos/`](native/pet/pet-macos/) Swift+Metal、Windows [`pet-windows/`](native/pet/pet-windows/) C++20+D3D11、Linux [`pet-linux/`](native/pet/pet-linux/) C++20+X11/GLES3 与共享核心 [`pet-common/`](native/pet/pet-common/)），零三方依赖；内置 3 款 Google 四色 3D 宠物（**星拱灵 / 流光灵珠 / 莫比乌斯环**），支持侧视角↔Gemini 双视角切换、最多 10 颗顺时针子代理伴星、无闪烁连续角速度插值、`>60 tok/s` 高速输出与完整对话轮次结束识别、多窗口状态编排（10 秒跨窗口播报 + 单窗口常驻完成/审批/报错气泡 + 点击拉起主窗口）、外接高刷 3D ↔ 离电 2D 像素 0.72s 降维过渡与 `0 Draw/s` 空闲休眠，并配备独立的原生「**设置 → 桌面宠物**」页面（真实 Metal 渲染外观图标 + 热重载中途即时同步）。
+- **Google 流光动效、主题色后台任务角标与原生体验对齐（Upcoming `v1.29.0`）**：新增透明 Gemini 流光胶囊（0.3s 持续悬浮触发）、Google Flow 生图状态横幅（「正在通过Google Flow生成图片中……」），以及顶栏主题色 **Subagent** 与 **后台任务**双角标（直接订阅 `agentStateProvider` 实时检测运行中后台任务且支持离电节流流光，并阻止存在活跃后台任务时提前结束对话展示）；同步优化右侧悬浮面板视觉与汉化、100% 复用 Antigravity 原生设置滚动条容器、升级 Google Flow 预制动作防纯文字空转自动补催。
 - **独立插件设置面板、动态图标、开机自启、一键热重载与自动更新**：新增**设置 → 插件**独立一级面板集中管理插件更新、Gemini融合总开关、扩展能力与原版修复；支持固定或随视图动态切换的应用与托盘图标（macOS提供单色模板菜单栏图标）、桌面开机自启、**一键热重载**（保留Gemini会话极速重载插件与本地源码并自愈规划语言/样式状态）、三端启动自同步与安全校验更新。[插件更新说明](docs/UPDATES.md)。
 
 ## 📸 界面预览

@@ -16,11 +16,13 @@ test("renderer versions match the daemon's injection guards", () => {
   const scripts = {
     library: "library-ui.js",
     workspace: "workspace-ui.js",
+    rightPanel: "right-panel-ui.js",
     models: "model-ui.js",
     modelControls: "model-controls.js",
     contextBudget: "context-budget.js",
     usageDashboard: "usage-dashboard.js",
     teamworkBadge: "teamwork-badge.js",
+    googleGlow: "google-glow.js",
     appearance: "renderer.js",
     projectPresentation: "project-presentation.js",
     geminiOrigin: "gemini-origin.js",

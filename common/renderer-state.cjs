@@ -73,8 +73,10 @@ function readRendererState() {
       teamworkBadge: globalThis.__AGTeamworkBadge?.version,
       companion: globalThis.__AGCompanion?.version,
       workspace: globalThis.__AGWorkspace?.version,
+      rightPanel: globalThis.__AGRightPanel?.version,
       library: globalThis.__AGLibrary?.version,
       usageDashboard: globalThis.__AGUsageDashboard?.version,
+      googleGlow: globalThis.__AGGoogleGlow?.version,
     },
   };
 }

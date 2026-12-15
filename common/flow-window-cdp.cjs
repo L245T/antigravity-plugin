@@ -310,12 +310,18 @@ function createStandaloneFlowDriver({
     }
   }
 
-  async function submitViaNativeCdp(target, { prompt, aspectRatio, model }) {
-    const finalPrompt = flowDom.formatFlowPrompt({
-      prompt,
-      aspectRatio,
-      model,
-    });
+  async function submitViaNativeCdp(
+    target,
+    { prompt, aspectRatio, model, rawPrompt },
+  ) {
+    const finalPrompt =
+      typeof rawPrompt === "string" && rawPrompt.trim()
+        ? rawPrompt.trim()
+        : flowDom.formatFlowPrompt({
+            prompt,
+            aspectRatio,
+            model,
+          });
     const client = await connectCdp(target.webSocketDebuggerUrl, {
       connectTimeout: 3000,
       requestTimeout: 15000,
@@ -363,7 +369,12 @@ function createStandaloneFlowDriver({
       // Fallback to DOM setter if CDP insertText didn't populate the input
       if (!beforeSubmit?.composerTextLen) {
         const fallback = await evalIn(
-          flowDom.buildSubmitPromptExpression({ prompt, aspectRatio, model }),
+          flowDom.buildSubmitPromptExpression({
+            prompt,
+            aspectRatio,
+            model,
+            rawPrompt,
+          }),
         );
         if (!fallback?.ok) return fallback;
         await sleep(700);
@@ -611,6 +622,12 @@ function createStandaloneFlowDriver({
           flowDom.buildSnapshotImagesExpression(),
           8000,
         ).catch(() => [])) || [];
+      const turnBaseline =
+        (await evalOnTarget(
+          readyTarget,
+          flowDom.buildSnapshotTurnStateExpression(),
+          8000,
+        ).catch(() => null)) || { feedbackCount: 0 };
 
       const submitted = await submitViaNativeCdp(readyTarget, {
         prompt,
@@ -634,14 +651,18 @@ function createStandaloneFlowDriver({
         };
       }
 
-      // Phase 2: poll for newly generated images
+      // Phase 2: poll for newly generated images (with automatic 1-shot nudge & fast-fail on text-only reply)
       let lastPollInfo = null;
+      let feedbackBaseline = Number(turnBaseline.feedbackCount || 0);
+      let idleAfterReplyPolls = 0;
+      let nudgeCount = 0;
       while (Date.now() < deadline) {
         await sleep(1500);
         const st = await inspectTarget();
         if (st.target) readyTarget = st.target;
         if (st.state === "needs_human_check" || st.state === "needs_sign_in") {
           await sendCommand("show");
+          idleAfterReplyPolls = 0;
           continue;
         }
         if (!readyTarget) continue;
@@ -674,6 +695,40 @@ function createStandaloneFlowDriver({
             message: extracted.alertText,
             ...diag,
           };
+        }
+        const repliedWithoutGenerating = Boolean(
+          extracted &&
+            !extracted.hasBusy &&
+            !extracted.hasProgress &&
+            extracted.composerTextLen === 0 &&
+            Number(extracted.feedbackCount || 0) > feedbackBaseline,
+        );
+        if (repliedWithoutGenerating) {
+          idleAfterReplyPolls++;
+          if (idleAfterReplyPolls >= 2) {
+            if (nudgeCount < 1 && deadline - Date.now() > 10000) {
+              nudgeCount++;
+              feedbackBaseline = Number(extracted.feedbackCount || 0);
+              idleAfterReplyPolls = 0;
+              await submitViaNativeCdp(readyTarget, {
+                rawPrompt: flowDom.buildAutoNudgePrompt(prompt),
+              }).catch(() => null);
+              continue;
+            }
+            const diag = await captureDiagnostic(readyTarget, {
+              includeScreenshot: true,
+            });
+            return {
+              ok: false,
+              code: "assistantRepliedWithoutGenerating",
+              canSelfDrive: true,
+              nudged: nudgeCount > 0,
+              message: `Google Flow assistant finished a text reply without starting image generation (nudged=${nudgeCount}, imgCount=${extracted.imgCount ?? 0}). Inspect pageSnapshot/screenshot and use flow_act to follow up.`,
+              ...diag,
+            };
+          }
+        } else {
+          idleAfterReplyPolls = 0;
         }
       }
 

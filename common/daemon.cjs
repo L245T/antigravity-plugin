@@ -54,6 +54,14 @@ const standaloneFlow =
   });
 let flowImage = null;
 const pendingFlowJobs = new Map();
+let activeFlowJobs = 0;
+function broadcastFlowProgress(state) {
+  const serialized = JSON.stringify(state);
+  const expr = `globalThis.__AGFlowImage?.setJobProgress?.(${serialized});`;
+  for (const c of clients.values()) {
+    if (c.origin) c.evaluate(expr).catch(() => {});
+  }
+}
 const { classifyGuestURL } = require("./gemini-origin.cjs");
 const UPDATE_SETTINGS = fs.readFileSync(
   path.join(BASE, "plugin-update-settings.js"),
@@ -71,6 +79,8 @@ const MODEL_CONTROLS = fs.readFileSync(
 );
 const modelControlRules = require("./model-controls.cjs");
 const { createSwarmBridge } = require("./swarm.cjs");
+const petRelease = require("./pet-release.cjs");
+const petBridgeModule = require("./pet-bridge.cjs");
 const CONTEXT_BUDGET = fs.readFileSync(
   path.join(BASE, "context-budget.js"),
   "utf8",
@@ -95,6 +105,11 @@ const WORKSPACE_UI = fs.readFileSync(
   path.join(BASE, "workspace-ui.js"),
   "utf8",
 );
+const RIGHT_PANEL_UI = fs.readFileSync(
+  path.join(BASE, "right-panel-ui.js"),
+  "utf8",
+);
+const GOOGLE_GLOW = fs.readFileSync(path.join(BASE, "google-glow.js"), "utf8");
 const loadViewerBundle =
   require("./viewer-bundle.cjs").createViewerBundleLoader(
     path.join(BASE, "..", "assets", "viewers", "viewers.js"),
@@ -168,7 +183,7 @@ const planningLanguageRule = require("./planning-language-rule.cjs");
 const providerStatus = require("./provider-status.cjs").createMonitor();
 function broadcastPowerState(nextPower) {
   const serialized = JSON.stringify(nextPower);
-  const expr = `globalThis.__AGPA_POWER_STATE__=${serialized};globalThis.__AGNativeWorkarounds?.setPowerState?.(${serialized});globalThis.__AGModelControls?.setPowerState?.(${serialized});`;
+  const expr = `globalThis.__AGPA_POWER_STATE__=${serialized};globalThis.__AGNativeWorkarounds?.setPowerState?.(${serialized});globalThis.__AGModelControls?.setPowerState?.(${serialized});globalThis.__AGGoogleGlow?.setPowerState?.(${serialized});`;
   for (const c of clients.values()) {
     c.evaluate(expr).catch(() => {});
   }
@@ -232,6 +247,7 @@ const pluginControl = require("./plugin-control.cjs").createControl({
     if (enabled) pluginUpdate?.start();
     else pluginUpdate?.close();
     await syncPlanningRule();
+    await desktopPet?.syncFromPrefs?.().catch(() => {});
     for (const c of clients.values()) {
       c.featureState = undefined;
       await c.ensure().catch(() => {});
@@ -276,11 +292,24 @@ const BRAND_ICON =
       .replace('width="120" height="120"', 'width="24" height="24"'),
     "utf8",
   ).toString("base64");
+function readIconDataUrl(name) {
+  try {
+    return (
+      "data:image/png;base64," +
+      fs.readFileSync(iconPath(name)).toString("base64")
+    );
+  } catch {
+    return "";
+  }
+}
 const APP_ICON_ASSETS = {
   antigravity:
     "data:image/png;base64," +
     fs.readFileSync(iconPath("antigravity.png")).toString("base64"),
   gemini: SWITCH_ASSETS.gemini,
+  prism: readIconDataUrl("pet-prism.png"),
+  ferro: readIconDataUrl("pet-ferro.png"),
+  mobius: readIconDataUrl("pet-mobius.png"),
 };
 const versions = require("./versions.cjs");
 const VERSION = versions.suite;
@@ -480,6 +509,7 @@ class Client {
           .windowOpened()
           .catch((e) => log("window.icon_failed", e));
       await this.updateAppState();
+      desktopPet?.poke?.();
     }
   }
   call(method, params = {}) {
@@ -667,6 +697,11 @@ class Client {
         await this.evaluate(
           `(()=>{const module={exports:{}};${FLOW_DOM_CJS};globalThis.__AGPA_FLOW_DOM__=module.exports;})();\n${FLOW_IMAGE}`,
         );
+        if (activeFlowJobs > 0) {
+          await this.evaluate(
+            `globalThis.__AGFlowImage?.setJobProgress?.({active:true});`,
+          ).catch(() => {});
+        }
       }
       if (installed.shortcuts !== versions.shortcuts)
         await this.evaluate(SHORTCUTS);
@@ -729,12 +764,20 @@ class Client {
         await this.evaluate(
           `globalThis.__AGPA_BRAND_ICON__=${JSON.stringify(BRAND_ICON)};globalThis.__AGPA_WORKSPACE__=${JSON.stringify(workspacePreferences.current())};\n${WORKSPACE_UI}`,
         );
+      if (installed.rightPanel !== versions.rightPanel)
+        await this.evaluate(
+          `globalThis.__AGPA_RIGHT_PANEL_ENABLED__=${JSON.stringify(workspacePreferences.current().rightPanelGlass !== false)};\n${RIGHT_PANEL_UI}`,
+        );
       if (installed.library !== versions.library)
         await this.evaluate(
           `globalThis.__AGPA_LIBRARY_ENABLED__=${JSON.stringify(workspacePreferences.current().libraryEnabled)};globalThis.__AGPA_FILTER_LIBRARY__=${libraryRules.filterItems.toString()};globalThis.__AGPA_LIBRARY_PICKER__=${createBrowserPicker.toString()};\n${LIBRARY_UI}`,
         );
       if (installed.usageDashboard !== versions.usageDashboard)
         await this.evaluate(USAGE_DASHBOARD);
+      if (installed.googleGlow !== versions.googleGlow)
+        await this.evaluate(
+          `globalThis.__AGPA_BATTERY_POWER_SAVE__=${JSON.stringify(desktopIcon.getState().batteryPowerSave !== false)};globalThis.__AGPA_POWER_STATE__=${JSON.stringify(powerMonitor.getState())};\n${GOOGLE_GLOW}`,
+        );
       if (data.chromeVersion !== VERSION)
         await this.evaluate(
           `(()=>{let style=document.getElementById('agpa-window-chrome-styles');if(style?.getAttribute('data-version')===${JSON.stringify(VERSION)})return;if(!style){style=document.createElement('style');style.id='agpa-window-chrome-styles';document.head.append(style);}style.textContent=${JSON.stringify(WINDOW_CHROME)};style.setAttribute('data-version',${JSON.stringify(VERSION)});})()`,
@@ -761,7 +804,7 @@ class Client {
    document.body.setAttribute('data-agpa-plugin-disabled','');
    document.querySelector('[data-agpa-gemini][open]')?.close();
    globalThis.__AGHeaderPlacement?.destroy();
-   globalThis.__AGLibrary?.destroy();globalThis.__AGUsageDashboard?.destroy();globalThis.__AGWorkspace?.destroy();
+   globalThis.__AGLibrary?.destroy();globalThis.__AGUsageDashboard?.destroy();globalThis.__AGRightPanel?.destroy();globalThis.__AGWorkspace?.destroy();globalThis.__AGGoogleGlow?.destroy();
    globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGFlowImage?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGComputerUse?.destroy();
    globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGNativeWorkarounds?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();
    await globalThis.__AGGeminiInline?.destroy();
@@ -794,7 +837,9 @@ class Client {
         `globalThis.__AGNativeWorkarounds?.setPowerSaveEnabled?.(${JSON.stringify(state.batteryPowerSave !== false)});` +
         `globalThis.__AGNativeWorkarounds?.setPowerState?.(${JSON.stringify(power)});` +
         `globalThis.__AGModelControls?.setPowerSaveEnabled?.(${JSON.stringify(state.batteryPowerSave !== false)});` +
-        `globalThis.__AGModelControls?.setPowerState?.(${JSON.stringify(power)});`,
+        `globalThis.__AGModelControls?.setPowerState?.(${JSON.stringify(power)});` +
+        `globalThis.__AGGoogleGlow?.setPowerSaveEnabled?.(${JSON.stringify(state.batteryPowerSave !== false)});` +
+        `globalThis.__AGGoogleGlow?.setPowerState?.(${JSON.stringify(power)});`,
     );
   }
   async checkCompatibility(extra = {}) {
@@ -877,6 +922,11 @@ class Client {
         setContextIndicatorOverride: [true, false],
         setFlowImageEnabled: [true, false],
         openFlowWindow: [true],
+        setDesktopPetEnabled: [true, false],
+        setDesktopPetStyle: ["prism", "ferro", "mobius"],
+        setDesktopPetPowerMode: ["auto", "ac", "battery"],
+        installDesktopPet: [true],
+        patDesktopPet: [true],
         refreshPower: [true],
         languageResolved: ["zh", "zh-TW", "en", "de", "es", "fr", "it", "ja"],
         viewChanged: ["antigravity", "gemini"],
@@ -995,7 +1045,7 @@ class Client {
         if (payload.action === "setBatteryPowerSave") {
           const next = await desktopIcon.setBatteryPowerSave(payload.value);
           const serialized = JSON.stringify(payload.value);
-          const expr = `globalThis.__AGPA_BATTERY_POWER_SAVE__=${serialized};globalThis.__AGNativeWorkarounds?.setPowerSaveEnabled?.(${serialized});globalThis.__AGModelControls?.setPowerSaveEnabled?.(${serialized});`;
+          const expr = `globalThis.__AGPA_BATTERY_POWER_SAVE__=${serialized};globalThis.__AGNativeWorkarounds?.setPowerSaveEnabled?.(${serialized});globalThis.__AGModelControls?.setPowerSaveEnabled?.(${serialized});globalThis.__AGGoogleGlow?.setPowerSaveEnabled?.(${serialized});`;
           for (const c of clients.values())
             await c.evaluate(expr).catch(() => {});
           return next;
@@ -1024,6 +1074,29 @@ class Client {
           await flowImage?.openWindow();
           return enrichedAppState();
         }
+        if (payload.action === "setDesktopPetEnabled") {
+          await desktopIcon.setDesktopPet({ enabled: payload.value });
+          await desktopPet.setEnabled(payload.value);
+          return enrichedAppState();
+        }
+        if (payload.action === "setDesktopPetStyle") {
+          await desktopIcon.setDesktopPet({ pet: payload.value });
+          desktopPet.setStyle(payload.value);
+          return enrichedAppState();
+        }
+        if (payload.action === "setDesktopPetPowerMode") {
+          await desktopIcon.setDesktopPet({ powerMode: payload.value });
+          await desktopPet.setPowerMode(payload.value);
+          return enrichedAppState();
+        }
+        if (payload.action === "installDesktopPet") {
+          await desktopPet.reinstall();
+          return enrichedAppState();
+        }
+        if (payload.action === "patDesktopPet") {
+          desktopPet.pat();
+          return enrichedAppState();
+        }
         if (payload.action === "refreshPower") {
           await powerMonitor.refresh();
           return enrichedAppState();
@@ -1033,10 +1106,16 @@ class Client {
           await syncPlanningRule();
           return enrichedAppState();
         }
+        desktopPet.syncView(payload.value === "gemini");
         return desktopIcon.setView(payload.value);
       });
       writeChain = job.catch(() => {});
-      const next = { ...(await job), ...(await flowStatePatch()) };
+      const resolved = await job;
+      const next = {
+        ...resolved,
+        ...(resolved.flowImage ? {} : await flowStatePatch()),
+        ...(resolved.desktopPetStatus ? {} : await desktopPetStatePatch()),
+      };
       for (const c of clients.values())
         await c.updateAppState().catch(() => {});
       await this.evaluate(
@@ -1113,16 +1192,23 @@ class Client {
           "remove",
           "sidebar",
           "libraryEnabled",
+          "rightPanelGlass",
           "viewerBundle",
         ].includes(payload.action)
       )
         throw Error("unavailable");
       let result;
-      if (["sidebar", "libraryEnabled"].includes(payload.action)) {
+      if (
+        ["sidebar", "libraryEnabled", "rightPanelGlass"].includes(
+          payload.action,
+        )
+      ) {
         const job = writeChain.then(() =>
           payload.action === "sidebar"
             ? workspacePreferences.update(payload.value)
-            : workspacePreferences.updateLibrary(payload.value),
+            : payload.action === "rightPanelGlass"
+              ? workspacePreferences.updateRightPanel(payload.value)
+              : workspacePreferences.updateLibrary(payload.value),
         );
         writeChain = job.catch(() => {});
         result = await job;
@@ -1130,7 +1216,7 @@ class Client {
         for (const c of clients.values())
           await c
             .evaluate(
-              `globalThis.__AGWorkspace?.setPreferences(${JSON.stringify(result)});globalThis.__AGLibrary?.setEnabled(${JSON.stringify(result.libraryEnabled)})`,
+              `globalThis.__AGWorkspace?.setPreferences(${JSON.stringify(result)});globalThis.__AGLibrary?.setEnabled(${JSON.stringify(result.libraryEnabled)});globalThis.__AGRightPanel?.setEnabled(${JSON.stringify(result.rightPanelGlass !== false)})`,
             )
             .catch(() => {});
       } else if (!workspacePreferences.current().libraryEnabled)
@@ -1157,13 +1243,13 @@ class Client {
         result = await job;
       }
       await this.evaluate(
-        `globalThis.${["sidebar", "libraryEnabled"].includes(payload.action) ? "__AGWorkspace" : "__AGLibrary"}?.onResult(${JSON.stringify(payload.requestId)},true,${JSON.stringify(result)})`,
+        `globalThis.${["sidebar", "libraryEnabled", "rightPanelGlass"].includes(payload.action) ? "__AGWorkspace" : "__AGLibrary"}?.onResult(${JSON.stringify(payload.requestId)},true,${JSON.stringify(result)})`,
         params.executionContextId,
       );
     } catch (error) {
       if (UUID.test(payload?.requestId || ""))
         await this.evaluate(
-          `globalThis.${["sidebar", "libraryEnabled"].includes(payload.action) ? "__AGWorkspace" : "__AGLibrary"}?.onResult(${JSON.stringify(payload.requestId)},false,{error:${JSON.stringify(["tooLarge", "unsupported"].includes(error.message) ? error.message : "unavailable")}})`,
+          `globalThis.${["sidebar", "libraryEnabled", "rightPanelGlass"].includes(payload.action) ? "__AGWorkspace" : "__AGLibrary"}?.onResult(${JSON.stringify(payload.requestId)},false,{error:${JSON.stringify(["tooLarge", "unsupported"].includes(error.message) ? error.message : "unavailable")}})`,
           params.executionContextId,
         ).catch(() => {});
     }
@@ -1615,72 +1701,496 @@ async function flowStatePatch() {
     return {};
   }
 }
-async function enrichedAppState() {
-  return { ...desktopIcon.getState(), ...(await flowStatePatch()) };
-}
-async function invokeFlowRenderer(action, args = {}) {
-  // Prefer independent native Electron BrowserWindow (sharing persist:agpa-gemini)
-  // whenever native-controller is active, so Google Flow never overlays Antigravity.
-  if (
-    ["open", "status", "generateImage", "inspect", "act"].includes(action) &&
-    (await standaloneFlow.isSupported())
-  ) {
-    return standaloneFlow[action](args);
+function resolvePetSourceDir() {
+  try {
+    const bootstrapCore = require("./bootstrap-core.cjs");
+    const platformKey =
+      platformPaths.platform === "darwin"
+        ? "macos"
+        : platformPaths.platform === "win32"
+          ? "windows"
+          : "linux";
+    return (
+      bootstrapCore.resolveLocalSourceDir({
+        configDir: CONFIG_DIR,
+        runtimeDir: platformPaths.installDir,
+        platformKey,
+      }) || ""
+    );
+  } catch {
+    return "";
   }
-  const activeClient = [...clients.values()].find((c) => c.origin);
-  if (!activeClient) {
+}
+const PET_HOST_PROBE_EXPR = `(() => {
+  const root = document.documentElement;
+  const isDark = Boolean(root?.classList?.contains('dark') || root?.getAttribute('data-theme') === 'dark' || document.body?.classList?.contains('theme-dark'));
+  const switchStatus = globalThis.__AGGeminiSwitch?.status?.() || {};
+  const isGeminiView = Boolean((switchStatus.visible && !switchStatus.docked) || document.body?.classList?.contains('agpa-gemini-active'));
+  const hostFocused = Boolean(document.hasFocus?.() && !document.hidden);
+  const rawKey = String(globalThis.__AGContextBudget?.getActiveKey?.() || '').trim();
+  const pathKey = String(location.pathname || '').trim();
+  const hasConvUuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(rawKey) ||
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(pathKey);
+  const conversationKey = hasConvUuid ? (rawKey && rawKey !== 'default' ? rawKey : pathKey) : '__new__';
+  const projectHeader = (document.querySelector('[data-testid="project-header"]')?.textContent || '').replace(/\\s+/g, ' ').trim();
+  const windowLabel = projectHeader || String(document.title || '').trim();
+  let badgeStatus = globalThis.__AGTeamworkBadge?.status?.() || {};
+  if (!badgeStatus.summary || (badgeStatus.path && pathKey && badgeStatus.path !== pathKey)) {
+    try { globalThis.__AGTeamworkBadge?.refresh?.(); } catch {}
+    badgeStatus = globalThis.__AGTeamworkBadge?.status?.() || {};
+  }
+  const badgeStale = Boolean(badgeStatus.path && pathKey && badgeStatus.path !== pathKey);
+  const subagents = badgeStale ? 0 : (Number(badgeStatus?.summary?.active) || 0);
+  const bgTasks = badgeStale ? 0 : (Number(badgeStatus?.bgSummary?.active) || 0);
+  const idleText = (document.querySelector('[data-testid="idle-status-text"]')?.textContent || '').trim();
+  const vp = document.querySelector('[data-testid="autoscroll-viewport"], [data-testid="conversation-view"]');
+  const approvalCard = document.querySelector('[data-testid="computer-confirmation-card"], [data-testid="plugin-grant-card"]');
+  let hasQuestionOrPermissionBtn = false;
+  if (!approvalCard && vp && hasConvUuid) {
+    const btns = vp.querySelectorAll('button');
+    for (let i = Math.max(0, btns.length - 12); i < btns.length; i++) {
+      const b = btns[i];
+      if (!b || b.disabled || b.closest?.('[data-agpa-context-ui], [data-agpa-team-ui]')) continue;
+      const lbl = (b.textContent || '').trim();
+      const inPromptCard = Boolean(b.closest?.('[data-testid*="permission"], [data-testid*="approval"], [data-testid*="interaction"], [data-testid*="question"]'));
+      if (/^(?:Allow|Allow Once|Always Allow|Approve|允许|仅本次允许|始终允许|同意|批准|允許|僅本次允許|始終允許|核准)$/i.test(lbl) || (inPromptCard && /^(?:Proceed|Submit|继续|提交|繼續)$/i.test(lbl))) {
+        const r = b.getBoundingClientRect?.();
+        if (r && r.width > 0 && r.height > 0) { hasQuestionOrPermissionBtn = true; break; }
+      }
+    }
+  }
+  const hasApprovalText = /(?:approval|blocked|等待你的批准|等待你的核准|待处理|待處理)/i.test(idleText);
+  const hasAttention = Boolean(approvalCard || hasApprovalText || hasQuestionOrPermissionBtn);
+  let agentStatus = null;
+  let agentNotFullyIdle = false;
+  try {
+    const provider = globalThis.__AGPA_TEAMWORK_BADGE__?.findAgentStateProvider?.(document);
+    const agentState = provider?.getState?.();
+    if (agentState && typeof agentState === 'object') {
+      if (agentState.status !== undefined && agentState.status !== null) agentStatus = agentState.status;
+      if (agentState.notFullyIdle === true) agentNotFullyIdle = true;
+    }
+  } catch {}
+  const hasStopBtn = Boolean(
+    document.querySelector('.agy-stop-button, button[aria-label="Stop"], button[aria-label="Stopping\\u2026"], button[aria-label="Stop generating"], button[aria-label="停止"], button[aria-label="停止生成"], button[aria-label="停止中\\u2026"], [data-testid="stop-button"]')
+  );
+  const live = globalThis.__AGContextBudget?.getLiveState?.() || {};
+  const liveSameConv = !live.convKey || !rawKey || live.convKey === rawKey;
+  const liveFresh = Boolean(liveSameConv && live.updatedAt && (Date.now() - live.updatedAt) < 6500);
+  const liveSpeed = liveFresh && Number(live.tokPerSec) > 0 ? Number(live.tokPerSec) : 0;
+  const agentStatusStr = typeof agentStatus === 'string' ? agentStatus.toUpperCase() : '';
+  const agentRunning = agentNotFullyIdle || agentStatus === 2 || agentStatus === 4 || agentStatusStr === 'RUNNING' || agentStatusStr === 'BUSY' || agentStatusStr.includes('RUNNING') || agentStatusStr.includes('BUSY');
+  const agentIdle = !agentRunning && (agentStatus === 1 || agentStatusStr === 'IDLE' || agentStatusStr.endsWith('_IDLE'));
+  const isWorking = agentRunning ? true : agentIdle ? hasStopBtn : Boolean(hasStopBtn || (hasConvUuid && liveSameConv && live.generating));
+  const hasActiveTasks = bgTasks > 0 || /(?:tasks?\\s+running|subagents?\\/tasks?\\s+running|Waiting for[^,]*timer|后台任务运行中|背景任務執行中|计时器|計時器)/i.test(idleText);
+  let hasError = false;
+  let errorStamp = '';
+  let completedTurnCount = 0;
+  let lastTurnFinished = false;
+  let lastTurnStamp = '';
+  if (vp) {
+    const toolbars = [...vp.querySelectorAll('[data-testid="cascade-system-message-toolbar"]')];
+    let lastCompletedBar = null;
+    for (const tb of toolbars) {
+      if (tb.querySelector('[data-testid="idle-status-text"]')) continue;
+      const hasActionRow = Boolean(
+        tb.querySelector('button[aria-label="Good response"], button[aria-label="Copy"], [data-screenshot-volatile], [data-agpa-turn-badge]')
+      );
+      if (!hasActionRow) continue;
+      completedTurnCount++;
+      lastCompletedBar = tb;
+    }
+    const lastToolbar = toolbars[toolbars.length - 1] || null;
+    if (!isWorking && !hasActiveTasks && subagents === 0 && lastToolbar && lastToolbar === lastCompletedBar) {
+      lastTurnFinished = true;
+      const badgeTxt = (lastCompletedBar.querySelector('[data-agpa-turn-badge]')?.textContent || '').trim();
+      const durTxt = (lastCompletedBar.querySelector('[data-agpa-turn-duration]')?.textContent || '').trim();
+      lastTurnStamp = badgeTxt || durTxt || ('count:' + completedTurnCount);
+    }
+    if (!isWorking && lastToolbar) {
+      const lastTurn = lastToolbar.parentElement || vp;
+      const errNode = lastTurn?.querySelector?.('[data-testid*="error-card"], [data-testid="settings-error-messages-card"], [data-status="error"], [data-status="failed"]');
+      if (errNode) {
+        hasError = true;
+        errorStamp = conversationKey + ':' + completedTurnCount + ':' + (errNode.textContent || '').trim().slice(0, 48);
+      }
+    }
+  }
+  const isStreaming = Boolean(isWorking && liveSpeed > 60);
+  const isThinking = Boolean((isWorking && !isStreaming) || hasActiveTasks || subagents > 0);
+  return {
+    conversationKey,
+    windowLabel,
+    isDark,
+    isGeminiView,
+    hostFocused,
+    subagents,
+    hasActiveTasks,
+    hasAttention,
+    hasError,
+    errorStamp,
+    isWorking,
+    isStreaming,
+    isThinking,
+    tokPerSec: isWorking ? liveSpeed : 0,
+    completedTurnCount,
+    lastTurnFinished,
+    lastTurnStamp,
+  };
+})()`;
+const desktopPet = (() => {
+  let pollTimer = null;
+  let polling = false;
+  let installing = false;
+  let installPhase = "";
+  let lastActionError = "";
+  const orchestrator = petBridgeModule.createPetOrchestrator();
+  let ownerClientId = null;
+  const notifyClients = () => {
+    for (const c of clients.values()) {
+      if (c.origin) c.updateAppState().catch(() => {});
+    }
+  };
+  const bridge = petBridgeModule.createPetBridge({
+    platform: platformPaths.platform,
+    onEvent: (msg) => {
+      if (msg.event === "ready") {
+        notifyClients();
+        void pollOnce();
+      }
+    },
+    onPetChanged: async ({ pet }) => {
+      await desktopIcon.setDesktopPet({ pet }).catch(() => {});
+      notifyClients();
+    },
+    onPowerChanged: async ({ tier, manual }) => {
+      if (manual) {
+        await desktopIcon.setDesktopPet({ powerMode: tier }).catch(() => {});
+      }
+      notifyClients();
+    },
+    onUserQuit: async () => {
+      stopPoll();
+      orchestrator.reset();
+      ownerClientId = null;
+      await desktopIcon.setDesktopPet({ enabled: false }).catch(() => {});
+      notifyClients();
+    },
+    onActivateHost: async () => {
+      const target =
+        (ownerClientId && clients.get(ownerClientId)) ||
+        [...clients.values()].find((c) => c.origin && !c.hidden) ||
+        [...clients.values()].find((c) => c.origin) ||
+        null;
+      if (target) {
+        await target.call("Page.bringToFront").catch(() => {});
+        setTimeout(() => {
+          void pollOnce();
+        }, 120).unref?.();
+      }
+    },
+    onFallback: () => {
+      stopPoll();
+      notifyClients();
+    },
+    onExit: ({ expected }) => {
+      if (!expected) {
+        stopPoll();
+        notifyClients();
+      }
+    },
+    log,
+  });
+  function stopPoll() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+  async function pollOnce() {
+    if (polling || stopping || !bridge.status().running) return;
+    polling = true;
+    try {
+      const entries = [];
+      for (const [clientId, client] of clients.entries()) {
+        if (!client.origin) continue;
+        const snap = await client
+          .evaluate(PET_HOST_PROBE_EXPR)
+          .catch(() => null);
+        if (!snap || typeof snap !== "object") continue;
+        entries.push({ windowId: clientId, snapshot: snap });
+      }
+      if (!entries.length) return;
+      const derived = orchestrator.reconcile(entries, Date.now());
+      ownerClientId = derived.ownerWindowId;
+      bridge.sync(derived);
+    } finally {
+      polling = false;
+    }
+  }
+  function startPoll() {
+    if (pollTimer) return;
+    pollTimer = setInterval(() => {
+      void pollOnce();
+    }, 900);
+    pollTimer.unref?.();
+    void pollOnce();
+  }
+  async function ensureBinary({ forceInstall = false } = {}) {
+    const sourceDir = resolvePetSourceDir();
+    if (!forceInstall) {
+      const found = await petRelease.findLocalBinary({
+        configDir: CONFIG_DIR,
+        platform: platformPaths.platform,
+        arch: process.arch,
+        runtimeDir: platformPaths.installDir,
+        sourceDir,
+      });
+      if (found) return found;
+    }
+    installing = true;
+    installPhase = "download";
+    lastActionError = "";
+    notifyClients();
+    try {
+      const installed = await petRelease.install(CONFIG_DIR, {
+        platform: platformPaths.platform,
+        arch: process.arch,
+        runtimeDir: platformPaths.installDir,
+        sourceDir,
+        onProgress: ({ phase }) => {
+          if (phase && phase !== installPhase) {
+            installPhase = phase;
+            notifyClients();
+          }
+        },
+      });
+      return installed;
+    } finally {
+      installing = false;
+      installPhase = "";
+      notifyClients();
+    }
+  }
+  async function syncFromPrefs() {
+    const pref = desktopIcon.getState().desktopPet || {
+      enabled: true,
+      pet: "prism",
+      powerMode: "auto",
+    };
+    const shouldRun = Boolean(
+      pluginControl.enabled && pref.enabled && !stopping,
+    );
+    if (!shouldRun) {
+      stopPoll();
+      await bridge.stop();
+      return;
+    }
+    if (!petRelease.assetFor(platformPaths.platform, process.arch)) {
+      lastActionError = "Unsupported desktop pet platform.";
+      return;
+    }
+    try {
+      lastActionError = "";
+      const bin = await ensureBinary();
+      if (stopping || !pluginControl.enabled) return;
+      if (!bridge.status().running) {
+        orchestrator.reset();
+        ownerClientId = null;
+        await bridge.start({
+          binaryPath: bin.file,
+          pet: pref.pet,
+          powerMode: pref.powerMode,
+        });
+      } else {
+        bridge.setPet(pref.pet);
+        await bridge.setPowerMode(pref.powerMode);
+      }
+      startPoll();
+    } catch (error) {
+      lastActionError = error?.message || String(error);
+      log("pet.start_failed", error);
+      notifyClients();
+    }
+  }
+  async function setEnabled(enabled) {
+    lastActionError = "";
+    if (enabled) bridge.clearErrors();
+    await syncFromPrefs();
+    notifyClients();
+  }
+  function setStyle(pet) {
+    bridge.setPet(pet);
+    notifyClients();
+  }
+  async function setPowerMode(mode) {
+    await bridge.setPowerMode(mode);
+    notifyClients();
+  }
+  async function reinstall() {
+    lastActionError = "";
+    bridge.clearErrors();
+    stopPoll();
+    await bridge.stop();
+    await ensureBinary({ forceInstall: true });
+    await syncFromPrefs();
+    notifyClients();
+  }
+  function pat() {
+    return bridge.pat();
+  }
+  function syncView(isGemini) {
+    if (bridge.status().running) {
+      bridge.sync({ geminiView: Boolean(isGemini) });
+    }
+  }
+  async function status() {
+    const asset = petRelease.assetFor(platformPaths.platform, process.arch);
+    const found = asset
+      ? await petRelease
+          .findLocalBinary({
+            configDir: CONFIG_DIR,
+            platform: platformPaths.platform,
+            arch: process.arch,
+            runtimeDir: platformPaths.installDir,
+            sourceDir: resolvePetSourceDir(),
+          })
+          .catch(() => null)
+      : null;
+    const b = bridge.status();
     return {
-      ok: false,
-      code: "noWindow",
-      message: "No active Antigravity window is attached.",
+      supported: Boolean(asset),
+      installed: Boolean(found),
+      binarySource: found?.source || "",
+      version: found?.version || petRelease.VERSION,
+      installing,
+      installPhase,
+      running: b.running,
+      ready: b.ready,
+      pet: b.pet,
+      powerMode: b.powerMode,
+      powerTier: b.powerTier,
+      state: b.state,
+      subagents: b.subagents,
+      fallbackReason: b.fallbackReason,
+      error: lastActionError || b.lastError || "",
     };
   }
-  if (
-    (await activeClient.evaluate("globalThis.__AGFlowImage?.version")) !==
-    versions.flowImage
-  ) {
-    await activeClient.evaluate(
-      `(()=>{const module={exports:{}};${FLOW_DOM_CJS};globalThis.__AGPA_FLOW_DOM__=module.exports;})();\n${FLOW_IMAGE}`,
-    );
+  function poke() {
+    if (bridge.status().running) {
+      void pollOnce();
+    }
   }
-  if (action === "generateImage" || action === "inspect" || action === "act") {
-    const jobId = require("node:crypto").randomUUID();
-    const defaultMs = action === "generateImage" ? 150000 : 45000;
-    const timeoutMs = Math.max(
-      20000,
-      Math.min(200000, (Number(args?.timeoutMs) || defaultMs) + 15000),
-    );
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        pendingFlowJobs.delete(jobId);
-        resolve({
-          ok: false,
-          code: "timeout",
-          message: "Timed out waiting for Google Flow response.",
-        });
-      }, timeoutMs);
-      pendingFlowJobs.set(jobId, { resolve, timer });
-      activeClient
-        .evaluate(
-          `(()=>{const fn=globalThis.__AGFlowImage?.[${JSON.stringify(action)}];if(typeof fn!=='function'){globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result:{ok:false,code:'unavailable',message:'Flow UI unavailable.'}}));return false;}Promise.resolve(fn(${JSON.stringify(args)})).then(result=>globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result})),err=>globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result:{ok:false,code:'operationFailed',message:err?.message||'Flow operation failed.'}})));return true;})()`,
-        )
-        .catch((err) => {
-          const pending = pendingFlowJobs.get(jobId);
-          if (pending) {
-            pendingFlowJobs.delete(jobId);
-            clearTimeout(pending.timer);
-            pending.resolve({
-              ok: false,
-              code: "disconnected",
-              message: err?.message || "Antigravity window disconnected.",
-            });
-          }
-        });
-    });
+  async function close() {
+    stopPoll();
+    await bridge.stop();
   }
-  return activeClient.evaluate(
-    `globalThis.__AGFlowImage?.[${JSON.stringify(action)}]?.(${JSON.stringify(args)})`,
-  );
+  return {
+    syncFromPrefs,
+    setEnabled,
+    setStyle,
+    setPowerMode,
+    reinstall,
+    pat,
+    syncView,
+    poke,
+    status,
+    close,
+  };
+})();
+async function desktopPetStatePatch() {
+  try {
+    return { desktopPetStatus: await desktopPet.status() };
+  } catch {
+    return {};
+  }
+}
+async function enrichedAppState() {
+  return {
+    ...desktopIcon.getState(),
+    ...(await flowStatePatch()),
+    ...(await desktopPetStatePatch()),
+  };
+}
+async function invokeFlowRenderer(action, args = {}) {
+  const trackProgress = action === "generateImage";
+  if (trackProgress) {
+    activeFlowJobs++;
+    broadcastFlowProgress({ active: true });
+  }
+  try {
+    // Prefer independent native Electron BrowserWindow (sharing persist:agpa-gemini)
+    // whenever native-controller is active, so Google Flow never overlays Antigravity.
+    if (
+      ["open", "status", "generateImage", "inspect", "act"].includes(action) &&
+      (await standaloneFlow.isSupported())
+    ) {
+      return await standaloneFlow[action](args);
+    }
+    const activeClient = [...clients.values()].find((c) => c.origin);
+    if (!activeClient) {
+      return {
+        ok: false,
+        code: "noWindow",
+        message: "No active Antigravity window is attached.",
+      };
+    }
+    if (
+      (await activeClient.evaluate("globalThis.__AGFlowImage?.version")) !==
+      versions.flowImage
+    ) {
+      await activeClient.evaluate(
+        `(()=>{const module={exports:{}};${FLOW_DOM_CJS};globalThis.__AGPA_FLOW_DOM__=module.exports;})();\n${FLOW_IMAGE}`,
+      );
+    }
+    if (
+      action === "generateImage" ||
+      action === "inspect" ||
+      action === "act"
+    ) {
+      const jobId = require("node:crypto").randomUUID();
+      const defaultMs = action === "generateImage" ? 150000 : 45000;
+      const timeoutMs = Math.max(
+        20000,
+        Math.min(200000, (Number(args?.timeoutMs) || defaultMs) + 15000),
+      );
+      return await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          pendingFlowJobs.delete(jobId);
+          resolve({
+            ok: false,
+            code: "timeout",
+            message: "Timed out waiting for Google Flow response.",
+          });
+        }, timeoutMs);
+        pendingFlowJobs.set(jobId, { resolve, timer });
+        activeClient
+          .evaluate(
+            `(()=>{const fn=globalThis.__AGFlowImage?.[${JSON.stringify(action)}];if(typeof fn!=='function'){globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result:{ok:false,code:'unavailable',message:'Flow UI unavailable.'}}));return false;}Promise.resolve(fn(${JSON.stringify(args)})).then(result=>globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result})),err=>globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result:{ok:false,code:'operationFailed',message:err?.message||'Flow operation failed.'}})));return true;})()`,
+          )
+          .catch((err) => {
+            const pending = pendingFlowJobs.get(jobId);
+            if (pending) {
+              pendingFlowJobs.delete(jobId);
+              clearTimeout(pending.timer);
+              pending.resolve({
+                ok: false,
+                code: "disconnected",
+                message: err?.message || "Antigravity window disconnected.",
+              });
+            }
+          });
+      });
+    }
+    return await activeClient.evaluate(
+      `globalThis.__AGFlowImage?.[${JSON.stringify(action)}]?.(${JSON.stringify(args)})`,
+    );
+  } finally {
+    if (trackProgress) {
+      activeFlowJobs = Math.max(0, activeFlowJobs - 1);
+      if (activeFlowJobs === 0) broadcastFlowProgress({ active: false });
+    }
+  }
 }
 const HOT_RELOAD_EXIT_CODE = 75;
 async function syncLocalSourceIfPresent() {
@@ -1765,7 +2275,7 @@ async function hotReloadPlugin() {
   log("service.hot_reloading");
   await syncLocalSourceIfPresent();
   // Preserve open Gemini session, webview, i18n, and active plugin settings page while letting other renderer modules re-inject cleanly.
-  const preserveGeminiExpr = `(()=>{if(globalThis.__AGPA_RELOAD_HANDOFF__)return true;globalThis.__AGPA_STARTUP_APPLIED__=true;if(globalThis.__AGSettingsNavigation?.isOpen?.('plugin'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='plugin';else if(globalThis.__AGSettingsNavigation?.isOpen?.('computer'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='computer';const entries=[];for(const key of ['__AGGeminiInline','__AGGeminiSwitch','__AGGeminiOrigin','__AGGeminiSidebar','__AGPAI18n']){const api=globalThis[key];if(!api)continue;const original=api.destroy;const wrapper=function(){api.destroy=original;};entries.push({api,original,wrapper});api.destroy=wrapper;}globalThis.__AGPA_RELOAD_HANDOFF__=entries;return true})()`;
+  const preserveGeminiExpr = `(()=>{if(globalThis.__AGPA_RELOAD_HANDOFF__)return true;globalThis.__AGPA_STARTUP_APPLIED__=true;if(globalThis.__AGSettingsNavigation?.isOpen?.('plugin'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='plugin';else if(globalThis.__AGSettingsNavigation?.isOpen?.('computer'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='computer';else if(globalThis.__AGSettingsNavigation?.isOpen?.('pet'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='pet';const entries=[];for(const key of ['__AGGeminiInline','__AGGeminiSwitch','__AGGeminiOrigin','__AGGeminiSidebar','__AGPAI18n']){const api=globalThis[key];if(!api)continue;const original=api.destroy;const wrapper=function(){api.destroy=original;};entries.push({api,original,wrapper});api.destroy=wrapper;}globalThis.__AGPA_RELOAD_HANDOFF__=entries;return true})()`;
   await Promise.allSettled(
     [...clients.values()].map((c) =>
       c.evaluate(preserveGeminiExpr).catch(() => {}),
@@ -1799,6 +2309,7 @@ async function shutdown(exitCode = 0) {
     ]);
   await bounded(companion?.close(), 2000);
   await bounded(flowImage?.close(), 2000);
+  await bounded(desktopPet?.close(), 1800);
   await bounded(writeChain, 2000);
   await bounded(
     Promise.allSettled([...clients.values()].map((c) => c.destroy())),
@@ -1992,6 +2503,7 @@ async function main() {
   await pluginUpdate.ready();
   powerMonitor.start();
   if (pluginControl.enabled) {
+    void desktopPet.syncFromPrefs().catch((e) => log("pet.init_failed", e));
     pluginUpdate.start();
     pluginUpdate
       .status()

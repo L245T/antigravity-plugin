@@ -373,11 +373,476 @@ test('scanSubagents falls back to Overview DOM with overflow toggle, distinguish
   assert.equal(workerList.length, 0);
 });
 
-test('teamwork-badge uses high-contrast light default and dark mode override colors', () => {
-  assert.ok(script.includes('color: #6d28d9;'), 'light mode badge uses high-contrast deep violet text');
+test('scanBackgroundTasks detects active background tasks from Redux store and DOM panels', () => {
+  const parentId = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+  const fakeStore = {
+    getState: () => ({
+      backgroundTasks: {
+        tasks: {
+          t1: {
+            id: 't1',
+            conversationId: parentId,
+            title: '运行全量单测与构建',
+            status: 'running',
+            kind: 'shell'
+          },
+          t2: {
+            id: 't2',
+            conversationId: parentId,
+            title: '已完成的历史命令',
+            status: 'completed',
+            kind: 'shell'
+          },
+          t3: {
+            id: 't3',
+            conversationId: 'other-conv',
+            title: '其他会话的任务',
+            status: 'running'
+          }
+        }
+      }
+    })
+  };
+  const rootEl = {
+    __reactContainer$test: {
+      memoizedProps: { value: { store: fakeStore } },
+      child: null,
+      sibling: null,
+      return: null
+    }
+  };
+  const reduxRoot = {
+    defaultView: { location: { pathname: `/c/${parentId}`, hash: '', search: '' } },
+    getElementById: id => (id === 'root' ? rootEl : null),
+    querySelector: () => null,
+    querySelectorAll: () => []
+  };
+
+  const reduxTasks = rules.scanBackgroundTasks(reduxRoot);
+  const reduxSummary = rules.backgroundTaskSummaryFor(reduxTasks);
+  assert.equal(reduxSummary.active, 1);
+  assert.equal(reduxSummary.visible, true);
+  assert.equal(reduxSummary.activeTasks[0].title, '运行全量单测与构建');
+
+  // Fallback to DOM [data-testid="background-task-item"]
+  const activeTaskNode = {
+    getAttribute: attr => (attr === 'data-task-id' ? 'bg-1' : attr === 'data-status' ? 'running' : null),
+    textContent: 'npm run build',
+    querySelector: sel => (sel.includes('spinner') ? {} : null)
+  };
+  const doneTaskNode = {
+    getAttribute: attr => (attr === 'data-task-id' ? 'bg-2' : attr === 'data-status' ? 'completed' : null),
+    textContent: 'git status',
+    querySelector: () => null
+  };
+  const domRoot = {
+    querySelector: () => null,
+    querySelectorAll: sel => {
+      if (sel.includes('background-task')) return [activeTaskNode, doneTaskNode];
+      return [];
+    }
+  };
+  const domTasks = rules.scanBackgroundTasks(domRoot);
+  const domSummary = rules.backgroundTaskSummaryFor(domTasks);
+  assert.equal(domSummary.active, 1);
+  assert.equal(domSummary.visible, true);
+  assert.equal(domSummary.activeTasks[0].title, 'npm run build');
+
+  // Fallback to Chinese Right Panel section ("后台任务 50") with mixed active/finished rows
+  const activeRow = {
+    textContent: '执行全量规范校验',
+    closest: () => null,
+    contains: () => false,
+    querySelector: sel => (sel.includes('animate-spin') ? {} : null)
+  };
+  const finishedRow = {
+    textContent: '历史已结束命令',
+    closest: () => null,
+    contains: () => false,
+    querySelector: () => null
+  };
+  const seeAllRow = {
+    textContent: '查看全部',
+    closest: () => null,
+    contains: () => false,
+    querySelector: () => null
+  };
+  const sectionContainer = {
+    textContent: '后台任务 50 执行全量规范校验 历史已结束命令 查看全部',
+    parentElement: null,
+    querySelectorAll: () => [activeRow, finishedRow, seeAllRow]
+  };
+  const headingEl = {
+    textContent: '后台任务 50',
+    childElementCount: 1,
+    parentElement: sectionContainer,
+    closest: () => null
+  };
+  const zhPanelRoot = {
+    querySelector: () => null,
+    querySelectorAll: sel => (sel.includes('h2') ? [headingEl] : [])
+  };
+  const zhTasks = rules.scanBackgroundTasks(zhPanelRoot);
+  const zhSummary = rules.backgroundTaskSummaryFor(zhTasks);
+  assert.equal(zhSummary.total, 2);
+  assert.equal(zhSummary.active, 1);
+  assert.equal(zhSummary.visible, true);
+  assert.equal(zhSummary.activeTasks[0].title, '执行全量规范校验');
+
+  // Antigravity 2.40.1 runningItemsApi + taskSnapshot + status-task-running + idle-status-text
+  const convId = 'cccccccc-dddd-4eee-8fff-111111111111';
+  const rtkStore = {
+    getState: () => ({
+      runningItemsApi: {
+        queries: {
+          'listRunningItems("all")': {
+            data: [
+              { key: `task/${convId}/t-100`, kind: 'task', id: 't-100', conversationId: convId, title: 'Linux 双架构容器编译', isDaemon: false },
+              { key: `terminal/term-1`, kind: 'terminal', id: 'term-1', conversationId: convId, title: 'zsh' },
+              { key: 'task/other/t-200', kind: 'task', id: 't-200', conversationId: 'other-conv', title: '其他会话任务' }
+            ]
+          }
+        }
+      },
+      trajectorySummaries: {
+        summaries: {
+          [convId]: {
+            backgroundTasks: [
+              { taskSnapshot: { taskId: 't-101', stepIndex: 12, toolSummary: '发布归档校验', toolName: 'run_command' } }
+            ]
+          }
+        }
+      }
+    })
+  };
+  const rtkRootEl = {
+    __reactContainer$test: {
+      memoizedProps: { value: { store: rtkStore } },
+      child: null,
+      sibling: null,
+      return: null
+    }
+  };
+  const rtkRoot = {
+    defaultView: { location: { pathname: `/c/${convId}`, hash: '', search: '' } },
+    getElementById: id => (id === 'root' ? rtkRootEl : null),
+    querySelector: () => null,
+    querySelectorAll: () => []
+  };
+  const rtkTasks = rules.scanBackgroundTasks(rtkRoot);
+  const rtkSummary = rules.backgroundTaskSummaryFor(rtkTasks);
+  assert.equal(rtkSummary.active, 2);
+  assert.deepEqual(rtkSummary.activeTasks.map(t => t.title), ['Linux 双架构容器编译', '发布归档校验']);
+
+  // Fallback to 2.40.1 chat-bottom idle-status-text ("3 tasks running") when Right Panel & Redux have no tasks
+  const idleStatusBtn = {
+    tagName: 'BUTTON',
+    textContent: '3 tasks running',
+    closest: () => null
+  };
+  const idleRoot = {
+    querySelector: () => null,
+    querySelectorAll: sel => (sel === '[data-testid="idle-status-text"]' ? [idleStatusBtn] : [])
+  };
+  const idleTasks = rules.scanBackgroundTasks(idleRoot);
+  const idleSummary = rules.backgroundTaskSummaryFor(idleTasks);
+  assert.equal(idleSummary.active, 3);
+  assert.equal(idleSummary.visible, true);
+  assert.equal(idleSummary.activeTasks[0].element, idleStatusBtn);
+});
+
+test('teamwork-badge mounts theme-colored background task badge with popover and persistent accent glow', () => {
+  class FakeClassList {
+    constructor() { this.classes = new Set(); }
+    add(c) { this.classes.add(c); }
+    remove(c) { this.classes.delete(c); }
+    contains(c) { return this.classes.has(c); }
+  }
+
+  function makeNode(tag) {
+    const attrs = new Map();
+    const children = [];
+    const listeners = new Map();
+    const classList = new FakeClassList();
+    let textContent = '';
+    const style = {};
+    return {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      classList,
+      style,
+      isConnected: true,
+      children,
+      clicked: false,
+      get className() { return [...classList.classes].join(' '); },
+      set className(v) { classList.classes = new Set(v.split(/\s+/).filter(Boolean)); },
+      get textContent() { return textContent || children.map(c => c.textContent).join(''); },
+      set textContent(v) { textContent = v; },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      hasAttribute(k) { return attrs.has(k); },
+      removeAttribute(k) { attrs.delete(k); },
+      append(...nodes) {
+        for (const n of nodes) {
+          if (!n) continue;
+          n.parentElement = this;
+          children.push(n);
+        }
+      },
+      replaceChildren(...nodes) {
+        for (const c of children) c.parentElement = null;
+        children.length = 0;
+        this.append(...nodes);
+      },
+      remove() {
+        if (this.parentElement) {
+          const idx = this.parentElement.children.indexOf(this);
+          if (idx >= 0) this.parentElement.children.splice(idx, 1);
+          this.parentElement = null;
+        }
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener() {},
+      dispatchEvent(event) {
+        for (const fn of listeners.get(event.type) || []) fn(event);
+        return true;
+      },
+      click() { this.clicked = true; },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const parts = sel.split(',').map(s => s.trim());
+        const walk = node => {
+          for (const child of node.children || []) {
+            if (parts.some(p => matches(child, p))) out.push(child);
+            walk(child);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      closest(sel) {
+        const parts = sel.split(',').map(s => s.trim());
+        let cur = this;
+        while (cur) {
+          if (parts.some(p => matches(cur, p))) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      getBoundingClientRect() {
+        return { left: 320, right: 420, top: 10, bottom: 38, width: 100, height: 28 };
+      },
+      scrollIntoView() { this.scrolled = true; }
+    };
+  }
+
+  function matches(node, sel) {
+    if (!node || !node.tagName) return false;
+    if (node.tagName.toLowerCase() === sel.toLowerCase()) return true;
+    if (sel === '[data-testid="pane-titlebar-toolbar"]') return node.getAttribute('data-testid') === 'pane-titlebar-toolbar';
+    if (sel.includes('flex items-center gap-1')) return node.className.includes('flex items-center gap-1');
+    if (sel === '[data-agpa-bg-task-badge]') return node.hasAttribute('data-agpa-bg-task-badge');
+    if (sel === '[data-agpa-bg-task-popover]') return node.hasAttribute('data-agpa-bg-task-popover');
+    if (sel === '.agpa-team-item') return node.classList.contains('agpa-team-item');
+    if (sel === '[data-testid="status-loading-spinner"]') return node.getAttribute('data-testid') === 'status-loading-spinner';
+    if (sel === '[data-testid^="background-task"]' || sel === '[data-testid*="background-task"]') {
+      return (node.getAttribute('data-testid') || '').includes('background-task');
+    }
+    return false;
+  }
+
+  const html = makeNode('html');
+  const head = makeNode('head');
+  const body = makeNode('body');
+  html.append(head, body);
+
+  const toolbar = makeNode('div');
+  toolbar.setAttribute('data-testid', 'pane-titlebar-toolbar');
+  const cluster = makeNode('div');
+  cluster.className = 'flex items-center gap-1';
+  toolbar.append(cluster);
+  body.append(toolbar);
+
+  const bgTaskBtn = makeNode('button');
+  bgTaskBtn.setAttribute('data-testid', 'background-task-1');
+  bgTaskBtn.setAttribute('data-status', 'running');
+  bgTaskBtn.textContent = '执行 Playwright 验证';
+  const spinner = makeNode('span');
+  spinner.setAttribute('data-testid', 'status-loading-spinner');
+  bgTaskBtn.append(spinner);
+  body.append(bgTaskBtn);
+
+  const glowCalls = [];
+  const document = {
+    head,
+    body,
+    documentElement: html,
+    createElement: tag => makeNode(tag),
+    querySelector: sel => body.querySelector(sel) || head.querySelector(sel),
+    querySelectorAll: sel => [...body.querySelectorAll(sel), ...head.querySelectorAll(sel)],
+    addEventListener: () => {},
+    removeEventListener: () => {}
+  };
+
+  const context = {
+    document,
+    window: { innerWidth: 1024, innerHeight: 768, addEventListener: () => {}, removeEventListener: () => {} },
+    MutationObserver: class { observe() {} disconnect() {} },
+    setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms, 10)),
+    clearTimeout: t => clearTimeout(t),
+    __AGPA_TEAMWORK_BADGE__: rules,
+    __AGPAI18n: { t: (k, v = {}) => k.replace(/\{(\w+)\}/g, (_, n) => v[n] || '') },
+    __AGGoogleGlow: {
+      setPersistentGlow: (el, enabled, palette) => glowCalls.push({ el, enabled, palette })
+    }
+  };
+
+  vm.createContext(context);
+  vm.runInContext(script, context);
+
+  const bgBadge = toolbar.querySelector('[data-agpa-bg-task-badge]');
+  assert.ok(bgBadge, 'background task badge attached to toolbar');
+  assert.ok(bgBadge.textContent.includes('1 background task'));
+  assert.equal(glowCalls.length, 1);
+  assert.equal(glowCalls[0].el, bgBadge);
+  assert.equal(glowCalls[0].enabled, true);
+  assert.equal(glowCalls[0].palette, 'accent');
+
+  // Click badge to open popover and click item to jump/click task button
+  bgBadge.dispatchEvent({ type: 'click', preventDefault: () => {}, stopPropagation: () => {} });
+  const bgPopover = body.querySelector('[data-agpa-bg-task-popover]');
+  assert.ok(bgPopover, 'background task popover opens on badge click');
+  const items = bgPopover.querySelectorAll('.agpa-team-item');
+  assert.equal(items.length, 1);
+  items[0].dispatchEvent({ type: 'click' });
+  assert.equal(bgTaskBtn.clicked, true);
+  assert.equal(body.querySelector('[data-agpa-bg-task-popover]'), null);
+
+  // Finishing task removes badge and disables persistent glow
+  bgTaskBtn.setAttribute('data-status', 'completed');
+  spinner.remove();
+  context.__AGTeamworkBadge.refresh();
+  assert.equal(toolbar.querySelector('[data-agpa-bg-task-badge]'), null);
+  assert.equal(glowCalls.at(-1).enabled, false);
+
+  context.__AGTeamworkBadge.destroy();
+});
+
+test('teamwork-badge uses theme primary accent colors for both subagent and background task badges in light and dark modes', () => {
+  assert.ok(script.includes('--agpa-badge-accent: var(--primary, #2563eb);'), 'light mode uses theme primary accent');
   assert.ok(
-    script.includes(':is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-teamwork-badge'),
-    'dark mode overrides badge palette cleanly'
+    script.includes(':is(:root.dark, :root[data-theme="dark"], body.theme-dark) :is(.agpa-teamwork-badge, .agpa-bg-task-badge)'),
+    'dark mode overrides both badges cleanly'
   );
-  assert.ok(script.includes('color: #d8b4fe;'), 'dark mode badge uses bright lavender text');
+  assert.ok(script.includes('--agpa-badge-accent: var(--primary, #60a5fa);'), 'dark mode uses dark theme primary accent');
+  assert.ok(!script.includes('#6d28d9'), 'no hardcoded purple remains');
+  assert.ok(!script.includes('#8b5cf6'), 'no hardcoded violet remains');
+});
+
+test('scanBackgroundTasks reads live backgroundTasks from Antigravity 2.40.1 agentStateProvider without opening popover', () => {
+  const provider = {
+    getState: () => ({
+      backgroundTasks: [
+        {
+          taskSnapshot: {
+            taskId: 'conv/task-9',
+            stepIndex: 14,
+            toolName: 'schedule',
+            toolSummary: '20s timer',
+            description: '20s timer'
+          }
+        },
+        {
+          taskSnapshot: {
+            stepIndex: 15,
+            toolName: 'run_command',
+            toolSummary: 'Python delay test',
+            description: 'python3 -c "import time; time.sleep(50)"'
+          }
+        }
+      ]
+    }),
+    onDidChange: () => ({ dispose() {} })
+  };
+
+  const contextFiber = {
+    memoizedProps: {
+      value: {
+        cascadeContext: {
+          state: {
+            agentStateProvider: provider
+          }
+        }
+      }
+    },
+    return: null
+  };
+  const viewportEl = {
+    __reactFiber$test: {
+      memoizedProps: {},
+      return: contextFiber
+    }
+  };
+  const root = {
+    querySelector: sel => (sel === '[data-testid="autoscroll-viewport"]' ? viewportEl : null),
+    querySelectorAll: () => [],
+    getElementById: () => null,
+    body: null
+  };
+
+  const tasks = rules.scanBackgroundTasks(root);
+  const summary = rules.backgroundTaskSummaryFor(tasks);
+  assert.equal(summary.visible, true);
+  assert.equal(summary.active, 2);
+  assert.equal(summary.activeTasks[0].title, '20s timer');
+  assert.equal(summary.activeTasks[0].kind, 'schedule');
+  assert.equal(summary.activeTasks[1].title, 'Python delay test');
+  assert.equal(summary.activeTasks[1].id, 'step__15');
+});
+
+test('scanBackgroundTasks detects idle-status-text outside autoscroll-viewport including timer and mixed subagents/tasks', () => {
+  const mkStatus = text => ({
+    textContent: text,
+    closest: () => null
+  });
+  const emptyViewport = {
+    querySelectorAll: () => []
+  };
+
+  // Case 1: "Waiting for 20s timer, 1 subagent running" located outside autoscroll-viewport
+  const root1 = {
+    querySelector: sel => (sel === '[data-testid=autoscroll-viewport]' ? emptyViewport : null),
+    querySelectorAll: sel => (sel === '[data-testid="idle-status-text"]' ? [mkStatus('Waiting for 20s timer, 1 subagent running')] : []),
+    getElementById: () => null,
+    body: null
+  };
+  const s1 = rules.backgroundTaskSummaryFor(rules.scanBackgroundTasks(root1));
+  assert.equal(s1.visible, true);
+  assert.equal(s1.active, 1);
+
+  // Case 2: "2 subagents/tasks running"
+  const root2 = {
+    querySelector: sel => (sel === '[data-testid=autoscroll-viewport]' ? emptyViewport : null),
+    querySelectorAll: sel => (sel === '[data-testid="idle-status-text"]' ? [mkStatus('2 subagents/tasks running')] : []),
+    getElementById: () => null,
+    body: null
+  };
+  const s2 = rules.backgroundTaskSummaryFor(rules.scanBackgroundTasks(root2));
+  assert.equal(s2.visible, true);
+  assert.ok(s2.active >= 1);
+
+  // Case 3: Localized Chinese timer text
+  const root3 = {
+    querySelector: sel => (sel === '[data-testid=autoscroll-viewport]' ? emptyViewport : null),
+    querySelectorAll: sel => (sel === '[data-testid="idle-status-text"]' ? [mkStatus('等待 20s 计时器，1 个子代理运行中')] : []),
+    getElementById: () => null,
+    body: null
+  };
+  const s3 = rules.backgroundTaskSummaryFor(rules.scanBackgroundTasks(root3));
+  assert.equal(s3.visible, true);
+  assert.equal(s3.active, 1);
 });

@@ -286,6 +286,13 @@ function createController({
       throw Error("Invalid context indicator override preference.");
     return save({ contextIndicatorOverride: value });
   }
+  async function setDesktopPet(patch) {
+    if (!patch || typeof patch !== "object" || Array.isArray(patch))
+      throw Error("Invalid desktop pet preference.");
+    return save({
+      desktopPet: { ...(state.desktopPet || {}), ...patch },
+    });
+  }
   async function setView(view) {
     if (!["antigravity", "gemini"].includes(view))
       throw Error("Unknown view.");
@@ -398,6 +405,7 @@ function createController({
     setNativeFunctionalWorkarounds,
     setBatteryPowerSave,
     setContextIndicatorOverride,
+    setDesktopPet,
     setToggleShortcut,
     setView,
     ensureTray,

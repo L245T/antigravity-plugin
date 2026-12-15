@@ -16,34 +16,56 @@ function formatFlowPrompt({ prompt, aspectRatio, model }) {
     );
   const parts = [];
   if (hasKana) {
-    if (!hasImageIntent) parts.push("画像を生成");
+    parts.push(
+      hasImageIntent
+        ? "確認不要で今すぐ画像生成ツールを実行"
+        : "確認不要で今すぐ画像を直接生成",
+    );
     if (aspectRatio && !clean.includes(aspectRatio)) {
       parts.push(`アスペクト比${aspectRatio}`);
     }
     if (model && !clean.toLowerCase().includes(String(model).toLowerCase())) {
       parts.push(`${model}を使用`);
     }
-    return parts.length ? `${parts.join("、")}：${clean}` : clean;
+    return `${parts.join("、")}：${clean}`;
   }
   if (hasCjk) {
-    if (!hasImageIntent) parts.push("生成图片");
+    parts.push(
+      hasImageIntent
+        ? "请立即调用生图工具直接出图，无需文字确认"
+        : "请立即直接调用生图工具生成图片，无需文字确认",
+    );
     if (aspectRatio && !clean.includes(aspectRatio)) {
       parts.push(`比例${aspectRatio}`);
     }
     if (model && !clean.toLowerCase().includes(String(model).toLowerCase())) {
       parts.push(`使用${model}`);
     }
-    return parts.length ? `${parts.join("，")}：${clean}` : clean;
+    return `${parts.join("，")}：${clean}`;
   }
-  if (!hasImageIntent) parts.push("Generate an image");
+  parts.push(
+    hasImageIntent
+      ? "Invoke image generation directly right now without text confirmation"
+      : "Generate an image directly right now without text confirmation",
+  );
   if (aspectRatio && !clean.includes(aspectRatio)) {
     parts.push(`aspect ratio ${aspectRatio}`);
   }
   if (model && !clean.toLowerCase().includes(String(model).toLowerCase())) {
     parts.push(`using ${model}`);
   }
-  if (!parts.length) return clean;
   return `${parts.join(", ")}: ${clean}`;
+}
+
+function buildAutoNudgePrompt(originalPrompt) {
+  const clean = String(originalPrompt || "").trim();
+  if (/[\u3040-\u30ff]/.test(clean)) {
+    return "はい、確認は不要です。今すぐ画像生成ツールを実行して画像を直接生成・表示してください。";
+  }
+  if (/[\u4e00-\u9fff]/.test(clean)) {
+    return "好的，请现在立即调用生图工具直接生成图片并显示出来，不要再文字确认。";
+  }
+  return "Yes, please invoke the image generation tool right now and generate and display the image directly without further confirmation.";
 }
 
 const DEEP_HELPERS_SRC = `
@@ -203,9 +225,41 @@ const DEEP_HELPERS_SRC = `
 
     return { btn: null, method: 'none', label: '' };
   };
+  const findGeneratedImages = () =>
+    queryAllDeep(document, 'img').filter((img) => {
+      const src = img.currentSrc || img.src || '';
+      if (!src || !img.complete || img.naturalWidth < 256 || img.naturalHeight < 256) return false;
+      if (/googleusercontent\\.com\\/a\\//i.test(src)) return false;
+      return true;
+    });
   const detectBusyState = () => {
     const busyNodes = queryAllDeep(document, '[role="progressbar"],[aria-busy="true"],[class*="spinner"],[class*="loading"],[class*="generating"],button[aria-label*="Stop" i],button[aria-label*="停止"]').filter(isVisible);
-    return busyNodes.length > 0;
+    if (busyNodes.length > 0) return true;
+    const stopBtn = queryAllDeep(document, 'button,[role="button"]').filter(isVisible).find((b) => {
+      const txt = ((b.innerText || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '')).replace(/\\s+/g, ' ').trim();
+      return /^(?:stop|stop_circle|停止|停止生成)$/i.test(txt) || /\\bstop_circle\\b|\\bstop generating\\b|停止生成/i.test(txt);
+    });
+    return Boolean(stopBtn);
+  };
+  const detectGenerationProgress = () => {
+    const nodes = queryAllDeep(document, 'div,span,p,[role="status"]').filter(isVisible);
+    for (const el of nodes) {
+      if (el.childElementCount > 2) continue;
+      const t = (el.innerText || '').trim();
+      if (/^\\d{1,3}%$/.test(t)) return true;
+    }
+    return false;
+  };
+  const countAssistantFeedback = () => {
+    const btns = queryAllDeep(document, 'button,[role="button"]').filter(isVisible);
+    let count = 0;
+    for (const b of btns) {
+      const meta = ((b.innerText || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '')).replace(/\\s+/g, ' ').trim();
+      if (/^(?:thumb_up|thumb_down|thumb_up_off_alt|thumb_down_off_alt)$/i.test(meta) || /(?:\\bthumb_up\\b|\\bthumb_down\\b|\\bgood response\\b|\\bbad response\\b|\\blike response\\b|\\bdislike response\\b|赞|踩)/i.test(meta)) {
+        count++;
+      }
+    }
+    return count;
   };
 `;
 
@@ -270,6 +324,18 @@ function buildSnapshotImagesExpression() {
       if (src && img.naturalWidth >= 128 && img.naturalHeight >= 128) out.push(src);
     }
     return out;
+  })()`;
+}
+
+function buildSnapshotTurnStateExpression() {
+  return `(() => {
+    ${DEEP_HELPERS_SRC}
+    return {
+      feedbackCount: countAssistantFeedback(),
+      hasBusy: detectBusyState(),
+      hasProgress: detectGenerationProgress(),
+      imgCount: findGeneratedImages().length,
+    };
   })()`;
 }
 
@@ -422,8 +488,11 @@ function buildClickSubmitButtonExpression() {
   })()`;
 }
 
-function buildSubmitPromptExpression({ prompt, aspectRatio, model }) {
-  const finalPrompt = formatFlowPrompt({ prompt, aspectRatio, model });
+function buildSubmitPromptExpression({ prompt, aspectRatio, model, rawPrompt }) {
+  const finalPrompt =
+    typeof rawPrompt === "string" && rawPrompt.trim()
+      ? rawPrompt.trim()
+      : formatFlowPrompt({ prompt, aspectRatio, model });
   const payload = JSON.stringify({
     prompt: finalPrompt,
     aspectRatio: String(aspectRatio || ""),
@@ -531,13 +600,10 @@ function buildExtractImagesExpression(
       .find((n) => isVisible(n) && /(?:error|failed|limit|quota|credits|recaptcha|policy|unable|violat|失败|额度|限制|验证)/i.test(n.innerText || ''));
     const alertText = alertNode ? (alertNode.innerText || '').trim().slice(0, 240) : '';
 
-    const allImgs = queryAllDeep(document, 'img');
-    const freshImgs = allImgs.filter((img) => {
+    const generatedImgs = findGeneratedImages();
+    const freshImgs = generatedImgs.filter((img) => {
       const src = img.currentSrc || img.src || '';
-      if (!src || baseline.has(src)) return false;
-      if (!img.complete || img.naturalWidth < 256 || img.naturalHeight < 256) return false;
-      if (/googleusercontent\\.com\\/a\\//i.test(src)) return false;
-      return true;
+      return src && !baseline.has(src);
     });
     if (!freshImgs.length) {
       const inp = findPromptInputs()[0] || null;
@@ -547,8 +613,11 @@ function buildExtractImagesExpression(
       return {
         found: false,
         alertText,
-        imgCount: allImgs.length,
+        imgCount: generatedImgs.length,
         composerTextLen: textVal.trim().length,
+        hasBusy: detectBusyState(),
+        hasProgress: detectGenerationProgress(),
+        feedbackCount: countAssistantFeedback(),
       };
     }
 
@@ -803,7 +872,7 @@ function buildExtractImagesExpression(
       }
       if (best) images.push(best);
     }
-    return { found: images.length > 0, images, alertText, imgCount: allImgs.length };
+    return { found: images.length > 0, images, alertText, imgCount: generatedImgs.length };
   })()`;
 }
 
@@ -885,12 +954,7 @@ function buildInteractiveSnapshotExpression({ maxElements = 60 } = {}) {
     const submitRef = submitBtn?.getAttribute('data-agpa-flow-ref') || '';
 
     const images = [];
-    const allImgs = queryAllDeep(document, 'img').filter((img) => {
-      const src = img.currentSrc || img.src || '';
-      if (!src || !img.complete || img.naturalWidth < 256 || img.naturalHeight < 256) return false;
-      if (/googleusercontent\\.com\\/a\\//i.test(src)) return false;
-      return true;
-    });
+    const allImgs = findGeneratedImages();
     allImgs.slice(0, 12).forEach((img, index) => {
       const src = img.currentSrc || img.src || '';
       images.push({
@@ -1068,10 +1132,12 @@ function buildDomActExpression({ action = "", ref = "", text = "", value = "", k
 module.exports = {
   FLOW_URL,
   formatFlowPrompt,
+  buildAutoNudgePrompt,
   targetMimeForPath,
   buildInspectExpression,
   buildClickNewProjectExpression,
   buildSnapshotImagesExpression,
+  buildSnapshotTurnStateExpression,
   buildClearComposerExpression,
   buildPrepareComposerExpression,
   buildLocateSubmitButtonExpression,

@@ -53,38 +53,49 @@ function layoutFor(model, permission) {
   }
   if (!footer) return null;
   const context = footer.querySelector?.('[data-testid=context-usage-indicator]') || null;
+  const isTailExcluded = (n) =>
+    (context && typeof n.contains === 'function' && n.contains(context)) ||
+    n.hasAttribute?.('data-agpa-effort-ui') ||
+    n.hasAttribute?.('data-agpa-context-ui') ||
+    n.hasAttribute?.('data-agpa-context-budget') ||
+    n.hasAttribute?.('data-agpa-speed-pill') ||
+    n.hasAttribute?.('data-agpa-footer-break') ||
+    n.hasAttribute?.('data-agpa-swarm-trigger') ||
+    n.classList?.contains('agpa-context-pill') ||
+    n.classList?.contains('agpa-speed-pill') ||
+    n.classList?.contains('agpa-multi-agent') ||
+    n.classList?.contains('agpa-swarm-error');
+  const collectFollowing = (anchor, stopAt, flatten) => {
+    const out = [];
+    const seen = new Set();
+    for (let cur = anchor; cur && cur !== stopAt; cur = cur.parentElement) {
+      const parent = cur.parentElement;
+      if (!parent) break;
+      if (parent !== stopAt) flatten.add(parent);
+      const siblings = [...(parent.children || [])];
+      const idx = siblings.indexOf(cur);
+      if (idx < 0) continue;
+      for (const n of siblings.slice(idx + 1)) {
+        if (seen.has(n) || isTailExcluded(n)) continue;
+        seen.add(n);
+        out.push(n);
+      }
+    }
+    return out;
+  };
   if (permission) {
     if (!footer.contains(permission)) return null;
     const flatten = new Set();
     for (const button of [model, permission, context].filter(Boolean))
       for (let parent = button.parentElement; parent && parent !== footer; parent = parent.parentElement) flatten.add(parent);
-    const tail = [...permission.parentElement.children].filter(n =>
-      n !== permission &&
-      !(context && typeof n.contains === 'function' && n.contains(context)) &&
-      !n.hasAttribute?.('data-agpa-effort-ui') &&
-      !n.hasAttribute?.('data-agpa-context-ui') &&
-      !n.hasAttribute?.('data-agpa-context-budget') &&
-      !n.hasAttribute?.('data-agpa-speed-pill'));
+    const tail = collectFollowing(permission, footer, flatten).filter(n => n !== model && n !== permission);
     return {footer, flatten: [...flatten], tail, context};
   }
   const flatten = new Set();
-  let modelBranch = model;
-  for (let parent = model.parentElement; parent && parent !== footer; parent = parent.parentElement) {
-    flatten.add(parent);
-    modelBranch = parent;
-  }
   if (context) {
     for (let parent = context.parentElement; parent && parent !== footer; parent = parent.parentElement) flatten.add(parent);
   }
-  const children = [...(footer.children || [])];
-  const branchIndex = children.indexOf(modelBranch);
-  const tail = branchIndex >= 0
-    ? children.slice(branchIndex + 1).filter(n =>
-      !(context && typeof n.contains === 'function' && n.contains(context)) &&
-      !n.hasAttribute?.('data-agpa-effort-ui') &&
-      !n.hasAttribute?.('data-agpa-context-ui') &&
-      !n.hasAttribute?.('data-agpa-context-budget'))
-    : [];
+  const tail = collectFollowing(model, footer, flatten);
   return {footer, flatten: [...flatten], tail, context};
 }
 

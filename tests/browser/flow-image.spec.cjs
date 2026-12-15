@@ -507,3 +507,97 @@ test("flow-dom prefers composer bottom-right arrow over sidebar '了解生成费
     "Model chosen custom prompt",
   );
 });
+
+test("flow-image shows a floating Google 4-color ribbon banner during active generation and removes it when done", async ({
+  page,
+}) => {
+  await page.route("https://flow-live.test/", (r) =>
+    r.fulfill({
+      contentType: "text/html",
+      body: "<!doctype html><html><body><main>chat</main></body></html>",
+    }),
+  );
+  await page.goto("https://flow-live.test/");
+  const flowSource = fs.readFileSync(
+    path.join(__dirname, "../../common/flow-image.js"),
+    "utf8",
+  );
+  await page.evaluate(flowSource);
+
+  await page.evaluate(() => {
+    globalThis.__AGFlowImage.setJobProgress({ active: true });
+  });
+  const live = page.locator("[data-agpa-flow-live]");
+  await expect(live).toBeVisible();
+  await expect(live).toHaveAttribute("data-visible", "true");
+  await expect(live.locator(".agpa-flow-live-ring")).toBeVisible();
+  await expect(live).toContainText("Generating via Google Flow");
+  await expect(live.locator("button")).toHaveCount(0);
+
+  await page.evaluate(() => {
+    globalThis.__AGFlowImage.setJobProgress({ active: false });
+  });
+  await expect(live).toHaveCount(0);
+});
+
+test("flow-dom aligns imgCount with pageSnapshot.images and detects assistant feedback, progress %, and stop button", async ({
+  page,
+}) => {
+  await page.route("https://flow.google.com/project/test-turn-state", (r) =>
+    r.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: `<!doctype html><html><body>
+        <img id="logo" width="32" height="32" />
+        <img id="avatar" width="40" height="40" />
+        <div role="textbox" contenteditable="true" aria-label="您希望创作什么？" style="width:280px;height:60px"></div>
+        <div id="reply-actions">
+          <button type="button" aria-label="Good response">thumb_up</button>
+          <button type="button" aria-label="Bad response">thumb_down</button>
+        </div>
+        <div id="progress-card" style="display:none"><span>80%</span></div>
+        <button id="stop-btn" type="button" style="display:none">stop</button>
+        <script>
+          const mk = (s) => {
+            const c = document.createElement('canvas');
+            c.width = s; c.height = s;
+            c.getContext('2d').fillRect(0, 0, s, s);
+            return c.toDataURL('image/png');
+          };
+          document.getElementById('logo').src = mk(32);
+          document.getElementById('avatar').src = mk(40);
+        </script>
+      </body></html>`,
+    }),
+  );
+  await page.goto("https://flow.google.com/project/test-turn-state");
+  await page.waitForFunction(() => {
+    const imgs = [...document.querySelectorAll("img")];
+    return (
+      imgs.length === 2 && imgs.every((i) => i.complete && i.naturalWidth > 0)
+    );
+  });
+
+  const snap = await page.evaluate(
+    flowDom.buildInteractiveSnapshotExpression(),
+  );
+  const poll1 = await page.evaluate(
+    flowDom.buildExtractImagesExpression([], 1),
+  );
+  expect(snap.images).toHaveLength(0);
+  expect(poll1.found).toBe(false);
+  expect(poll1.imgCount).toBe(0);
+  expect(poll1.hasBusy).toBe(false);
+  expect(poll1.hasProgress).toBe(false);
+  expect(poll1.feedbackCount).toBe(2);
+
+  // When 80% progress card and stop button appear, hasProgress and hasBusy both become true
+  await page.evaluate(() => {
+    document.getElementById("progress-card").style.display = "block";
+    document.getElementById("stop-btn").style.display = "inline-block";
+  });
+  const poll2 = await page.evaluate(
+    flowDom.buildExtractImagesExpression([], 1),
+  );
+  expect(poll2.hasProgress).toBe(true);
+  expect(poll2.hasBusy).toBe(true);
+});

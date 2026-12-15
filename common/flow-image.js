@@ -1,7 +1,7 @@
 /* On-demand Google Flow webview sharing persist:agpa-gemini for Nano Banana image generation. */
 (() => {
   "use strict";
-  const VERSION = "1.0.6";
+  const VERSION = "1.0.10";
   if (globalThis.__AGFlowImage?.version === VERSION) return;
   globalThis.__AGFlowImage?.destroy();
 
@@ -21,6 +21,8 @@
   let dialog = null;
   let guest = null;
   let banner = null;
+  let liveBanner = null;
+  let liveHideTimer = null;
   let originBadge = null;
   let statusBadge = null;
   let guestReady = false;
@@ -56,11 +58,27 @@
     .agpa-flow-spacer{flex:1 1 auto}
     .agpa-flow-btn{display:inline-flex;align-items:center;justify-content:center;height:26px;padding:0 9px;border:1px solid var(--border,rgba(10,10,12,.1));border-radius:7px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font-family:inherit;font-size:12px;font-weight:500;line-height:1;cursor:pointer;white-space:nowrap}
     .agpa-flow-btn:hover{background:var(--secondary,rgba(10,10,12,.06))}
-    .agpa-flow-banner{display:flex;align-items:center;gap:8px;padding:8px 12px;background:color-mix(in srgb,#2563eb 10%,var(--background,#fff));border-bottom:1px solid color-mix(in srgb,#2563eb 24%,transparent);color:var(--foreground,#0a0a0c);font-size:12px;flex:0 0 auto}
-    .agpa-flow-banner[data-tone="warn"]{background:color-mix(in srgb,#f59e0b 14%,var(--background,#fff));border-bottom-color:color-mix(in srgb,#f59e0b 35%,transparent)}
+    .agpa-flow-banner{position:relative;overflow:hidden;display:flex;align-items:center;gap:8px;padding:8px 12px;background:color-mix(in srgb,#4285f4 4.5%,var(--background,#fff));border-bottom:1px solid color-mix(in srgb,#4285f4 20%,var(--border,rgba(10,10,12,.08)));color:var(--foreground,#0a0a0c);font-size:12px;flex:0 0 auto;transition:background-color 240ms ease,border-color 240ms ease}
+    :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-flow-banner{background:color-mix(in srgb,#4285f4 10%,var(--background,#181a1f));border-bottom-color:color-mix(in srgb,#60a5fa 26%,var(--border,rgba(255,255,255,.1)))}
+    .agpa-flow-banner:not([data-tone="warn"])::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,rgba(66,133,244,.86),rgba(52,168,83,.82),rgba(250,187,5,.86),rgba(234,67,53,.84),rgba(139,92,246,.86),rgba(66,133,244,.86));background-size:200% 100%;opacity:.94;pointer-events:none;animation:agpa-flow-ribbon 2.5s linear infinite}
+    :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-flow-banner:not([data-tone="warn"])::after{opacity:1}
+    :root[data-agpa-glow-static="true"] .agpa-flow-banner:not([data-tone="warn"])::after{animation:none!important}
+    @media(prefers-reduced-motion:reduce){.agpa-flow-banner:not([data-tone="warn"])::after{animation:none!important}}
+    @keyframes agpa-flow-ribbon{0%{background-position:0% 50%}100%{background-position:200% 50%}}
+    .agpa-flow-banner[data-tone="warn"]{background:color-mix(in srgb,#f59e0b 12%,var(--background,#fff));border-bottom-color:color-mix(in srgb,#f59e0b 32%,transparent)}
+    :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-flow-banner[data-tone="warn"]{background:color-mix(in srgb,#f59e0b 16%,var(--background,#181a1f));border-bottom-color:color-mix(in srgb,#fbbf24 38%,transparent)}
     .agpa-flow-banner[hidden]{display:none}
     .agpa-flow-body{position:relative;flex:1 1 auto;min-height:0;background:var(--background,#fff)}
     .agpa-flow-body webview{width:100%;height:100%;border:0;display:flex}
+    .agpa-flow-live-banner{position:fixed;top:calc(var(--agpa-titlebar-height,36px) + 10px);left:50%;transform:translateX(-50%) translateY(-6px);z-index:2147483000;overflow:hidden;display:inline-flex;align-items:center;gap:9px;max-width:min(420px,calc(100vw - 32px));padding:8px 14px 10px;border-radius:12px;border:1px solid color-mix(in srgb,#4285f4 24%,var(--border,rgba(15,23,42,.1)));background:color-mix(in srgb,#4285f4 5%,var(--card,var(--background,rgba(255,255,255,.94))));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:var(--foreground,#0f172a);font-family:inherit;font-size:12.5px;line-height:1.35;box-shadow:0 12px 30px -10px rgba(15,23,42,.16),0 2px 6px rgba(15,23,42,.04);opacity:0;pointer-events:none;transition:opacity 220ms ease,transform 220ms cubic-bezier(.22,1,.36,1)}
+    :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-flow-live-banner{border-color:color-mix(in srgb,#60a5fa 30%,var(--border,rgba(255,255,255,.12)));background:color-mix(in srgb,#4285f4 10%,var(--card,var(--background,rgba(24,26,31,.92))));color:var(--foreground,#f3f4f6);box-shadow:0 16px 36px -10px rgba(0,0,0,.55),0 2px 8px rgba(0,0,0,.3)}
+    .agpa-flow-live-banner[data-visible="true"]{opacity:1;transform:translateX(-50%) translateY(0)}
+    .agpa-flow-live-banner::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,rgba(66,133,244,.88),rgba(52,168,83,.84),rgba(250,187,5,.88),rgba(234,67,53,.86),rgba(139,92,246,.88),rgba(66,133,244,.88));background-size:200% 100%;opacity:.96;pointer-events:none;animation:agpa-flow-ribbon 2.5s linear infinite}
+    .agpa-flow-live-ring{width:14px;height:14px;border-radius:9999px;background:conic-gradient(from 0deg,#4285f4,#34a853,#fbbc05,#ea4335,#4285f4);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.8px));mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.8px));animation:agpa-flow-ring-spin 1.05s linear infinite;flex-shrink:0}
+    .agpa-flow-live-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+    @keyframes agpa-flow-ring-spin{to{transform:rotate(360deg)}}
+    :root[data-agpa-glow-static="true"] .agpa-flow-live-banner::after,:root[data-agpa-glow-static="true"] .agpa-flow-live-ring{animation:none!important}
+    @media(prefers-reduced-motion:reduce){.agpa-flow-live-banner::after,.agpa-flow-live-ring{animation:none!important}}
   `;
   document.head.append(style);
 
@@ -121,6 +139,50 @@
     banner.textContent = text;
     banner.setAttribute("data-tone", tone);
     banner.hidden = false;
+  }
+
+  function setJobProgress(state) {
+    if (destroyed) return;
+    if (liveHideTimer && typeof clearTimeout === "function") {
+      clearTimeout(liveHideTimer);
+      liveHideTimer = null;
+    }
+    if (state?.active) {
+      if (!liveBanner || !liveBanner.isConnected) {
+        const ring = el("span", {
+          class: "agpa-flow-live-ring",
+          "aria-hidden": "true",
+        });
+        const label = el("span", {
+          class: "agpa-flow-live-text",
+          text: "Generating via Google Flow…",
+        });
+        liveBanner = el(
+          "div",
+          {
+            class: "agpa-flow-live-banner",
+            "data-agpa-flow-live": "",
+            role: "status",
+            "aria-live": "polite",
+          },
+          ring,
+          label,
+        );
+        document.body?.append(liveBanner);
+        void liveBanner.offsetWidth;
+      }
+      liveBanner.setAttribute("data-visible", "true");
+      return;
+    }
+    if (!liveBanner) return;
+    liveBanner.removeAttribute("data-visible");
+    liveHideTimer = setTimeout(() => {
+      liveHideTimer = null;
+      if (liveBanner && !liveBanner.hasAttribute("data-visible")) {
+        liveBanner.remove();
+        liveBanner = null;
+      }
+    }, 240);
   }
 
   function ensureGuest(initialUrl = FLOW_URL) {
@@ -436,10 +498,15 @@
     }
   }
 
-  async function submitPromptInGuest({ prompt, aspectRatio, model }) {
+  async function submitPromptInGuest({ prompt, aspectRatio, model, rawPrompt }) {
     if (flowDom?.buildSubmitPromptExpression) {
       return execInGuest(
-        flowDom.buildSubmitPromptExpression({ prompt, aspectRatio, model }),
+        flowDom.buildSubmitPromptExpression({
+          prompt,
+          aspectRatio,
+          model,
+          rawPrompt,
+        }),
       );
     }
     const payload = JSON.stringify({
@@ -614,6 +681,12 @@
       }
 
       const baseline = await snapshotImages();
+      const turnBaseline =
+        (flowDom?.buildSnapshotTurnStateExpression
+          ? await execInGuest(flowDom.buildSnapshotTurnStateExpression()).catch(
+              () => null,
+            )
+          : null) || { feedbackCount: 0 };
       const submitted = await submitPromptInGuest({
         prompt,
         aspectRatio: options.aspectRatio,
@@ -635,7 +708,10 @@
         };
       }
 
-      // Phase 2: Poll for newly generated high-res images
+      // Phase 2: Poll for newly generated high-res images (auto-nudge once on text-only reply)
+      let feedbackBaseline = Number(turnBaseline.feedbackCount || 0);
+      let idleAfterReplyPolls = 0;
+      let nudgeCount = 0;
       while (!destroyed && Date.now() < deadline) {
         await sleep(1500);
         const st = await inspectGuestState();
@@ -644,6 +720,7 @@
             t("Complete the verification check below to continue generating."),
             "warn",
           );
+          idleAfterReplyPolls = 0;
           continue;
         }
         const extracted = await extractNewImages(
@@ -670,6 +747,42 @@
             message: extracted.alertText,
             ...(pageSnapshot ? { pageSnapshot } : {}),
           };
+        }
+        const repliedWithoutGenerating = Boolean(
+          extracted &&
+            !extracted.hasBusy &&
+            !extracted.hasProgress &&
+            extracted.composerTextLen === 0 &&
+            Number(extracted.feedbackCount || 0) > feedbackBaseline,
+        );
+        if (repliedWithoutGenerating) {
+          idleAfterReplyPolls++;
+          if (idleAfterReplyPolls >= 2) {
+            if (
+              nudgeCount < 1 &&
+              deadline - Date.now() > 10000 &&
+              flowDom?.buildAutoNudgePrompt
+            ) {
+              nudgeCount++;
+              feedbackBaseline = Number(extracted.feedbackCount || 0);
+              idleAfterReplyPolls = 0;
+              await submitPromptInGuest({
+                rawPrompt: flowDom.buildAutoNudgePrompt(prompt),
+              }).catch(() => null);
+              continue;
+            }
+            const pageSnapshot = await captureGuestSnapshot();
+            return {
+              ok: false,
+              code: "assistantRepliedWithoutGenerating",
+              canSelfDrive: true,
+              nudged: nudgeCount > 0,
+              message: `Google Flow assistant finished a text reply without starting image generation (nudged=${nudgeCount}, imgCount=${extracted.imgCount ?? 0}). Inspect pageSnapshot and use flow_act to follow up.`,
+              ...(pageSnapshot ? { pageSnapshot } : {}),
+            };
+          }
+        } else {
+          idleAfterReplyPolls = 0;
         }
       }
 
@@ -793,6 +906,7 @@
       const pageSnapshot = await captureGuestSnapshot();
       return { ...(res || { ok: false }), ...(pageSnapshot ? { pageSnapshot } : {}) };
     },
+    setJobProgress,
     async status() {
       const mounted = Boolean(guest?.isConnected);
       const url = mounted ? safeUrl() : "";
@@ -812,6 +926,14 @@
     destroy() {
       destroyed = true;
       activeJob = null;
+      if (liveHideTimer && typeof clearTimeout === "function") {
+        clearTimeout(liveHideTimer);
+        liveHideTimer = null;
+      }
+      try {
+        liveBanner?.remove();
+      } catch {}
+      liveBanner = null;
       for (const remove of listeners) remove();
       listeners.length = 0;
       try {

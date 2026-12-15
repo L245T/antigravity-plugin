@@ -1,7 +1,7 @@
 /* Small, reversible additions to the native Settings navigation. */
 (() => {
  'use strict';
- const VERSION = '1.3.7';
+ const VERSION = '1.3.12';
  if (globalThis.__AGSettingsNavigation?.version === VERSION) return;
  globalThis.__AGSettingsNavigation?.destroy();
  const i18n = globalThis.__AGPAI18n;
@@ -31,6 +31,7 @@
   folder: 'M3 6h7l2 3h9v11H3z',
   plugin: 'M19.4 14.9C20.2 14.5 21 13.7 21 12.5a2.5 2.5 0 0 0-2.5-2.5H17V7a2 2 0 0 0-2-2h-2.5V3.5a2.5 2.5 0 0 0-5 0V5H5a2 2 0 0 0-2 2v3h1.5a2.5 2.5 0 0 1 0 5H3v3a2 2 0 0 0 2 2h3v-1.5a2.5 2.5 0 0 1 5 0V20h2a2 2 0 0 0 2-2v-3h1.5c.3 0 .6 0 .9-.1Z',
   computer: 'm4 3 6.5 18 3.2-7.3L21 10.5Z',
+  pet: 'M12 3.5c2.2 0 3.7 4.4 5.5 8.7 1.1 2.5 2 4.6 2.5 5.8-1.4-.5-2.8-1.8-4.2-3.4-1.2-1.4-2.5-2.1-3.8-2.1s-2.6.7-3.8 2.1C6.8 16.2 5.4 17.5 4 18c.5-1.2 1.4-3.3 2.5-5.8C8.3 7.9 9.8 3.5 12 3.5Z',
   browser: 'M3 4h18v16H3zM3 9h18M6 6.5h.01M9 6.5h.01M12 6.5h.01',
   chevron: 'm9 5 7 7-7 7',
  };
@@ -40,7 +41,7 @@
   const p = document.createElementNS(NS, 'path'); p.setAttribute('d', paths[name] || paths.folder); svg.append(p); return svg;
  }
  const pages = new Map(), navigations = new Map();
- const definitions = [['plugin','Plugin','plugin'],['computer','Computer use','computer'],['browser','External browser','browser']];
+ const definitions = [['plugin','Plugin','plugin'],['computer','Computer use','computer'],['pet','Desktop pet','pet'],['browser','External browser','browser']];
  let active = false, host, dialog, nativeFrame, projectButton, scheduled = false, stopped = false;
  let pendingRestorePage = typeof globalThis.__AGPA_RELOAD_SETTINGS_PAGE__ === 'string' ? globalThis.__AGPA_RELOAD_SETTINGS_PAGE__ : null;
  delete globalThis.__AGPA_RELOAD_SETTINGS_PAGE__;
@@ -66,20 +67,20 @@
  style.textContent = `
   [data-agpa-settings-icon]{flex-shrink:0;opacity:.85;margin-right:3px}
   [data-testid^=settings-nav-item-]:not(.bg-sidebar-secondary)>[data-agpa-settings-icon]:not([data-project-style]){color:var(--secondary-foreground,#9d9d9d)}
-  [data-agpa-native-settings-hidden]{display:none!important}
+  [data-agpa-native-settings-hidden]>:not([data-agpa-plugin-page]){display:none!important}
   [data-agpa-project-folder-native]{display:none!important}
   [data-agpa-external-browser]{margin-top:24px;display:flex;flex-direction:column;gap:8px;font-family:var(--agpa-settings-font,inherit)}
   [data-agpa-external-browser]>h3{display:inline-flex;align-items:center;gap:6px;font-size:var(--agpa-section-title-size,14px);font-weight:var(--agpa-section-title-weight,500);line-height:var(--agpa-section-title-lh,1.4);color:var(--foreground,#0a0a0c);margin:0}
   [data-agpa-external-browser]>h3::after,.agpa-settings-page-title h2::after{content:var(--agpa-plugin-badge,"(plugin)") / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3);flex-shrink:0}
   [data-agpa-plugin-nav]>span::after{content:var(--agpa-plugin-nav-badge," (plugin)") / "";font-size:11px;font-weight:400;opacity:.68}
   [data-agpa-plugin-nav=plugin]>span::after,[data-agpa-plugin-page=plugin] .agpa-settings-page-title h2::after{content:none}
-  [data-agpa-plugin-page=plugin] .agpa-app-icon-section,[data-agpa-plugin-page=plugin] .agpa-plugin-update-section{margin-top:0}
-  [data-agpa-plugin-page=plugin] .agpa-app-icon-section>h3::after,[data-agpa-plugin-page=plugin] .agpa-plugin-update-section>h3::after{content:none}
+  [data-agpa-plugin-page=plugin] .agpa-app-icon-section,[data-agpa-plugin-page=plugin] .agpa-plugin-update-section,[data-agpa-plugin-page=pet] .agpa-app-icon-section{margin-top:0}
+  [data-agpa-plugin-page=plugin] .agpa-app-icon-section>h3::after,[data-agpa-plugin-page=plugin] .agpa-plugin-update-section>h3::after,[data-agpa-plugin-page=pet] .agpa-app-icon-section>h3::after{content:none}
   [data-agpa-cu-nav-wrapper][hidden]{display:none!important}
-  .agpa-settings-page{position:absolute;inset:0;overflow:auto;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font-family:var(--agpa-settings-font,inherit);z-index:2}
+  .agpa-settings-page{width:100%;flex:1 0 auto;min-height:100%;box-sizing:border-box;color:var(--foreground,#0a0a0c);font-family:var(--agpa-settings-font,inherit)}
   .agpa-settings-page :is(button,input,select,textarea){font-family:inherit}
-  .agpa-settings-page[hidden]{display:none}
-  .agpa-settings-page-inner{max-width:672px;margin:auto;padding:24px;display:flex;flex-direction:column;gap:18px}
+  .agpa-settings-page[hidden]{display:none!important}
+  .agpa-settings-page-inner{max-width:672px;margin:0 auto;padding:24px;display:flex;flex-direction:column;gap:18px}
   .agpa-settings-page-title{display:flex;align-items:center;justify-content:space-between;gap:16px}
   .agpa-settings-page-title h2{font-size:var(--agpa-page-title-size,20px);font-weight:var(--agpa-page-title-weight,600);line-height:var(--agpa-page-title-lh,1.35);margin:0;display:flex;align-items:center;gap:8px;color:var(--foreground,#0a0a0c)}
   .agpa-settings-close{border:0;background:none;color:inherit;font-size:22px;cursor:pointer;padding:0 5px}
@@ -101,7 +102,11 @@
   if(key==='browser' && browserSection?.isConnected){dialog.querySelector('[data-testid=settings-nav-item-Browser]')?.click();return;}
   active = pages.get(key)?.isConnected ? key : false;
   for (const [id,page] of pages) page.hidden = active !== id;
-  if (nativeFrame) nativeFrame.toggleAttribute('data-agpa-native-settings-hidden', !!active);
+  if (nativeFrame) {
+   nativeFrame.toggleAttribute('data-agpa-native-settings-hidden', !!active);
+   nativeFrame.scrollTop = 0;
+   try { nativeFrame.dispatchEvent(new Event('scroll')); } catch {}
+  }
   dialog?.toggleAttribute('data-agpa-cu-active', !!active);
   for (const [id,nav] of navigations) nav.setAttribute('aria-current', active === id ? 'page' : 'false');
   notifyPage();
@@ -176,13 +181,15 @@
    if (key === 'browser') anchor.hidden = !!browserSection;
   }
   const heading = [...dialog.querySelectorAll('h2')].find(h => h.closest('div.p-6'));
-  const frame = heading?.closest('div.p-6')?.closest('div.flex.w-full.h-full.overflow-auto.min-h-0');
-  if (frame && (host !== frame.parentElement || !pages.get('computer')?.isConnected)) {
+  const frame = dialog.querySelector('[data-testid=settings-main-scroller]') ||
+   heading?.closest('div.p-6')?.closest('div.flex.w-full.h-full.overflow-auto.min-h-0');
+  if (frame && (host !== frame || !pages.get('computer')?.isConnected)) {
    nativeFrame?.removeAttribute('data-agpa-native-settings-hidden');
-   for(const page of pages.values())page.remove();pages.clear();nativeFrame=frame;host=frame.parentElement;
+   for(const page of pages.values())page.remove();pages.clear();nativeFrame=frame;host=frame;
    for(const [key,labelKey,iconKey]of definitions){
     const page=document.createElement('div');page.className='agpa-settings-page';page.hidden=active!==key;page.dataset.agpaPluginPage=key;
     if(key==='computer')page.dataset.agpaComputerPage='';
+    if(key==='pet')page.dataset.agpaPetPage='';
     const inner=document.createElement('div');inner.className='agpa-settings-page-inner';const header=document.createElement('div');header.className='agpa-settings-page-title';const title=document.createElement('h2'),label=document.createElement('span');i18n.set(label,labelKey);title.append(icon(iconKey),label);header.append(title);inner.append(header);page.append(inner);host.append(page);pages.set(key,page);
    }
    if(active)nativeFrame.setAttribute('data-agpa-native-settings-hidden','');

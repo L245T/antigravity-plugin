@@ -4,6 +4,23 @@
 
 # 更新日誌
 
+## 1.29.0 - 即將發布
+
+> 預告版本：全部原始碼已合入 `main` 分支，待 Windows 獨立桌寵執行檔開源程式碼簽章就緒後正式發布 Release。
+
+- **獨立原生 3D/2D 桌面寵物系統（`native/pet/`、`common/pet-release.cjs`、`common/pet-bridge.cjs`、`common/app-settings.js` `1.1.31`、`common/settings-navigation.js` `1.3.12`）**：
+  - 合入三平台零第三方相依純原生桌寵原始碼與六架構建置流水線（`.github/workflows/pet-release.yml`）：macOS（Swift + Metal 4×MSAA，已簽章並通過 Apple 公證）、Windows（C++20 + Win32 + D3D11 + DirectComposition）、Linux（C++20 + X11/EGL/GLES3），透過 NDJSON `stdin/stdout` 與背景服務即時聯動。
+  - 提供 3 款 Google 四色原創 3D 寵物（**星拱靈 / 流光靈珠 / 莫比烏斯環**）、側視角↔Gemini 雙視角（等待/完成態自動歸位側視角）、最多 10 顆順時針子代理伴星、連續角速度/彈簧阻尼無閃爍動畫、外接高更新率 3D ↔ 電池 2D 像素 0.72s 降維過渡與 `0 Draw/s` 閒置休眠。
+  - 實作多視窗優先順序編排與狀態機：`>60 tok/s` 進入高速輸出（`<45 tok/s` 遲滯退出）、僅完整對話輪次結束才慶祝、單視窗常駐完成/核准/錯誤氣泡（點擊喚起並啟用主視窗後清除）、多視窗 10 秒輪播播報與跨對話防抖；修正熱重載時對話進行中因 `ready` 競態與首幀偵測延遲導致桌寵無法同步的問題。
+  - 獨立新增一級「**設定 → 桌面寵物**」原生設定頁（預設開啟，內建真實 Metal 4×MSAA 渲染的寵物外觀圖示）並補齊 8 語系在地化。
+- **Google 流光動效與主題色多 Agent / 背景任務頂列角標（`common/google-glow.js` `1.0.4`、`common/teamwork-badge.cjs`、`common/teamwork-badge.js` `1.0.10`、`common/flow-image.js` `1.0.10`）**：
+  - 合入透明 Gemini 流光膠囊（無預設底色、持續懸停 0.3s 觸發、點擊後依 Antigravity 檢視尺寸續播）、輕盈多 Agent 動效及簡潔版 Google Flow 生圖狀態橫幅。
+  - 新增頂列主題色 **背景任務** 角標，並與 **Subagent** 角標統一採用按鈕主題色流光（電池模式僅首次流光、外接電源持續緩流）；直接訂閱 Antigravity `2.40.1+` `agentStateProvider` 即時讀取執行中背景任務（免點開彈框即可顯示），同時防止仍有活躍背景任務時提前顯示對話結束操作列。
+- **右側面板、原生設定捲動條對齊、Google Flow 預製強化與 `2.40.1+` 相容修正（`common/right-panel-ui.js` `1.0.11`、`common/flow-dom.cjs`、`common/flow-window-cdp.cjs`、`common/usage-dashboard.js` `1.0.11`、`common/context-budget.js` `1.5.19`、`common/native-workarounds.js` `1.1.9`）**：
+  - 最佳化右側懸浮面板樣式、去冗餘邊框與搜尋框文字靠左對齊，補齊 `Artifacts`（產物）/`Subagents` 等三語在地化；移除用量面板重複的模型配額區塊並統一最新外部模型圖示。
+  - 將外掛設定頁直接掛載至原生 `[data-testid="settings-main-scroller"]` 容器，100% 沿用原生捲動條與圓角裁切，徹底消除右上角圓角溢出。
+  - 強化 Google Flow `flow_generate_image` 預製動作：提示詞約束直接呼叫生圖工具無需文字確認，輪詢期間若偵測到 Flow 助手僅回覆純文字而未啟動生圖，自動補發一次強制執行指令，並對齊新圖增量偵測口徑。
+
 ## 1.28.14
 
 - **修正長對話壓縮與背景通知後偶現英文思考/執行鏈，並在地化背景任務狀態後綴**：

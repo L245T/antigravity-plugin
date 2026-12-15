@@ -563,22 +563,369 @@ test("standalone Flow CDP driver fails fast with diagnostic snapshot when submis
   }
 });
 
-test("formatFlowPrompt keeps prompt language instead of prepending English to CJK/Japanese prompts", () => {
-  const { formatFlowPrompt } = require("../common/flow-dom.cjs");
+test("formatFlowPrompt keeps prompt language and instructs direct image generation without text confirmation", () => {
+  const {
+    formatFlowPrompt,
+    buildAutoNudgePrompt,
+  } = require("../common/flow-dom.cjs");
   assert.equal(
     formatFlowPrompt({ prompt: "水晶质感奶龙爆笑的3D图", aspectRatio: "1:1" }),
-    "生成图片，比例1:1：水晶质感奶龙爆笑的3D图",
+    "请立即直接调用生图工具生成图片，无需文字确认，比例1:1：水晶质感奶龙爆笑的3D图",
   );
   assert.equal(
-    formatFlowPrompt({ prompt: "生成一张水晶质感奶龙爆笑的图片", aspectRatio: "16:9" }),
-    "比例16:9：生成一张水晶质感奶龙爆笑的图片",
+    formatFlowPrompt({
+      prompt: "生成一张水晶质感奶龙爆笑的图片",
+      aspectRatio: "16:9",
+    }),
+    "请立即调用生图工具直接出图，无需文字确认，比例16:9：生成一张水晶质感奶龙爆笑的图片",
   );
   assert.equal(
-    formatFlowPrompt({ prompt: "クリスタル風の恐竜キャラクター", aspectRatio: "1:1" }),
-    "画像を生成、アスペクト比1:1：クリスタル風の恐竜キャラクター",
+    formatFlowPrompt({
+      prompt: "クリスタル風の恐竜キャラクター",
+      aspectRatio: "1:1",
+    }),
+    "確認不要で今すぐ画像を直接生成、アスペクト比1:1：クリスタル風の恐竜キャラクター",
   );
   assert.equal(
     formatFlowPrompt({ prompt: "Glass banana icon", aspectRatio: "1:1" }),
-    "Generate an image, aspect ratio 1:1: Glass banana icon",
+    "Generate an image directly right now without text confirmation, aspect ratio 1:1: Glass banana icon",
   );
+  assert.match(buildAutoNudgePrompt("微距摄影桌面宠物"), /立即调用生图工具/);
+  assert.match(buildAutoNudgePrompt("クリスタル風"), /今すぐ画像生成ツール/);
+  assert.match(
+    buildAutoNudgePrompt("Macro photo of desk pet"),
+    /invoke the image generation tool right now/i,
+  );
+});
+
+test("standalone Flow driver auto-nudges once on text-only assistant reply and succeeds when image appears", async () => {
+  const { createStandaloneFlowDriver } = require("../common/flow-window-cdp.cjs");
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "agpa-flow-nudge-"));
+  const configDir = path.join(root, "config");
+  const profileDir = path.join(root, "profile");
+  await fsp.mkdir(configDir, { recursive: true });
+  await fsp.mkdir(profileDir, { recursive: true });
+  await fsp.writeFile(
+    path.join(profileDir, "DevToolsActivePort"),
+    "44124\n/devtools/browser/test\n",
+  );
+  await fsp.writeFile(
+    path.join(configDir, "macos-native-status.json"),
+    JSON.stringify({
+      active: true,
+      flowWindowSupported: true,
+      updatedAt: Date.now(),
+    }),
+  );
+
+  const insertedTexts = [];
+  let extractCalls = 0;
+  let locateCallsInTurn = 0;
+
+  try {
+    const driver = createStandaloneFlowDriver({
+      configDir,
+      profileDir,
+      platform: "darwin",
+      fetcher: async () => ({
+        ok: true,
+        json: async () => [
+          {
+            type: "page",
+            url: "https://flow.google.com/project/nudge-ok",
+            webSocketDebuggerUrl: "ws://127.0.0.1:44124/devtools/page/nudge",
+          },
+        ],
+      }),
+      connectCdp: async () => ({
+        async call(method, params) {
+          if (method === "Input.insertText") {
+            insertedTexts.push(params.text);
+            locateCallsInTurn = 0;
+            return {};
+          }
+          if (method === "Page.captureScreenshot") {
+            return { data: TINY_PNG_BASE64 };
+          }
+          if (method.startsWith("Input.")) return {};
+          const expr = params?.expression || "";
+          if (expr.includes("data-agpa-flow-ref")) {
+            return {
+              result: {
+                value: {
+                  url: "https://flow.google.com/project/nudge-ok",
+                  state: "ready",
+                  elements: [],
+                  images: [],
+                },
+              },
+            };
+          }
+          if (expr.includes("needs_human_check")) {
+            return {
+              result: {
+                value: {
+                  state: "ready",
+                  url: "https://flow.google.com/project/nudge-ok",
+                },
+              },
+            };
+          }
+          if (expr.includes("already-empty")) {
+            return {
+              result: {
+                value: { ok: true, cleared: true, remaining: 0 },
+              },
+            };
+          }
+          if (expr.includes("naturalWidth >= 128")) {
+            return { result: { value: [] } };
+          }
+          if (expr.includes("imgCount: findGeneratedImages().length")) {
+            return {
+              result: {
+                value: {
+                  feedbackCount: 0,
+                  hasBusy: false,
+                  hasProgress: false,
+                  imgCount: 0,
+                },
+              },
+            };
+          }
+          if (expr.includes("scrollIntoView") && expr.includes("r.left")) {
+            return {
+              result: {
+                value: { found: true, tag: "DIV", x: 960, y: 700 },
+              },
+            };
+          }
+          if (expr.includes("bodyTextLen")) {
+            locateCallsInTurn++;
+            return {
+              result: {
+                value: {
+                  found: true,
+                  method: "explicit-local",
+                  label: "arrow_forward 开始生成",
+                  composerTextLen: locateCallsInTurn === 1 ? 42 : 0,
+                  hasBusy: false,
+                  bodyTextLen: 100,
+                  x: 1120,
+                  y: 780,
+                },
+              },
+            };
+          }
+          if (expr.includes("candidateUrlsForImg")) {
+            extractCalls++;
+            if (insertedTexts.length === 1) {
+              // First turn: Flow assistant replied text-only (thumb_up + thumb_down appeared) without generating
+              return {
+                result: {
+                  value: {
+                    found: false,
+                    alertText: "",
+                    imgCount: 0,
+                    composerTextLen: 0,
+                    hasBusy: false,
+                    hasProgress: false,
+                    feedbackCount: 2,
+                  },
+                },
+              };
+            }
+            // After auto-nudge: generated image appears!
+            return {
+              result: {
+                value: {
+                  found: true,
+                  images: [
+                    {
+                      mimeType: "image/png",
+                      base64: TINY_PNG_BASE64,
+                      width: 2336,
+                      height: 1752,
+                    },
+                  ],
+                  alertText: "",
+                  imgCount: 2,
+                },
+              },
+            };
+          }
+          return { result: { value: null } };
+        },
+        close() {},
+      }),
+    });
+
+    const res = await driver.generateImage({
+      prompt: "桌面宠物微距实拍照片",
+      aspectRatio: "4:3",
+      timeoutMs: 30000,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.images.length, 1);
+    assert.equal(res.images[0].width, 2336);
+    assert.equal(insertedTexts.length, 2);
+    assert.match(insertedTexts[0], /无需文字确认.*比例4:3/);
+    assert.match(insertedTexts[1], /立即调用生图工具直接生成图片/);
+    assert.ok(extractCalls >= 3);
+  } finally {
+    await fsp.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("standalone Flow driver fast-fails with assistantRepliedWithoutGenerating if nudge also yields text-only reply", async () => {
+  const { createStandaloneFlowDriver } = require("../common/flow-window-cdp.cjs");
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "agpa-flow-fastfail2-"));
+  const configDir = path.join(root, "config");
+  const profileDir = path.join(root, "profile");
+  await fsp.mkdir(configDir, { recursive: true });
+  await fsp.mkdir(profileDir, { recursive: true });
+  await fsp.writeFile(
+    path.join(profileDir, "DevToolsActivePort"),
+    "44125\n/devtools/browser/test\n",
+  );
+  await fsp.writeFile(
+    path.join(configDir, "macos-native-status.json"),
+    JSON.stringify({
+      active: true,
+      flowWindowSupported: true,
+      updatedAt: Date.now(),
+    }),
+  );
+
+  const insertedTexts = [];
+  let locateCallsInTurn = 0;
+
+  try {
+    const driver = createStandaloneFlowDriver({
+      configDir,
+      profileDir,
+      platform: "darwin",
+      fetcher: async () => ({
+        ok: true,
+        json: async () => [
+          {
+            type: "page",
+            url: "https://flow.google.com/project/text-only",
+            webSocketDebuggerUrl: "ws://127.0.0.1:44125/devtools/page/txtonly",
+          },
+        ],
+      }),
+      connectCdp: async () => ({
+        async call(method, params) {
+          if (method === "Input.insertText") {
+            insertedTexts.push(params.text);
+            locateCallsInTurn = 0;
+            return {};
+          }
+          if (method === "Page.captureScreenshot") {
+            return { data: TINY_PNG_BASE64 };
+          }
+          if (method.startsWith("Input.")) return {};
+          const expr = params?.expression || "";
+          if (expr.includes("data-agpa-flow-ref")) {
+            return {
+              result: {
+                value: {
+                  url: "https://flow.google.com/project/text-only",
+                  state: "ready",
+                  elements: [],
+                  images: [],
+                },
+              },
+            };
+          }
+          if (expr.includes("needs_human_check")) {
+            return {
+              result: {
+                value: {
+                  state: "ready",
+                  url: "https://flow.google.com/project/text-only",
+                },
+              },
+            };
+          }
+          if (expr.includes("already-empty")) {
+            return {
+              result: { value: { ok: true, cleared: true, remaining: 0 } },
+            };
+          }
+          if (expr.includes("naturalWidth >= 128")) {
+            return { result: { value: [] } };
+          }
+          if (expr.includes("imgCount: findGeneratedImages().length")) {
+            return {
+              result: {
+                value: {
+                  feedbackCount: 0,
+                  hasBusy: false,
+                  hasProgress: false,
+                  imgCount: 0,
+                },
+              },
+            };
+          }
+          if (expr.includes("scrollIntoView") && expr.includes("r.left")) {
+            return {
+              result: { value: { found: true, tag: "DIV", x: 960, y: 700 } },
+            };
+          }
+          if (expr.includes("bodyTextLen")) {
+            locateCallsInTurn++;
+            return {
+              result: {
+                value: {
+                  found: true,
+                  method: "explicit-local",
+                  label: "arrow_forward 开始生成",
+                  composerTextLen: locateCallsInTurn === 1 ? 30 : 0,
+                  hasBusy: false,
+                  bodyTextLen: 100,
+                  x: 1120,
+                  y: 780,
+                },
+              },
+            };
+          }
+          if (expr.includes("candidateUrlsForImg")) {
+            return {
+              result: {
+                value: {
+                  found: false,
+                  alertText: "",
+                  imgCount: 0,
+                  composerTextLen: 0,
+                  hasBusy: false,
+                  hasProgress: false,
+                  feedbackCount: insertedTexts.length * 2,
+                },
+              },
+            };
+          }
+          return { result: { value: null } };
+        },
+        close() {},
+      }),
+    });
+
+    const t0 = Date.now();
+    const res = await driver.generateImage({
+      prompt: "Original desk pet photo",
+      timeoutMs: 60000,
+    });
+    const elapsed = Date.now() - t0;
+
+    assert.equal(res.ok, false);
+    assert.equal(res.code, "assistantRepliedWithoutGenerating");
+    assert.equal(res.canSelfDrive, true);
+    assert.equal(res.nudged, true);
+    assert.equal(insertedTexts.length, 2);
+    assert.ok(elapsed < 15000, `Expected fast fail (<15s), took ${elapsed}ms`);
+  } finally {
+    await fsp.rm(root, { recursive: true, force: true });
+  }
 });

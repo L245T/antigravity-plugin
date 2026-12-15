@@ -1,7 +1,7 @@
 /* Optional, reversible workarounds for known upstream Antigravity UI bugs. */
 (() => {
   "use strict";
-  const VERSION = "1.1.8";
+  const VERSION = "1.1.9";
   const initialEnabled = globalThis.__AGPA_NATIVE_WORKAROUNDS__ !== false;
   delete globalThis.__AGPA_NATIVE_WORKAROUNDS__;
   const initialFunctionalEnabled =
@@ -82,6 +82,11 @@
     canvas[data-agpa-snow-power-save="battery"],
     canvas[data-agpa-snow-power-save="paused"] {
       will-change: auto !important;
+    }
+    /* Hide premature turn-end action bar (copy/fork/feedback/timestamp/turn badge/duration) while background tasks or subagents are still running */
+    [data-testid="cascade-system-message-toolbar"]:has([data-testid="idle-status-text"])
+      > div:not([data-testid="idle-status-text"]):not(:has([data-testid="idle-status-text"])) {
+      display: none !important;
     }
   `;
 

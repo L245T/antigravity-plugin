@@ -1563,3 +1563,65 @@ test("native-workarounds recovers blank viewport after composer send without int
 
   f.api.destroy();
 });
+
+test("native-workarounds hides premature turn-end action bar while idle-status-text is active and restores when disabled", () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../common/native-workarounds.js"),
+    "utf8",
+  );
+  const headChildren = [];
+  const makeEl = (tag) => ({
+    tagName: tag.toUpperCase(),
+    id: "",
+    textContent: "",
+    isConnected: false,
+    remove() {
+      const idx = headChildren.indexOf(this);
+      if (idx >= 0) headChildren.splice(idx, 1);
+      this.isConnected = false;
+    },
+  });
+  const doc = {
+    head: {
+      append(el) {
+        el.isConnected = true;
+        headChildren.push(el);
+      },
+    },
+    body: {
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    createElement: makeEl,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const context = {
+    document: doc,
+    window: { addEventListener() {}, removeEventListener() {} },
+    setTimeout,
+    clearTimeout,
+  };
+  context.globalThis = context;
+  vm.createContext(context);
+  vm.runInContext(source, context);
+
+  const styleNode = headChildren.find(
+    (n) => n.id === "agpa-native-workarounds-styles",
+  );
+  assert.ok(styleNode, "workarounds style mounted when enabled");
+  assert.match(
+    styleNode.textContent,
+    /\[data-testid="cascade-system-message-toolbar"\]:has\(\[data-testid="idle-status-text"\]\)/,
+  );
+  assert.match(
+    styleNode.textContent,
+    /:not\(\[data-testid="idle-status-text"\]\):not\(:has\(\[data-testid="idle-status-text"\]\)\)/,
+  );
+
+  context.__AGNativeWorkarounds.setEnabled(false);
+  assert.equal(headChildren.length, 0, "disabling workarounds removes the style cleanly");
+  context.__AGNativeWorkarounds.destroy();
+});

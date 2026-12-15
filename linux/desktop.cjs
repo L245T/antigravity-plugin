@@ -159,6 +159,7 @@ async function setNativeWorkarounds(value){if(typeof value!=='boolean')throw Err
 async function setNativeFunctionalWorkarounds(value){if(typeof value!=='boolean')throw Error('Invalid native functional workarounds preference.');return savePreferences({nativeFunctionalWorkarounds:value});}
 async function setBatteryPowerSave(value){if(typeof value!=='boolean')throw Error('Invalid battery power save preference.');return savePreferences({batteryPowerSave:value});}
 async function setContextIndicatorOverride(value){if(typeof value!=='boolean')throw Error('Invalid context indicator override preference.');return savePreferences({contextIndicatorOverride:value});}
+async function setDesktopPet(patch){if(!patch||typeof patch!=='object'||Array.isArray(patch))throw Error('Invalid desktop pet preference.');return savePreferences({desktopPet:{...(state.desktopPet||{}),...patch}});}
 async function setView(view){
  if(!['antigravity','gemini'].includes(view))throw Error('Unknown view.');
  currentView=view;lastView=await session.record(view);return renderIcon();
@@ -234,4 +235,4 @@ async function restoreIntegration(){
  await run('/usr/bin/python3',[path.join(__dirname,'sync-tray-icon.py'),'--restore'],{timeout:8000});
  await refresh();return getState();
 }
-module.exports={pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setGeminiPrewarm,setGeminiSidebarLimit,setGeminiRestyle,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setContextIndicatorOverride,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,windowOpened,getState,validate,restoreIntegration};
+module.exports={pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setGeminiPrewarm,setGeminiSidebarLimit,setGeminiRestyle,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setContextIndicatorOverride,setDesktopPet,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,windowOpened,getState,validate,restoreIntegration};

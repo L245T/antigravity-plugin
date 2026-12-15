@@ -70,6 +70,7 @@ async function setNativeWorkarounds(value){if(typeof value!=='boolean')throw Err
 async function setNativeFunctionalWorkarounds(value){if(typeof value!=='boolean')throw Error('Invalid native functional workarounds preference.');return save({nativeFunctionalWorkarounds:value});}
 async function setBatteryPowerSave(value){if(typeof value!=='boolean')throw Error('Invalid battery power save preference.');return save({batteryPowerSave:value});}
 async function setContextIndicatorOverride(value){if(typeof value!=='boolean')throw Error('Invalid context indicator override preference.');return save({contextIndicatorOverride:value});}
+async function setDesktopPet(patch){if(!patch||typeof patch!=='object'||Array.isArray(patch))throw Error('Invalid desktop pet preference.');return save({desktopPet:{...(state.desktopPet||{}),...patch}});}
 async function setView(view){if(!['antigravity','gemini'].includes(view))throw Error('Unknown view.');lastView=await session.record(view);currentView=view;return renderIcon();}
 async function ensureTray(){await readNative();return getState();}
 async function pause(){paused=true;return renderIcon();}
@@ -107,6 +108,6 @@ async function checkMissingDebugPort(){
  return true;
 }
 async function restoreIntegration(){await initialize();await apply('antigravity');await setAutostart(false);await atomic(requestFile,{version:1,choice:'antigravity',restore:true});return getState();}
-return {pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setGeminiPrewarm,setGeminiSidebarLimit,setGeminiRestyle,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setContextIndicatorOverride,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,getState,validate,restoreIntegration};
+return {pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setGeminiPrewarm,setGeminiSidebarLimit,setGeminiRestyle,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setContextIndicatorOverride,setDesktopPet,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,getState,validate,restoreIntegration};
 }
 module.exports={...createController(),createController};

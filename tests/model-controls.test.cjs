@@ -50,4 +50,18 @@ test('toolbar flattening is limited to the shared native composer footer', () =>
   footer.children = [left, right];
   const noPerm = layoutFor(model, null);
   assert.equal(noPerm.footer, footer);assert.deepEqual(noPerm.flatten,[left]);assert.deepEqual(noPerm.tail,[right]);
+
+  // Antigravity 2.41+ layout without permission trigger: model, voice and send share one right wrapper
+  const modernFooter = {classList:{contains:name=>name==='@container/input-footer'},contains:()=>false};
+  const attachGroup = {parentElement:modernFooter,classList:{contains:()=>false}};
+  const rightGroup = {parentElement:modernFooter,classList:{contains:()=>false}};
+  const modernModel = {parentElement:rightGroup};
+  const voiceBtn = {parentElement:rightGroup};
+  const sendBtn = {parentElement:rightGroup};
+  rightGroup.children = [modernModel, voiceBtn, sendBtn];
+  modernFooter.children = [attachGroup, rightGroup];
+  const modern = layoutFor(modernModel, null);
+  assert.equal(modern.footer, modernFooter);
+  assert.deepEqual(modern.flatten, [rightGroup]);
+  assert.deepEqual(modern.tail, [voiceBtn, sendBtn]);
 });

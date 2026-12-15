@@ -1,7 +1,7 @@
 /* Unified model/effort controls embedded inside the native model selector panel. */
 (() => {
   "use strict";
-  const VERSION = "1.6.19";
+  const VERSION = "1.6.22";
   let powerSaveEnabled = globalThis.__AGPA_BATTERY_POWER_SAVE__ !== false;
   let powerOnBattery = globalThis.__AGPA_POWER_STATE__?.onBattery === true;
   const isBatteryPowerSave = () => powerSaveEnabled && powerOnBattery;
@@ -3040,7 +3040,23 @@
         )) {
           node.removeAttribute("data-agpa-footer-subagent");
         }
+        const nextFlat = new Set(layout.flatten);
+        for (const node of layout.footer.querySelectorAll(
+          "[data-agpa-footer-flat]",
+        )) {
+          if (!nextFlat.has(node))
+            node.removeAttribute("data-agpa-footer-flat");
+        }
         for (const node of layout.flatten) mark(node, "data-agpa-footer-flat");
+        const nextTail = new Set(layout.tail);
+        for (const node of layout.footer.querySelectorAll(
+          "[data-agpa-footer-tail]",
+        )) {
+          if (!nextTail.has(node)) {
+            node.removeAttribute("data-agpa-footer-tail");
+            node.removeAttribute("data-agpa-footer-tail-start");
+          }
+        }
         let tailStarted = false;
         let tailButtons = 0;
         for (const node of layout.tail) {

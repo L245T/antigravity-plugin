@@ -4,6 +4,23 @@
 
 # Changelog
 
+## 1.29.0 - Upcoming
+
+> Pre-announced release: full source code is live on `main`. Formal release binaries will be published once Windows open-source Authenticode code signing for the standalone native desktop pet executables is completed.
+
+- **Standalone native 3D/2D Desktop Pet system (`native/pet/`, `common/pet-release.cjs`, `common/pet-bridge.cjs`, `common/app-settings.js` `1.1.31`, `common/settings-navigation.js` `1.3.12`)**:
+  - Add zero-dependency native desktop pet sources and 6-architecture CI matrix (`.github/workflows/pet-release.yml`) across macOS (Swift + Metal 4×MSAA, signed & Apple-notarized), Windows (C++20 + Win32 + D3D11 + DirectComposition), and Linux (C++20 + X11/EGL/GLES3), driven by the daemon over NDJSON `stdin/stdout`.
+  - Include 3 original Google four-color 3D pets (**Prism / Ferro / Mobius**), side ↔ Gemini dual-angle switching (auto-locking to side angle on waiting/celebrate states), up to 10 clockwise subagent orbiters, flicker-free continuous angular/spring animation, AC high-refresh 3D ↔ Battery 2D pixel 0.72s morph with `0 Draw/s` idle sleep.
+  - Implement multi-window priority orchestration (`>60 tok/s` high-speed streaming with `<45 tok/s` hysteresis, full-turn completion detection, persistent single-window completion/attention/error bubbles cleared on window activation, 10s multi-window announcements, conversation-switch settling guards) and fix mid-turn hot-reload pet state synchronization (`pendingSync` buffering until `ready`, immediate probe on `ready`/client attach, and cold-start `tickInstantSpeed()` priming).
+  - Add a standalone native **Settings → Desktop pet** tab (enabled by default, with real Metal 4×MSAA rendered pet icons) localized across all 8 languages.
+- **Google Glow animations & theme-accented Subagent / Background Task badges (`common/google-glow.js` `1.0.4`, `common/teamwork-badge.cjs`, `common/teamwork-badge.js` `1.0.10`, `common/flow-image.js` `1.0.10`)**:
+  - Integrate transparent Gemini glow pill (no default fill, 0.3s sustained hover trigger, dynamic animation continuity across view toggles), lightweight multi-agent motion, and clean Google Flow image generation status banner.
+  - Add a theme-accented **Background Tasks** titlebar badge matching **Subagents** with power-aware accent glow (single sweep on battery, continuous gentle flow on AC); subscribe directly to Antigravity `2.40.1+` `agentStateProvider` to detect running background tasks without opening popovers, and suppress premature end-of-turn action toolbars while background tasks are still active.
+- **Right panel polish, 100% native Settings scrollbar, Google Flow reliability & `2.40.1+` compatibility (`common/right-panel-ui.js` `1.0.11`, `common/flow-dom.cjs`, `common/flow-window-cdp.cjs`, `common/usage-dashboard.js` `1.0.11`, `common/context-budget.js` `1.5.19`, `common/native-workarounds.js` `1.1.9`)**:
+  - Refine floating right-panel styling, left-aligned search input, and `Artifacts`/`Subagents` i18n; remove duplicate model quota section in Usage Dashboard and align external model icons with upstream assets.
+  - Mount plugin settings pages directly inside Antigravity's native `[data-testid="settings-main-scroller"]` container for pixel-identical overlay scrollbars and rounded-corner clipping.
+  - Harden Google Flow `flow_generate_image` preset execution: constrain prompts to invoke image generation without text-only confirmation, auto-send one follow-up execution prompt if Flow replies with text without starting generation, and align image-count detection with page snapshots.
+
 ## 1.28.14
 
 - **Prevent English drift in long compacted conversations & localize background-task status suffixes** (`common/planning-language-rule.cjs`, `common/native-i18n.js` `1.2.12`):

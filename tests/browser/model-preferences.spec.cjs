@@ -747,6 +747,62 @@ test("hovering model rows does not shift model panel width", async ({
   expect(Math.abs(during.height - before.height)).toBeLessThan(0.5);
 });
 
+test("idle model row actions do not reserve trailing blank space before the native checkmark", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.getByTestId("model-selector-trigger").click();
+  const panel = page.getByTestId("model-selector-panel");
+  await expect(panel).toBeVisible();
+
+  await page.evaluate(() => {
+    const style = document.createElement("style");
+    style.textContent =
+      "[data-testid=model-selector-panel]{width:320px}.ml-auto{margin-left:auto}";
+    document.head.append(style);
+    const firstRow = document.querySelector(
+      '[data-testid=model-selector-panel] [data-agpa-model-key="Gemini Fixture"]',
+    );
+    const check = document.createElement("span");
+    check.className = "ml-auto native-check";
+    check.textContent = "✓";
+    firstRow.querySelector("[data-agpa-model-row-actions]").before(check);
+  });
+
+  const row = panel.locator('[data-agpa-model-key="Gemini Fixture"]');
+  const check = row.locator(".native-check");
+  const rowBox = await row.boundingBox();
+  const checkBox = await check.boundingBox();
+  // Row has 8px padding-right; checkmark must sit flush at the right inner edge (not ~55px left)
+  expect(rowBox.x + rowBox.width - (checkBox.x + checkBox.width)).toBeLessThan(
+    14,
+  );
+
+  // Hovering reveals actions at the right edge without shifting panel width or colliding with checkmark
+  const beforeHover = await panel.boundingBox();
+  await row.hover();
+  const duringHover = await panel.boundingBox();
+  expect(Math.abs(duringHover.width - beforeHover.width)).toBeLessThan(0.5);
+  await expect(row.locator("[data-agpa-model-favorite]")).toBeVisible();
+  await expect(row.locator("[data-agpa-model-visibility]")).toBeVisible();
+  await expect(check).toHaveCSS("opacity", "0");
+
+  // Pinning keeps the star visible when idle without overlapping the native checkmark
+  await row.locator("[data-agpa-model-favorite]").click();
+  await panel.locator("[data-testid=model-selector-header]").hover();
+  await expect(row.locator("[data-agpa-model-favorite]")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(row.locator("[data-agpa-model-favorite]")).toBeVisible();
+  await expect(row.locator("[data-agpa-model-visibility]")).toBeHidden();
+  const starBox = await row.locator("[data-agpa-model-favorite]").boundingBox();
+  const pinnedCheckBox = await check.boundingBox();
+  expect(pinnedCheckBox.x + pinnedCheckBox.width).toBeLessThanOrEqual(
+    starBox.x + 1,
+  );
+});
+
 test("skips injected lab icons when native leading provider icons are present while keeping Orchestrator fallback", async ({
   page,
 }) => {

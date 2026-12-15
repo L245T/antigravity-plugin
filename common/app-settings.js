@@ -1,7 +1,7 @@
 /* Local application appearance and startup preferences in native Settings. */
 (() => {
   "use strict";
-  const VERSION = "1.1.24";
+  const VERSION = "1.1.31";
   const i18n = globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_APP_SETTINGS__ || {
     version: 2,
@@ -34,6 +34,10 @@
     startupSection = null,
     geminiSection = null,
     extensionsSection = null,
+    petPageSubtitle = null,
+    petStatusSection = null,
+    petAppearanceSection = null,
+    petTipsSection = null,
     compatibilitySection = null,
     shortcutSection = null,
     scheduled = false,
@@ -42,7 +46,7 @@
     lastView = null;
   const GEMINI_LAST_LIMIT_KEY = "agpa.gemini.lastSidebarLimit.v1";
   const UI_FIXES_DESC =
-    "Fixed:\n1) macOS media viewer top buttons blocked by titlebar drag\n2) Blank or overscrolled chat viewport after closing confirmation/choice cards or sending a message\n3) Sidebar right-click opening the localized DOM three-dots menu (preserving translations and project icon editing)\n4) Hiding the seasonal Hide snow / frost button on hover (right-click the top snow zone to reveal)\nIf issues occur, update to the latest Antigravity or turn this off.";
+    "Fixed:\n1) macOS media viewer top buttons blocked by titlebar drag\n2) Blank or overscrolled chat viewport after closing confirmation/choice cards or sending a message\n3) Sidebar right-click opening the localized DOM three-dots menu (preserving translations and project icon editing)\n4) Hiding the seasonal Hide snow / frost button on hover (right-click the top snow zone to reveal)\n5) Hiding the premature turn-end action bar while background tasks or subagents are still running\nIf issues occur, update to the latest Antigravity or turn this off.";
   const FUNCTIONAL_FIXES_DESC =
     "Fixed:\n1) When Queued messages is set to Queue, sending a message while a model question is waiting for selection preserves the active question and appends the message to the queue instead of cancelling it (Alt+Enter or Send Now still interrupts)\nIf issues occur, update to the latest Antigravity or turn this off.";
   let lastEnabledGeminiLimit = -1;
@@ -105,7 +109,7 @@
   .agpa-app-icon-option:hover:not([aria-checked=true]):not(:disabled) {color:var(--foreground,#0a0a0c)}
   .agpa-app-icon-option:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
   .agpa-app-icon-option:disabled {opacity:.5;cursor:wait}
-  .agpa-app-icon-option img {width:16px;height:16px;object-fit:contain;flex-shrink:0}
+  .agpa-app-icon-option img,.agpa-app-icon-option svg {width:16px;height:16px;object-fit:contain;flex-shrink:0;display:block}
   .agpa-dynamic-icons {display:inline-flex;align-items:center;width:20px;height:16px;flex-shrink:0}
   .agpa-dynamic-icons img {width:13px;height:13px}
   .agpa-dynamic-icons img+img {margin-left:-5px;margin-top:4px}
@@ -132,6 +136,20 @@
   .agpa-stepper button:disabled {opacity:.35;cursor:default}
   .agpa-stepper input {width:40px;height:26px;padding:0;border:0;border-radius:999px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font-family:inherit;font-size:var(--agpa-control-font-size,12.5px);font-weight:500;line-height:1;font-variant-numeric:tabular-nums;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px var(--border,rgba(10,10,12,.06));-moz-appearance:textfield}
   .agpa-stepper input::-webkit-inner-spin-button,.agpa-stepper input::-webkit-outer-spin-button {-webkit-appearance:none;margin:0}
+  .agpa-pet-page-subtitle {font-size:var(--agpa-row-desc-size,13px);line-height:var(--agpa-row-desc-lh,1.5);color:var(--muted-foreground,#71717a);margin:-10px 0 2px}
+  .agpa-pet-status-inline {display:inline-flex;align-items:center;gap:7px;min-width:0}
+  .agpa-pet-status-dot {width:8px;height:8px;border-radius:9999px;flex-shrink:0;background:var(--muted-foreground,#9ca3af)}
+  .agpa-pet-status-dot[data-state=running] {background:#16a34a;box-shadow:0 0 0 3px color-mix(in srgb,#16a34a 18%,transparent)}
+  .agpa-pet-status-dot[data-state=working] {background:var(--primary,#2f71e3);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary,#2f71e3) 18%,transparent)}
+  .agpa-pet-status-dot[data-state=error] {background:#dc2626;box-shadow:0 0 0 3px color-mix(in srgb,#dc2626 18%,transparent)}
+  .agpa-pet-status-dot[data-state=ready] {background:#2563eb}
+  .agpa-pet-control-row {flex-wrap:wrap;row-gap:10px}
+  .agpa-pet-control-row .agpa-app-icon-option img {width:18px;height:18px}
+  .agpa-pet-actions {display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0}
+  .agpa-pet-action-btn {padding:6px 13px;border-radius:999px;border:0;background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c);font-family:inherit;font-size:var(--agpa-control-font-size,12.5px);font-weight:var(--agpa-control-font-weight,500);line-height:1.35;cursor:pointer;transition:background .15s}
+  .agpa-pet-action-btn:hover:not(:disabled) {background:color-mix(in srgb,var(--foreground,#0a0a0c) 11%,transparent)}
+  .agpa-pet-action-btn:disabled {opacity:.45;cursor:default}
+  .agpa-pet-action-btn:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
   .agpa-stepper input:focus-visible,.agpa-stepper button:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
  `;
   document.head.append(styles);
@@ -257,6 +275,86 @@
         i18n.set(flowMeta, "");
       }
     }
+    const petPref = state.desktopPet || {
+      enabled: true,
+      pet: "prism",
+      powerMode: "auto",
+    };
+    const petStatus = state.desktopPetStatus || {};
+    const petBusy = busy || Boolean(petStatus.installing);
+    const petToggle = petStatusSection?.querySelector(
+      "[data-agpa-pet-enabled]",
+    );
+    if (petToggle) {
+      petToggle.checked = Boolean(petPref.enabled);
+      petToggle.disabled = petBusy || petStatus.supported === false;
+    }
+    for (const button of petAppearanceSection?.querySelectorAll(
+      "[data-agpa-pet-style]",
+    ) || []) {
+      const value = button.getAttribute("data-agpa-pet-style");
+      const active = (petPref.pet || "prism") === value;
+      button.setAttribute("aria-checked", active ? "true" : "false");
+      button.disabled = petBusy || petStatus.supported === false;
+    }
+    for (const button of petAppearanceSection?.querySelectorAll(
+      "[data-agpa-pet-power]",
+    ) || []) {
+      const value = button.getAttribute("data-agpa-pet-power");
+      const active = (petPref.powerMode || "auto") === value;
+      button.setAttribute("aria-checked", active ? "true" : "false");
+      button.disabled = petBusy || petStatus.supported === false;
+    }
+    const petPatBtn = petStatusSection?.querySelector("[data-agpa-pet-pat]");
+    if (petPatBtn) {
+      petPatBtn.disabled = petBusy || !petStatus.running;
+    }
+    const petInstallBtn = petStatusSection?.querySelector(
+      "[data-agpa-pet-install]",
+    );
+    if (petInstallBtn) {
+      petInstallBtn.disabled = petBusy || petStatus.supported === false;
+    }
+    const petDot = petStatusSection?.querySelector("[data-agpa-pet-dot]");
+    const petMeta = petStatusSection?.querySelector("[data-agpa-pet-status]");
+    if (petMeta) {
+      let dotState = "idle";
+      if (petStatus.supported === false) {
+        dotState = "error";
+        i18n.set(petMeta, "Unsupported platform");
+      } else if (petStatus.installing) {
+        dotState = "working";
+        const phaseKey =
+          petStatus.installPhase === "verify"
+            ? "Verifying desktop pet…"
+            : petStatus.installPhase === "extract"
+              ? "Extracting desktop pet…"
+              : "Downloading desktop pet…";
+        i18n.set(petMeta, phaseKey);
+      } else if (petStatus.error || petStatus.fallbackReason) {
+        dotState = "error";
+        petMeta.textContent = petStatus.error || petStatus.fallbackReason;
+      } else if (petStatus.running) {
+        dotState = "running";
+        i18n.set(
+          petMeta,
+          petStatus.powerTier === "battery"
+            ? "Running · Battery 2D"
+            : "Running · AC 3D",
+        );
+      } else if (petStatus.installed) {
+        dotState = "ready";
+        i18n.set(
+          petMeta,
+          petStatus.binarySource === "local" || petStatus.binarySource === "env"
+            ? "Binary ready (local)"
+            : "Binary installed",
+        );
+      } else {
+        i18n.set(petMeta, "Not installed yet (auto-downloads on enable)");
+      }
+      if (petDot) petDot.setAttribute("data-state", dotState);
+    }
     const workarounds = compatibilitySection?.querySelector(
       "[data-agpa-native-workarounds]",
     );
@@ -357,15 +455,25 @@
                   : action === "setFlowImageEnabled" ||
                       action === "openFlowWindow"
                     ? extensionsSection
-                    : action === "setNativeWorkarounds" ||
-                        action === "setNativeFunctionalWorkarounds"
-                      ? compatibilitySection
-                      : startupSection
+                    : action === "setDesktopPetEnabled" ||
+                        action === "setDesktopPetStyle" ||
+                        action === "setDesktopPetPowerMode" ||
+                        action === "installDesktopPet" ||
+                        action === "patDesktopPet"
+                      ? petStatusSection
+                      : action === "setNativeWorkarounds" ||
+                          action === "setNativeFunctionalWorkarounds"
+                        ? compatibilitySection
+                        : startupSection
     )?.querySelector("[role=status]");
     if (status) i18n.set(status, "Applying…");
     const requestId = crypto.randomUUID();
     try {
       await new Promise((resolve, reject) => {
+        const timeoutMs =
+          action === "setDesktopPetEnabled" || action === "installDesktopPet"
+            ? 60000
+            : 12000;
         const timer = setTimeout(() => {
           pending.delete(requestId);
           reject(
@@ -373,7 +481,7 @@
               "Could not apply the preference. Check the local integration service.",
             ),
           );
-        }, 12000);
+        }, timeoutMs);
         pending.set(requestId, { resolve, reject, timer });
         try {
           globalThis.__agpaAppSettings(
@@ -413,6 +521,339 @@
       paint();
     }
   }
+  function svgEl(tag, attrs = {}, ...children) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    for (const c of children) if (c) el.append(c);
+    return el;
+  }
+  function petChoiceIcon(choice) {
+    const radial = (id, cx, cy, r, stops) =>
+      svgEl(
+        "radialGradient",
+        { id, cx, cy, r },
+        ...stops.map(([offset, color, opacity]) =>
+          svgEl("stop", {
+            offset,
+            "stop-color": color,
+            ...(opacity !== undefined ? { "stop-opacity": opacity } : {}),
+          }),
+        ),
+      );
+    const linear = (id, x1, y1, x2, y2, stops) =>
+      svgEl(
+        "linearGradient",
+        { id, x1, y1, x2, y2 },
+        ...stops.map(([offset, color, opacity]) =>
+          svgEl("stop", {
+            offset,
+            "stop-color": color,
+            ...(opacity !== undefined ? { "stop-opacity": opacity } : {}),
+          }),
+        ),
+      );
+    const wrap = (...children) =>
+      svgEl(
+        "svg",
+        {
+          viewBox: "0 0 16 16",
+          width: "16",
+          height: "16",
+          "aria-hidden": "true",
+        },
+        ...children,
+      );
+    if (choice === "prism") {
+      const archPath =
+        "M2 13.4C3.9 10.6 5.1 2.5 8.1 2.5c2.9 0 4.1 8 6 10.9-1.3-.3-2.4-2.2-3.3-2.5-.6 1.2-1.1 2.5-1.7 3.2-.8-1-1.6-3.1-2.7-3.1-1.3 0-2.5 2-4.4 2.4Z";
+      return wrap(
+        svgEl(
+          "defs",
+          {},
+          svgEl(
+            "clipPath",
+            { id: "agpa-pet-clip-prism" },
+            svgEl("path", { d: archPath }),
+          ),
+          linear("agpa-pet-prism-base", "15%", "100%", "85%", "15%", [
+            ["0%", "#287dff"],
+            ["55%", "#4e9cff"],
+            ["100%", "#3b82f6"],
+          ]),
+          radial("agpa-pet-prism-green", "28%", "52%", "38%", [
+            ["0%", "#00c864", "0.95"],
+            ["65%", "#00b95c", "0.45"],
+            ["100%", "#00b95c", "0"],
+          ]),
+          radial("agpa-pet-prism-yellow", "48%", "24%", "36%", [
+            ["0%", "#ffdf36", "0.98"],
+            ["60%", "#ffae19", "0.65"],
+            ["100%", "#ff9714", "0"],
+          ]),
+          radial("agpa-pet-prism-red", "68%", "34%", "40%", [
+            ["0%", "#ff3b38", "0.98"],
+            ["60%", "#fc413d", "0.55"],
+            ["100%", "#fc413d", "0"],
+          ]),
+          radial("agpa-pet-prism-spec", "56%", "46%", "38%", [
+            ["0%", "#ffffff", "0.72"],
+            ["55%", "#ffffff", "0.18"],
+            ["100%", "#ffffff", "0"],
+          ]),
+        ),
+        svgEl("path", {
+          d: "M6.1 12.7c.7-1.6 1.5-2.6 2.1-2.6.5 0 .9.8 1.2 1.8-.9.8-2.2 1.1-3.3.8Z",
+          fill: "#1d6bf3",
+          opacity: "0.75",
+        }),
+        svgEl(
+          "g",
+          { "clip-path": "url(#agpa-pet-clip-prism)" },
+          svgEl("rect", {
+            x: "0",
+            y: "0",
+            width: "16",
+            height: "16",
+            fill: "url(#agpa-pet-prism-base)",
+          }),
+          svgEl("rect", {
+            x: "0",
+            y: "0",
+            width: "16",
+            height: "16",
+            fill: "url(#agpa-pet-prism-green)",
+          }),
+          svgEl("rect", {
+            x: "0",
+            y: "0",
+            width: "16",
+            height: "16",
+            fill: "url(#agpa-pet-prism-yellow)",
+          }),
+          svgEl("rect", {
+            x: "0",
+            y: "0",
+            width: "16",
+            height: "16",
+            fill: "url(#agpa-pet-prism-red)",
+          }),
+          svgEl("rect", {
+            x: "0",
+            y: "0",
+            width: "16",
+            height: "16",
+            fill: "url(#agpa-pet-prism-spec)",
+          }),
+        ),
+      );
+    }
+    if (choice === "ferro") {
+      return wrap(
+        svgEl(
+          "defs",
+          {},
+          svgEl(
+            "clipPath",
+            { id: "agpa-pet-clip-ferro" },
+            svgEl("circle", { cx: "8", cy: "8", r: "5.8" }),
+          ),
+          radial("agpa-pet-ferro-base", "52%", "64%", "68%", [
+            ["0%", "#69b0ff"],
+            ["55%", "#2f7dff"],
+            ["100%", "#1e5ce6"],
+          ]),
+          radial("agpa-pet-ferro-green", "24%", "54%", "44%", [
+            ["0%", "#00c864", "0.95"],
+            ["65%", "#00b95c", "0.42"],
+            ["100%", "#00b95c", "0"],
+          ]),
+          radial("agpa-pet-ferro-yellow", "46%", "22%", "42%", [
+            ["0%", "#ffe038", "0.98"],
+            ["62%", "#ffaa1a", "0.52"],
+            ["100%", "#ff9714", "0"],
+          ]),
+          radial("agpa-pet-ferro-red", "76%", "36%", "46%", [
+            ["0%", "#ff3b38", "0.98"],
+            ["62%", "#fc413d", "0.48"],
+            ["100%", "#fc413d", "0"],
+          ]),
+          radial("agpa-pet-ferro-spec", "36%", "32%", "32%", [
+            ["0%", "#ffffff", "0.88"],
+            ["55%", "#ffffff", "0.22"],
+            ["100%", "#ffffff", "0"],
+          ]),
+        ),
+        svgEl(
+          "g",
+          { "clip-path": "url(#agpa-pet-clip-ferro)" },
+          svgEl("circle", {
+            cx: "8",
+            cy: "8",
+            r: "5.8",
+            fill: "url(#agpa-pet-ferro-base)",
+          }),
+          svgEl("circle", {
+            cx: "8",
+            cy: "8",
+            r: "5.8",
+            fill: "url(#agpa-pet-ferro-green)",
+          }),
+          svgEl("circle", {
+            cx: "8",
+            cy: "8",
+            r: "5.8",
+            fill: "url(#agpa-pet-ferro-yellow)",
+          }),
+          svgEl("circle", {
+            cx: "8",
+            cy: "8",
+            r: "5.8",
+            fill: "url(#agpa-pet-ferro-red)",
+          }),
+          svgEl("circle", {
+            cx: "8",
+            cy: "8",
+            r: "5.8",
+            fill: "url(#agpa-pet-ferro-spec)",
+          }),
+        ),
+      );
+    }
+    if (choice === "mobius") {
+      return wrap(
+        svgEl(
+          "defs",
+          {},
+          linear("agpa-pet-mobius-a", "0%", "50%", "100%", "50%", [
+            ["0%", "#3186ff"],
+            ["48%", "#fc413d"],
+            ["100%", "#ffd426"],
+          ]),
+          linear("agpa-pet-mobius-b", "0%", "50%", "100%", "50%", [
+            ["0%", "#00b95c"],
+            ["50%", "#3186ff"],
+            ["100%", "#ff6b35"],
+          ]),
+          radial("agpa-pet-mobius-core", "38%", "35%", "65%", [
+            ["0%", "#ffffff"],
+            ["45%", "#7bc0ff"],
+            ["100%", "#2b79ff"],
+          ]),
+        ),
+        svgEl("ellipse", {
+          cx: "8",
+          cy: "8",
+          rx: "5.9",
+          ry: "2.75",
+          fill: "none",
+          stroke: "url(#agpa-pet-mobius-b)",
+          "stroke-width": "1.65",
+          transform: "rotate(36 8 8)",
+        }),
+        svgEl("ellipse", {
+          cx: "8",
+          cy: "8",
+          rx: "5.9",
+          ry: "2.75",
+          fill: "none",
+          stroke: "url(#agpa-pet-mobius-a)",
+          "stroke-width": "1.65",
+          transform: "rotate(-36 8 8)",
+        }),
+        svgEl("circle", {
+          cx: "8",
+          cy: "8",
+          r: "2.05",
+          fill: "url(#agpa-pet-mobius-core)",
+        }),
+      );
+    }
+    if (choice === "auto") {
+      return wrap(
+        svgEl("path", {
+          d: "M12.6 6.2A5 5 0 0 0 4.3 4.6M3.4 9.8a5 5 0 0 0 8.3 1.6",
+          fill: "none",
+          stroke: "currentColor",
+          "stroke-width": "1.5",
+          "stroke-linecap": "round",
+        }),
+        svgEl("path", {
+          d: "M12.9 3.4v2.9H10M3.1 12.6V9.7H6",
+          fill: "none",
+          stroke: "currentColor",
+          "stroke-width": "1.5",
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+        }),
+      );
+    }
+    if (choice === "ac") {
+      return wrap(
+        svgEl("path", {
+          d: "M8 2.2 13 5v6l-5 2.8L3 11V5l5-2.8Z",
+          fill: "none",
+          stroke: "currentColor",
+          "stroke-width": "1.4",
+          "stroke-linejoin": "round",
+        }),
+        svgEl("path", {
+          d: "M3.2 5.1 8 7.9l4.8-2.8M8 7.9v5.8",
+          fill: "none",
+          stroke: "currentColor",
+          "stroke-width": "1.3",
+          "stroke-linejoin": "round",
+        }),
+      );
+    }
+    if (choice === "battery") {
+      return wrap(
+        svgEl("rect", {
+          x: "6.5",
+          y: "2.5",
+          width: "3",
+          height: "3",
+          fill: "currentColor",
+        }),
+        svgEl("rect", {
+          x: "3",
+          y: "6.5",
+          width: "3",
+          height: "3",
+          fill: "currentColor",
+        }),
+        svgEl("rect", {
+          x: "6.5",
+          y: "6.5",
+          width: "3",
+          height: "3",
+          fill: "currentColor",
+          opacity: "0.45",
+        }),
+        svgEl("rect", {
+          x: "10",
+          y: "6.5",
+          width: "3",
+          height: "3",
+          fill: "currentColor",
+        }),
+        svgEl("rect", {
+          x: "3",
+          y: "10.5",
+          width: "3",
+          height: "3",
+          fill: "currentColor",
+        }),
+        svgEl("rect", {
+          x: "10",
+          y: "10.5",
+          width: "3",
+          height: "3",
+          fill: "currentColor",
+        }),
+      );
+    }
+    return null;
+  }
   function radioGroup(attribute, choices, label, action) {
     const group = node("div", {
       class: "agpa-app-icon-options",
@@ -423,11 +864,23 @@
       const title =
         choice === "last"
           ? "Remember last view"
-          : choice === "dynamic"
-            ? "Dynamic"
-            : choice === "antigravity"
-              ? "Antigravity"
-              : "Gemini";
+          : choice === "prism"
+            ? "Prism"
+            : choice === "ferro"
+              ? "Ferro"
+              : choice === "mobius"
+                ? "Mobius"
+                : choice === "auto"
+                  ? "Auto (OS)"
+                  : choice === "ac"
+                    ? "3D (AC)"
+                    : choice === "battery"
+                      ? "2D Pixel (Battery)"
+                      : choice === "dynamic"
+                        ? "Dynamic"
+                        : choice === "antigravity"
+                          ? "Antigravity"
+                          : "Gemini";
       const image = ["dynamic", "last"].includes(choice)
         ? node(
             "span",
@@ -435,12 +888,14 @@
             node("img", { src: icons.antigravity, alt: "" }),
             node("img", { src: icons.gemini, alt: "" }),
           )
-        : node("img", {
-            src: icons[choice],
-            alt: "",
-            width: "30",
-            height: "30",
-          });
+        : icons && icons[choice]
+          ? node("img", {
+              src: icons[choice],
+              alt: "",
+              width: "30",
+              height: "30",
+            })
+          : petChoiceIcon(choice);
       const b = node(
         "button",
         {
@@ -517,7 +972,7 @@
     return null;
   }
   const PLUGIN_SETTING_SELECTOR =
-    "[data-agpa-app-icon-setting],[data-agpa-language-setting],[data-agpa-battery-power-setting],[data-agpa-context-override-setting],[data-agpa-home-usage-setting],[data-agpa-startup-setting],[data-agpa-gemini-settings],[data-agpa-extensions-settings],[data-agpa-compatibility-settings],[data-agpa-shortcut-setting],[data-agpa-sidebar-setting],[data-agpa-plugin-updates],[data-agpa-computer-use-setting],[data-agpa-computer-use],[data-agpa-browser-setting],[data-agpa-external-browser],[data-agpa-companion]";
+    "[data-agpa-app-icon-setting],[data-agpa-language-setting],[data-agpa-battery-power-setting],[data-agpa-context-override-setting],[data-agpa-home-usage-setting],[data-agpa-startup-setting],[data-agpa-gemini-settings],[data-agpa-extensions-settings],[data-agpa-desktop-pet-settings],[data-agpa-compatibility-settings],[data-agpa-shortcut-setting],[data-agpa-sidebar-setting],[data-agpa-plugin-updates],[data-agpa-computer-use-setting],[data-agpa-computer-use],[data-agpa-browser-setting],[data-agpa-external-browser],[data-agpa-companion]";
   function findPaddedNativeRow(el) {
     if (!el || typeof globalThis.getComputedStyle !== "function") return null;
     const isPadded = (cs) => {
@@ -883,6 +1338,7 @@
       shortcuts = nativeSection("Shortcuts");
     const pluginPage =
       globalThis.__AGSettingsNavigation?.getPage?.("plugin") || null;
+    const petPage = globalThis.__AGSettingsNavigation?.getPage?.("pet") || null;
     const pluginHost = pluginPage || application;
     if (appearance && !section) {
       section = node(
@@ -1474,6 +1930,232 @@
         .querySelector("[data-agpa-flow-open]")
         .addEventListener("click", () => choose("openFlowWindow", true));
     }
+    if (petPage && !petStatusSection) {
+      petPageSubtitle = node("p", {
+        class: "agpa-pet-page-subtitle",
+        "data-agpa-desktop-pet-settings": "",
+        text: "Manage your standalone native 3D/2D desktop companion appearance, power mode, and runtime status.",
+      });
+      petStatusSection = node(
+        "section",
+        {
+          class: "agpa-app-icon-section",
+          "data-agpa-desktop-pet-settings": "",
+          "aria-label": "Desktop pet",
+        },
+        node(
+          "div",
+          { class: "agpa-native-card" },
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "label",
+              { class: "agpa-autostart-row" },
+              node(
+                "div",
+                { class: "agpa-native-row-copy" },
+                node("span", {
+                  class: "agpa-native-row-title",
+                  text: "Enable desktop pet",
+                }),
+                node("p", {
+                  class: "agpa-app-icon-description",
+                  text: "Launch a lightweight native 3D/2D companion window with subagent orbiters, persistent approval/completion/error bubbles, and automatic battery 2D pixel power saving.",
+                }),
+              ),
+              node("input", {
+                type: "checkbox",
+                "data-agpa-pet-enabled": "",
+                "aria-label": "Enable desktop pet",
+              }),
+            ),
+          ),
+          node(
+            "div",
+            { class: "agpa-native-row agpa-pet-control-row" },
+            node(
+              "div",
+              { class: "agpa-native-row-copy" },
+              node("span", {
+                class: "agpa-native-row-title",
+                text: "Runtime status",
+              }),
+              node(
+                "div",
+                { class: "agpa-pet-status-inline" },
+                node("span", {
+                  class: "agpa-pet-status-dot",
+                  "data-agpa-pet-dot": "",
+                  "data-state": "idle",
+                  "aria-hidden": "true",
+                }),
+                node("span", {
+                  class: "agpa-app-icon-status",
+                  "data-agpa-pet-status": "",
+                }),
+              ),
+            ),
+            node(
+              "div",
+              { class: "agpa-pet-actions" },
+              node("button", {
+                type: "button",
+                class: "agpa-pet-action-btn",
+                "data-agpa-pet-pat": "",
+                text: "Pat pet",
+              }),
+              node("button", {
+                type: "button",
+                class: "agpa-pet-action-btn",
+                "data-agpa-pet-install": "",
+                text: "Reinstall binary",
+              }),
+            ),
+          ),
+        ),
+        node("p", {
+          class: "agpa-app-icon-status",
+          role: "status",
+          "aria-live": "polite",
+        }),
+      );
+      petAppearanceSection = node(
+        "section",
+        {
+          class: "agpa-app-icon-section",
+          "data-agpa-desktop-pet-settings": "",
+          "aria-labelledby": "agpa-pet-appearance-title",
+        },
+        node("h3", {
+          id: "agpa-pet-appearance-title",
+          text: "Appearance & power",
+        }),
+        node(
+          "div",
+          { class: "agpa-native-card" },
+          node(
+            "div",
+            { class: "agpa-native-row agpa-pet-control-row" },
+            node(
+              "div",
+              { class: "agpa-native-row-copy" },
+              node("span", {
+                class: "agpa-native-row-title",
+                text: "Pet character",
+              }),
+              node("p", {
+                class: "agpa-app-icon-description",
+                text: "Switch anytime between Prism, Ferro, and Mobius native 3D forms.",
+              }),
+            ),
+            radioGroup(
+              "data-agpa-pet-style",
+              ["prism", "ferro", "mobius"],
+              "Pet character",
+              "setDesktopPetStyle",
+            ),
+          ),
+          node(
+            "div",
+            { class: "agpa-native-row agpa-pet-control-row" },
+            node(
+              "div",
+              { class: "agpa-native-row-copy" },
+              node("span", {
+                class: "agpa-native-row-title",
+                text: "Power mode",
+              }),
+              node("p", {
+                class: "agpa-app-icon-description",
+                text: "High-refresh 3D shading on AC power, automatic ultra-low-power 2D pixel art on battery.",
+              }),
+            ),
+            radioGroup(
+              "data-agpa-pet-power",
+              ["auto", "ac", "battery"],
+              "Power mode",
+              "setDesktopPetPowerMode",
+            ),
+          ),
+        ),
+      );
+      petTipsSection = node(
+        "section",
+        {
+          class: "agpa-app-icon-section",
+          "data-agpa-desktop-pet-settings": "",
+          "aria-labelledby": "agpa-pet-tips-title",
+        },
+        node("h3", {
+          id: "agpa-pet-tips-title",
+          text: "Interactions & orchestration",
+        }),
+        node(
+          "div",
+          { class: "agpa-native-card" },
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "div",
+              { class: "agpa-native-row-copy" },
+              node("span", {
+                class: "agpa-native-row-title",
+                text: "Click to bring window forward",
+              }),
+              node("p", {
+                class: "agpa-app-icon-description",
+                text: "When a persistent approval, completion, or error bubble is shown, clicking the pet brings that Antigravity window to the front and clears the alert.",
+              }),
+            ),
+          ),
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "div",
+              { class: "agpa-native-row-copy" },
+              node("span", {
+                class: "agpa-native-row-title",
+                text: "Gestures & context menu",
+              }),
+              node("p", {
+                class: "agpa-app-icon-description",
+                text: "Double-click Prism to toggle between side view and Gemini star view; right-click the pet to switch character, size, or power mode.",
+              }),
+            ),
+          ),
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "div",
+              { class: "agpa-native-row-copy" },
+              node("span", {
+                class: "agpa-native-row-title",
+                text: "Multi-window orchestration",
+              }),
+              node("p", {
+                class: "agpa-app-icon-description",
+                text: "Single-window completions and errors stay visible until you reactivate the window; with multiple windows, each alert announces for 10 seconds with its project name before switching back.",
+              }),
+            ),
+          ),
+        ),
+      );
+      petStatusSection
+        .querySelector("[data-agpa-pet-enabled]")
+        .addEventListener("change", (e) =>
+          choose("setDesktopPetEnabled", e.target.checked),
+        );
+      petStatusSection
+        .querySelector("[data-agpa-pet-pat]")
+        .addEventListener("click", () => choose("patDesktopPet", true));
+      petStatusSection
+        .querySelector("[data-agpa-pet-install]")
+        .addEventListener("click", () => choose("installDesktopPet", true));
+    }
     if (pluginHost && !compatibilitySection) {
       compatibilitySection = node(
         "section",
@@ -1591,6 +2273,32 @@
       change.addEventListener("click", () => {
         recording = true;
         shortcutDraft = undefined;
+        if (
+          petPage &&
+          petPageSubtitle &&
+          petStatusSection &&
+          petAppearanceSection &&
+          petTipsSection
+        ) {
+          const petTitle = petPage.querySelector(".agpa-settings-page-title");
+          if (petTitle) {
+            if (petTitle.nextElementSibling !== petPageSubtitle) {
+              petTitle.after(petPageSubtitle);
+            }
+          } else if (petPageSubtitle.parentElement !== petPage) {
+            petPage.append(petPageSubtitle);
+          }
+          if (petPageSubtitle.nextElementSibling !== petStatusSection) {
+            petPageSubtitle.after(petStatusSection);
+          }
+          if (petStatusSection.nextElementSibling !== petAppearanceSection) {
+            petStatusSection.after(petAppearanceSection);
+          }
+          if (petAppearanceSection.nextElementSibling !== petTipsSection) {
+            petAppearanceSection.after(petTipsSection);
+          }
+        }
+
         paint();
         input.focus();
       });
@@ -1600,6 +2308,32 @@
           e.stopImmediatePropagation();
           recording = false;
           shortcutDraft = undefined;
+          if (
+            petPage &&
+            petPageSubtitle &&
+            petStatusSection &&
+            petAppearanceSection &&
+            petTipsSection
+          ) {
+            const petTitle = petPage.querySelector(".agpa-settings-page-title");
+            if (petTitle) {
+              if (petTitle.nextElementSibling !== petPageSubtitle) {
+                petTitle.after(petPageSubtitle);
+              }
+            } else if (petPageSubtitle.parentElement !== petPage) {
+              petPage.append(petPageSubtitle);
+            }
+            if (petPageSubtitle.nextElementSibling !== petStatusSection) {
+              petPageSubtitle.after(petStatusSection);
+            }
+            if (petStatusSection.nextElementSibling !== petAppearanceSection) {
+              petStatusSection.after(petAppearanceSection);
+            }
+            if (petAppearanceSection.nextElementSibling !== petTipsSection) {
+              petAppearanceSection.after(petTipsSection);
+            }
+          }
+
           paint();
           return;
         }
@@ -1610,6 +2344,32 @@
         if (value === undefined) return;
         shortcutDraft = value;
         recording = false;
+        if (
+          petPage &&
+          petPageSubtitle &&
+          petStatusSection &&
+          petAppearanceSection &&
+          petTipsSection
+        ) {
+          const petTitle = petPage.querySelector(".agpa-settings-page-title");
+          if (petTitle) {
+            if (petTitle.nextElementSibling !== petPageSubtitle) {
+              petTitle.after(petPageSubtitle);
+            }
+          } else if (petPageSubtitle.parentElement !== petPage) {
+            petPage.append(petPageSubtitle);
+          }
+          if (petPageSubtitle.nextElementSibling !== petStatusSection) {
+            petPageSubtitle.after(petStatusSection);
+          }
+          if (petStatusSection.nextElementSibling !== petAppearanceSection) {
+            petStatusSection.after(petAppearanceSection);
+          }
+          if (petAppearanceSection.nextElementSibling !== petTipsSection) {
+            petAppearanceSection.after(petTipsSection);
+          }
+        }
+
         paint();
       });
       save.addEventListener("click", () =>
@@ -1846,6 +2606,32 @@
       }
     }
 
+    if (
+      petPage &&
+      petPageSubtitle &&
+      petStatusSection &&
+      petAppearanceSection &&
+      petTipsSection
+    ) {
+      const petTitle = petPage.querySelector(".agpa-settings-page-title");
+      if (petTitle) {
+        if (petTitle.nextElementSibling !== petPageSubtitle) {
+          petTitle.after(petPageSubtitle);
+        }
+      } else if (petPageSubtitle.parentElement !== petPage) {
+        petPage.append(petPageSubtitle);
+      }
+      if (petPageSubtitle.nextElementSibling !== petStatusSection) {
+        petPageSubtitle.after(petStatusSection);
+      }
+      if (petStatusSection.nextElementSibling !== petAppearanceSection) {
+        petStatusSection.after(petAppearanceSection);
+      }
+      if (petAppearanceSection.nextElementSibling !== petTipsSection) {
+        petAppearanceSection.after(petTipsSection);
+      }
+    }
+
     paint();
   }
   function startup() {
@@ -2017,6 +2803,10 @@
       startupSection?.remove();
       geminiSection?.remove();
       extensionsSection?.remove();
+      petPageSubtitle?.remove();
+      petStatusSection?.remove();
+      petAppearanceSection?.remove();
+      petTipsSection?.remove();
       compatibilitySection?.remove();
       shortcutSection?.remove();
       styles.remove();

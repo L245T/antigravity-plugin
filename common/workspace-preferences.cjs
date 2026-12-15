@@ -2,7 +2,12 @@
 const fs = require("node:fs/promises"),
   path = require("node:path");
 function createStore(file) {
-  let state = { version: 1, sidebarMode: null, libraryEnabled: true };
+  let state = {
+    version: 1,
+    sidebarMode: null,
+    libraryEnabled: true,
+    rightPanelGlass: true,
+  };
   async function save(patch) {
     const next = { ...state, ...patch };
     await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -30,10 +35,16 @@ function createStore(file) {
           throw Error("Invalid workspace preferences.");
         if (d.libraryEnabled !== undefined && typeof d.libraryEnabled !== "boolean")
           throw Error("Invalid Library preference.");
+        if (
+          d.rightPanelGlass !== undefined &&
+          typeof d.rightPanelGlass !== "boolean"
+        )
+          throw Error("Invalid right panel preference.");
         state = {
           version: 1,
           sidebarMode: d.sidebarMode,
           libraryEnabled: d.libraryEnabled !== false,
+          rightPanelGlass: d.rightPanelGlass !== false,
         };
         if (Object.hasOwn(d, "sidebarMotion")) await save(state);
       } catch (e) {
@@ -49,6 +60,11 @@ function createStore(file) {
     async updateLibrary(libraryEnabled) {
       if (typeof libraryEnabled !== "boolean") throw Error("Invalid Library preference.");
       return save({ libraryEnabled });
+    },
+    async updateRightPanel(rightPanelGlass) {
+      if (typeof rightPanelGlass !== "boolean")
+        throw Error("Invalid right panel preference.");
+      return save({ rightPanelGlass });
     },
   };
 }

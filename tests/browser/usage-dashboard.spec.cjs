@@ -225,8 +225,7 @@ test("home overview card renders KPIs, heatmap, tabs, and collapses cleanly", as
 
   await home.getByRole("tab", { name: "Models" }).click();
   await expect(home).toContainText("Gemini 4 Neon High");
-  await home.getByRole("tab", { name: "Quota" }).click();
-  await expect(home).toContainText("88%");
+  await expect(home.getByRole("tab", { name: "Quota" })).toHaveCount(0);
 
   await home.getByRole("button", { name: "Collapse" }).click();
   await expect(home).toHaveAttribute("data-collapsed", "");

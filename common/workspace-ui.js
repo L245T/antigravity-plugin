@@ -1,7 +1,7 @@
 /* Branding, title and optional hover sidebar. Native documents stay mounted. */
 (() => {
   "use strict";
-  const VERSION = "1.2.8";
+  const VERSION = "1.2.11";
   globalThis.__AGWorkspace?.destroy();
   const i18n = globalThis.__AGPAI18n,
     icon = globalThis.__AGPA_BRAND_ICON__,
@@ -224,6 +224,11 @@
   function paint() {
     const enabled = section?.querySelector("[data-agpa-library-enabled]");
     if (enabled) enabled.checked = preferences.libraryEnabled !== false;
+    const rightEnabled = section?.querySelector(
+      "[data-agpa-right-panel-enabled]",
+    );
+    if (rightEnabled)
+      rightEnabled.checked = preferences.rightPanelGlass !== false;
     const mode =
       preferences.sidebarMode ||
       (toggle()?.getAttribute("aria-expanded") === "false"
@@ -237,8 +242,13 @@
   }
   async function choose(mode, action = "sidebar") {
     if (action === "sidebar") hide();
-    const control = section?.querySelector("[data-agpa-library-enabled]");
-    if (control && action === "libraryEnabled") control.disabled = true;
+    const control =
+      action === "rightPanelGlass"
+        ? section?.querySelector("[data-agpa-right-panel-enabled]")
+        : action === "libraryEnabled"
+          ? section?.querySelector("[data-agpa-library-enabled]")
+          : null;
+    if (control) control.disabled = true;
     try {
       await new Promise((resolve, reject) => {
         const requestId = crypto.randomUUID(),
@@ -405,6 +415,36 @@
         sidebarCard.append(sidebarRow);
         sidebarGroup.append(text("h3", "Sidebar"), sidebarCard);
 
+        const rightPanelGroup = document.createElement("div");
+        rightPanelGroup.className = "agpa-sidebar-group";
+        const rightPanelCard = document.createElement("div");
+        rightPanelCard.className = "agpa-sidebar-card";
+        const rightPanelRow = document.createElement("div");
+        rightPanelRow.className = "agpa-sidebar-row";
+        const rightPanelLabel = document.createElement("label");
+        rightPanelLabel.className = "agpa-library-switch-row";
+        const rightPanelCopy = document.createElement("div");
+        rightPanelCopy.className = "agpa-sidebar-copy";
+        const rightPanelRowTitle = text("span", "Compact tile workspace");
+        rightPanelRowTitle.className = "agpa-sidebar-title";
+        rightPanelCopy.append(
+          rightPanelRowTitle,
+          text(
+            "p",
+            "Organize the expanded right workspace panel into compact frosted tiles and section cards.",
+          ),
+        );
+        const rightInput = document.createElement("input");
+        rightInput.type = "checkbox";
+        rightInput.setAttribute("data-agpa-right-panel-enabled", "");
+        on(rightInput, "change", () =>
+          choose(rightInput.checked, "rightPanelGlass"),
+        );
+        rightPanelLabel.append(rightPanelCopy, rightInput);
+        rightPanelRow.append(rightPanelLabel);
+        rightPanelCard.append(rightPanelRow);
+        rightPanelGroup.append(text("h3", "Right Panel"), rightPanelCard);
+
         const libraryGroup = document.createElement("div");
         libraryGroup.className = "agpa-sidebar-group";
         const libraryCard = document.createElement("div");
@@ -435,7 +475,7 @@
 
         const status = text("p", "");
         status.setAttribute("role", "status");
-        section.append(sidebarGroup, libraryGroup, status);
+        section.append(sidebarGroup, rightPanelGroup, libraryGroup, status);
       }
       if (section.parentElement !== host) host.append(section);
       paint();
@@ -527,6 +567,7 @@
       peek,
       title: document.title,
       libraryEnabled: preferences.libraryEnabled !== false,
+      rightPanelGlass: preferences.rightPanelGlass !== false,
     }),
     destroy() {
       stopped = true;

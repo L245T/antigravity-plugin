@@ -11,13 +11,26 @@ test("legacy motion preferences are removed while sidebar mode and Library choic
   const file = path.join(root, "workspace.json");
   await fs.writeFile(file, JSON.stringify({ version: 1, sidebarMode: "hover", sidebarMotion: "system" }));
   const store = createStore(file);
-  assert.deepEqual(await store.load(), { version: 1, sidebarMode: "hover", libraryEnabled: true });
+  assert.deepEqual(await store.load(), {
+    version: 1,
+    sidebarMode: "hover",
+    libraryEnabled: true,
+    rightPanelGlass: true,
+  });
   assert.equal(Object.hasOwn(JSON.parse(await fs.readFile(file)), "sidebarMotion"), false);
   await store.updateLibrary(false);
+  await store.updateRightPanel(false);
   await store.update("compact");
-  assert.deepEqual(await createStore(file).load(), { version: 1, sidebarMode: "compact", libraryEnabled: false });
+  assert.deepEqual(await createStore(file).load(), {
+    version: 1,
+    sidebarMode: "compact",
+    libraryEnabled: false,
+    rightPanelGlass: false,
+  });
   await assert.rejects(store.updateLibrary("false"));
+  await assert.rejects(store.updateRightPanel("false"));
   assert.equal(store.current().libraryEnabled, false);
+  assert.equal(store.current().rightPanelGlass, false);
 });
 test("sidebar modes are independent, persisted and retain the native default until changed", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "agpa-workspace-"));

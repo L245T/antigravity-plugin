@@ -1,7 +1,7 @@
 /* Local usage analytics: minimalist home overview card and full usage dashboard. */
 (() => {
   "use strict";
-  const VERSION = "1.0.10";
+  const VERSION = "1.0.11";
   if (globalThis.__AGUsageDashboard?.version === VERSION) return;
   globalThis.__AGUsageDashboard?.destroy();
 
@@ -1316,7 +1316,6 @@
     for (const [id, label] of [
       ["overview", t("Overview")],
       ["models", t("Models")],
-      ["quota", t("Quota")],
     ]) {
       const tab = el("button", {
         type: "button",
@@ -1327,7 +1326,6 @@
       });
       tab.onclick = () => {
         homeTab = id;
-        if (id === "quota" && !quotaGroups) refreshQuota(false);
         renderHomeCard();
       };
       tabs.append(tab);
@@ -1455,10 +1453,8 @@
         }),
       );
       body.append(footer);
-    } else if (homeTab === "models") {
-      renderModelsTable(body, agg.models);
     } else {
-      renderQuotaBlocks(body, true);
+      renderModelsTable(body, agg.models);
     }
     homeCard.append(body);
   }

@@ -17,6 +17,7 @@ async function fixture(lang='en',browser=''){
 test('every supported language has all interface strings, icon names and matching placeholders',()=>{
  assert.deepEqual(Object.keys(catalogs).sort(),['de','en','es','fr','it','ja','zh','zh-TW']);
  for(const [language,catalog]of Object.entries(catalogs)){
+  assert.deepEqual(Object.keys(catalog).sort(),['icons','strings'],language);
   assert.deepEqual(Object.keys(catalog.strings).sort(),Object.keys(catalogs.en.strings).sort(),language);
   assert.deepEqual(Object.keys(catalog.icons).sort(),Object.keys(catalogs.en.icons).sort(),language);
   for(const [key,value]of Object.entries(catalog.strings)){
@@ -211,7 +212,7 @@ test('native-i18n localizes main-pane step summaries, diff bar, timestamps, plac
  assert.equal(mainNodes[5].nodeValue,'浏览文件、运行命令、编辑文件');
  assert.equal(mainNodes[6].nodeValue,'Review');
  assert.equal(mainNodes[7].nodeValue,'3/4步 · 1项失败 · 1项跳过');
- assert.equal(mainNodes[8].nodeValue,'浏览制品、运行命令、编辑文件');
+ assert.equal(mainNodes[8].nodeValue,'浏览产物、运行命令、编辑文件');
  assert.equal(composer.getAttribute('placeholder'),'随便问点什么，输入@引用内容，输入/执行命令');
 
  lang='zh-TW';listener();
@@ -489,4 +490,96 @@ test('hot-reload preserves and independently re-injects native-i18n even when i1
  // Native i18n injection must happen AFTER the __AGPAI18n if/else block, never nested inside it.
  assert.ok(nativeGuard > i18nCatalogRefresh, 'native-i18n guard must be independent of __AGPAI18n version check');
  assert.ok(nativeCatalogRefresh > nativeGuard, 'native-i18n must refresh catalogs when version is unchanged');
+});
+
+test('native-i18n translates 2.40.1 idle-status-text running counts, timers, just now, and new Settings strings', () => {
+ const nativeLocales = JSON.parse(fs.readFileSync(path.join(__dirname, '../common/native-locales.json'), 'utf8'));
+ assert.equal(nativeLocales.zh['Guided model selection'], '引导式模型选择');
+ assert.equal(nativeLocales['zh-TW']['Guided model selection'], '引導式模型選擇');
+ assert.equal(nativeLocales.zh['Cancel Task'], '取消任务');
+ assert.equal(nativeLocales.zh['No background tasks'], '无后台任务');
+ assert.equal(nativeLocales.zh['just now'], '刚刚');
+ assert.equal(nativeLocales['zh-TW']['just now'], '剛剛');
+
+ const nativeScript = fs.readFileSync(path.join(__dirname, '../common/native-i18n.js'), 'utf8');
+ let lang = 'zh';
+ let onLangChange = () => {};
+ const makeText = value => ({ nodeType: 3, nodeValue: value, parentElement: null });
+ const samples = [
+  '3 tasks running',
+  '1 task running',
+  '2 subagents running',
+  '3 subagents/tasks running',
+  '1 subagent blocked',
+  'Waiting for 2 timers',
+  'Waiting for timer',
+  'just now'
+ ];
+ const nodes = samples.map(text => {
+  const t = makeText(text);
+  const span = {
+   nodeType: 1,
+   tagName: 'SPAN',
+   childNodes: [t],
+   parentElement: null,
+   getAttribute: () => null,
+   setAttribute() {},
+   removeAttribute() {},
+   matches: () => false,
+   closest: () => null,
+   querySelectorAll: () => []
+  };
+  t.parentElement = span;
+  return t;
+ });
+ const main = {
+  nodeType: 1,
+  tagName: 'MAIN',
+  childNodes: nodes.map(t => t.parentElement),
+  getAttribute: () => null,
+  matches: () => false,
+  closest: () => null,
+  querySelectorAll: () => []
+ };
+ const context = {
+  document: {
+   body: main,
+   querySelector: () => null,
+   querySelectorAll: sel => (sel.includes('placeholder') ? [] : [main]),
+   createTreeWalker: () => {
+    let i = -1;
+    return { nextNode: () => (++i < nodes.length ? nodes[i] : null) };
+   }
+  },
+  NodeFilter: { SHOW_TEXT: 4 },
+  WeakRef,
+  setTimeout: () => 1,
+  clearTimeout: () => {},
+  MutationObserver: class { observe() {} disconnect() {} },
+  __AGPA_NATIVE_TRANSLATIONS__: nativeLocales,
+  __AGPAI18n: {
+   get language() { return lang; },
+   subscribe: fn => { onLangChange = fn; return () => {}; }
+  }
+ };
+ context.globalThis = context;
+ vm.createContext(context);
+ vm.runInContext(nativeScript, context);
+
+ assert.equal(nodes[0].nodeValue, '3个后台任务运行中');
+ assert.equal(nodes[1].nodeValue, '1个后台任务运行中');
+ assert.equal(nodes[2].nodeValue, '2个Subagent运行中');
+ assert.equal(nodes[3].nodeValue, '3个Subagent/后台任务运行中');
+ assert.equal(nodes[4].nodeValue, '1个Subagent待处理');
+ assert.equal(nodes[5].nodeValue, '等待2个计时器');
+ assert.equal(nodes[6].nodeValue, '等待计时器');
+ assert.equal(nodes[7].nodeValue, '刚刚');
+
+ lang = 'zh-TW';
+ onLangChange();
+ assert.equal(nodes[0].nodeValue, '3個背景任務執行中');
+ assert.equal(nodes[5].nodeValue, '等待2個計時器');
+ assert.equal(nodes[7].nodeValue, '剛剛');
+
+ context.__AGPANativeI18n.destroy();
 });

@@ -1,7 +1,7 @@
 /* Top titlebar badge displaying active and completed subagents in Teamwork mode. */
 (() => {
   'use strict';
-  const VERSION = '1.0.6';
+  const VERSION = '1.0.10';
   if (globalThis.__AGTeamworkBadge?.version === VERSION) return;
   globalThis.__AGTeamworkBadge?.destroy();
 
@@ -9,8 +9,59 @@
   const i18n = globalThis.__AGPAI18n;
   const t = (key, values) => (i18n ? i18n.t(key, values) : key);
 
-  let stopped = false, timer = null, pollTimer = null, lastBadgeSignature = '';
-  let badge = null, popover = null, currentSummary = null;
+  let stopped = false, timer = null, pollTimer = null, lastBadgeSignature = '', lastBgSignature = '';
+  let badge = null, bgBadge = null, popover = null, bgPopover = null, currentSummary = null, currentBgSummary = null, currentPath = '';
+  let subscribedProvider = null, providerSub = null;
+
+  function syncAgentStateSubscription() {
+    if (typeof rules.findAgentStateProvider !== 'function') return;
+    const nextProvider = rules.findAgentStateProvider(document);
+    if (nextProvider === subscribedProvider) return;
+    try {
+      providerSub?.dispose?.();
+    } catch {}
+    providerSub = null;
+    subscribedProvider = nextProvider || null;
+    if (subscribedProvider && typeof subscribedProvider.onDidChange === 'function') {
+      try {
+        providerSub = subscribedProvider.onDidChange(() => schedule());
+      } catch {
+        providerSub = null;
+      }
+    }
+  }
+
+  function createTaskIcon() {
+    if (typeof document.createElementNS !== 'function') {
+      return element('span', { class: 'agpa-team-icon', text: '⌘' });
+    }
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('data-agpa-team-ui', '');
+    svg.setAttribute('class', 'agpa-team-icon');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.5');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    const rect = document.createElementNS(NS, 'rect');
+    rect.setAttribute('x', '1.75');
+    rect.setAttribute('y', '2.5');
+    rect.setAttribute('width', '12.5');
+    rect.setAttribute('height', '11');
+    rect.setAttribute('rx', '2.25');
+    svg.append(rect);
+    for (const d of ['M4.75 6.25 7 8.25 4.75 10.25', 'M8.5 10.25h2.75']) {
+      const p = document.createElementNS(NS, 'path');
+      p.setAttribute('d', d);
+      svg.append(p);
+    }
+    return svg;
+  }
 
   function createAgentsIcon() {
     if (typeof document.createElementNS !== 'function') {
@@ -62,6 +113,18 @@
     }
   }
 
+  function closeBgPopover() {
+    if (bgPopover) {
+      bgPopover.remove();
+      bgPopover = null;
+    }
+  }
+
+  function closeAllPopovers() {
+    closePopover();
+    closeBgPopover();
+  }
+
   function isComposerTeamworkActive() {
     const trigger = document.querySelector('[data-testid=model-selector-trigger]');
     if (trigger?.hasAttribute('data-teamwork')) return true;
@@ -70,7 +133,7 @@
   }
 
   function openPopover(anchor, summary) {
-    closePopover();
+    closeAllPopovers();
     if (stopped) return;
 
     popover = element('div', {
@@ -146,6 +209,81 @@
     popover.style.top = Math.max(8, rect.bottom + 8) + 'px';
   }
 
+  function openBgPopover(anchor, summary) {
+    closeAllPopovers();
+    if (stopped) return;
+
+    bgPopover = element('div', {
+      class: 'agpa-team-popover',
+      'data-agpa-bg-task-popover': '',
+      role: 'dialog',
+      'aria-label': t('Background tasks in this conversation')
+    });
+
+    const header = element('div', { class: 'agpa-team-popover-header' });
+    const title = element('strong', { text: t('Background tasks in this conversation') });
+    const closeBtn = element('button', {
+      type: 'button',
+      class: 'agpa-team-close',
+      'aria-label': t('Close'),
+      text: '×'
+    });
+    closeBtn.addEventListener('click', closeBgPopover);
+    header.append(title, closeBtn);
+    bgPopover.append(header);
+
+    const visibleTasks = Array.isArray(summary?.activeTasks)
+      ? summary.activeTasks
+      : (summary?.tasks || []).filter(item => Boolean(item?.isRunning));
+    if (!visibleTasks.length) {
+      bgPopover.append(
+        element('p', {
+          class: 'agpa-team-empty',
+          text: t('No background tasks running')
+        })
+      );
+    } else {
+      const list = element('div', { class: 'agpa-team-list' });
+      for (const task of visibleTasks) {
+        const item = element('button', {
+          type: 'button',
+          class: 'agpa-team-item',
+          title: t('Jump to message')
+        });
+
+        const statusDot = element('span', {
+          class: task.isRunning ? 'agpa-subagent-dot active' : 'agpa-subagent-dot done'
+        });
+
+        const info = element('div', { class: 'agpa-subagent-info' });
+        info.append(element('span', { class: 'agpa-subagent-name', text: task.title }));
+        const metaText = task.kind ? `${task.kind} · ${t('Running')}` : t('Running');
+        info.append(element('span', { class: 'agpa-subagent-meta', text: metaText }));
+
+        item.append(statusDot, info);
+        item.addEventListener('click', () => {
+          if (task.element && task.element.isConnected) {
+            if (typeof task.element.click === 'function' && task.element.tagName === 'BUTTON') {
+              task.element.click();
+            } else if (typeof task.element.scrollIntoView === 'function') {
+              task.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              task.element.classList?.add('agpa-subagent-highlight');
+              setTimeout(() => task.element.classList?.remove('agpa-subagent-highlight'), 1800);
+            }
+          }
+          closeBgPopover();
+        });
+        list.append(item);
+      }
+      bgPopover.append(list);
+    }
+
+    document.body.append(bgPopover);
+    const rect = anchor.getBoundingClientRect();
+    bgPopover.style.left = Math.max(8, Math.min(rect.right - 260, window.innerWidth - 270)) + 'px';
+    bgPopover.style.top = Math.max(8, rect.bottom + 8) + 'px';
+  }
+
   function apply() {
     if (timer) {
       clearTimeout(timer);
@@ -156,22 +294,76 @@
     const toolbar = document.querySelector('[data-testid="pane-titlebar-toolbar"]');
     if (!toolbar) return;
 
+    syncAgentStateSubscription();
+
     const host = toolbar.querySelector(':scope > .flex.items-center.gap-1') || toolbar;
     const isTeamworkActive = isComposerTeamworkActive();
     const subagents = rules.scanSubagents(document);
     const summary = rules.summaryFor(subagents, isTeamworkActive);
     currentSummary = summary;
 
-    // Sync live polling only while active subagents are running so Redux status changes update even if Overview is closed
-    if (summary.active > 0 && !pollTimer && typeof setInterval === 'function') {
+    const bgTasks = typeof rules.scanBackgroundTasks === 'function' ? rules.scanBackgroundTasks(document) : [];
+    const bgSummary = typeof rules.backgroundTaskSummaryFor === 'function'
+      ? rules.backgroundTaskSummaryFor(bgTasks)
+      : { visible: false, active: 0, total: 0, tasks: [], activeTasks: [] };
+    currentBgSummary = bgSummary;
+    currentPath = String(typeof location !== 'undefined' ? location.pathname || '' : '');
+
+    // Sync live polling while active subagents or background tasks are running
+    if ((summary.active > 0 || bgSummary.active > 0) && !pollTimer && typeof setInterval === 'function') {
       pollTimer = setInterval(() => {
         if (!stopped) apply();
       }, 2500);
-    } else if (summary.active === 0 && pollTimer) {
+    } else if (summary.active === 0 && bgSummary.active === 0 && pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
     }
 
+    // 1. Background tasks badge (theme-colored + persistent active glow)
+    if (!bgSummary.visible) {
+      lastBgSignature = '';
+      if (bgBadge) {
+        globalThis.__AGGoogleGlow?.setPersistentGlow?.(bgBadge, false);
+        bgBadge.remove();
+        bgBadge = null;
+      }
+      closeBgPopover();
+    } else {
+      const bgSig = `${bgSummary.visible}:${bgSummary.active}`;
+      if (!bgBadge || !bgBadge.isConnected || bgBadge.parentElement !== host || lastBgSignature !== bgSig) {
+        lastBgSignature = bgSig;
+        if (!bgBadge || !bgBadge.isConnected) {
+          bgBadge = element('button', {
+            type: 'button',
+            class: 'agpa-bg-task-badge',
+            'data-agpa-bg-task-badge': '',
+            'aria-haspopup': 'dialog'
+          });
+          bgBadge.addEventListener('click', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (bgPopover) closeBgPopover();
+            else openBgPopover(bgBadge, currentBgSummary || rules.backgroundTaskSummaryFor(rules.scanBackgroundTasks(document)));
+          });
+          host.append(bgBadge);
+        } else if (bgBadge.parentElement !== host) {
+          host.append(bgBadge);
+        }
+        bgBadge.replaceChildren();
+        bgBadge.append(createTaskIcon());
+        bgBadge.setAttribute('data-active', 'true');
+        const bgPulse = element('span', { class: 'agpa-team-pulse' });
+        const bgLabelText =
+          bgSummary.active === 1
+            ? t('{count} background task', { count: String(bgSummary.active) })
+            : t('{count} background tasks', { count: String(bgSummary.active) });
+        bgBadge.append(bgPulse, element('span', { text: bgLabelText }));
+        bgBadge.setAttribute('title', bgLabelText);
+        globalThis.__AGGoogleGlow?.setPersistentGlow?.(bgBadge, true, 'accent');
+      }
+    }
+
+    // 2. Subagents badge (theme-colored + hover glow)
     if (!summary.visible) {
       lastBadgeSignature = '';
       if (badge) {
@@ -238,16 +430,18 @@
   const style = element('style');
   style.id = 'agpa-teamwork-badge-styles';
   style.textContent = `
-    .agpa-teamwork-badge {
+    .agpa-teamwork-badge,
+    .agpa-bg-task-badge {
+      --agpa-badge-accent: var(--primary, #2563eb);
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
       height: 28px;
       padding: 0 10px;
-      border: 1px solid rgba(124, 58, 237, 0.28);
-      border-radius: 999px;
-      background: rgba(124, 58, 237, 0.09);
-      color: #6d28d9;
+      border: 1px solid var(--border, rgba(15, 23, 42, 0.085));
+      border-radius: 9999px;
+      background: transparent;
+      color: var(--muted-foreground, #334155);
       font-family: inherit;
       font-size: 12px;
       font-weight: 500;
@@ -255,35 +449,37 @@
       font-variant-numeric: tabular-nums;
       cursor: pointer;
       white-space: nowrap;
-      transition: background 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+      transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease, transform 150ms ease;
       flex-shrink: 0;
     }
-    .agpa-teamwork-badge:hover {
-      background: rgba(124, 58, 237, 0.16);
-      border-color: rgba(124, 58, 237, 0.45);
-      color: #5b21b6;
+    :is(.agpa-teamwork-badge, .agpa-bg-task-badge):active {
+      transform: scale(0.97);
     }
-    .agpa-teamwork-badge[data-active="true"] {
-      border-color: rgba(124, 58, 237, 0.48);
-      background: rgba(124, 58, 237, 0.13);
-      color: #5b21b6;
-      box-shadow: 0 0 0 1px rgba(124, 58, 237, 0.08);
+    :is(.agpa-teamwork-badge, .agpa-bg-task-badge):hover {
+      background: color-mix(in srgb, var(--agpa-badge-accent) 9%, transparent);
+      border-color: color-mix(in srgb, var(--agpa-badge-accent) 32%, transparent);
+      color: var(--agpa-badge-accent);
     }
-    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-teamwork-badge {
-      border-color: rgba(192, 132, 252, 0.34);
-      background: rgba(168, 85, 247, 0.16);
-      color: #d8b4fe;
+    :is(.agpa-teamwork-badge, .agpa-bg-task-badge)[data-active="true"] {
+      border-color: color-mix(in srgb, var(--agpa-badge-accent) 26%, transparent);
+      background: color-mix(in srgb, var(--agpa-badge-accent) 6%, transparent);
+      color: var(--agpa-badge-accent);
     }
-    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-teamwork-badge:hover {
-      background: rgba(168, 85, 247, 0.25);
-      border-color: rgba(192, 132, 252, 0.58);
-      color: #f3e8ff;
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) :is(.agpa-teamwork-badge, .agpa-bg-task-badge) {
+      --agpa-badge-accent: var(--primary, #60a5fa);
+      border-color: var(--border, rgba(255, 255, 255, 0.095));
+      background: transparent;
+      color: var(--muted-foreground, #cbd5e1);
     }
-    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-teamwork-badge[data-active="true"] {
-      border-color: rgba(192, 132, 252, 0.62);
-      background: rgba(168, 85, 247, 0.22);
-      color: #e9d5ff;
-      box-shadow: 0 0 10px rgba(168, 85, 247, 0.28);
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) :is(.agpa-teamwork-badge, .agpa-bg-task-badge):hover {
+      background: color-mix(in srgb, var(--agpa-badge-accent) 16%, transparent);
+      border-color: color-mix(in srgb, var(--agpa-badge-accent) 38%, transparent);
+      color: color-mix(in srgb, var(--agpa-badge-accent) 90%, #ffffff);
+    }
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) :is(.agpa-teamwork-badge, .agpa-bg-task-badge)[data-active="true"] {
+      border-color: color-mix(in srgb, var(--agpa-badge-accent) 32%, transparent);
+      background: color-mix(in srgb, var(--agpa-badge-accent) 12%, transparent);
+      color: color-mix(in srgb, var(--agpa-badge-accent) 88%, #ffffff);
     }
     .agpa-team-icon {
       display: inline-flex;
@@ -297,17 +493,26 @@
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: #7c3aed;
+      background: var(--primary, #2563eb);
+      box-shadow: 0 0 6px color-mix(in srgb, var(--primary, #2563eb) 50%, transparent);
       flex-shrink: 0;
-      animation: agpa-team-glow 1.6s infinite ease-in-out;
+      animation: agpa-team-glow 1.8s infinite ease-in-out;
     }
     :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-team-pulse {
-      background: #c084fc;
-      box-shadow: 0 0 6px rgba(192, 132, 252, 0.7);
+      background: var(--primary, #60a5fa);
+      box-shadow: 0 0 7px color-mix(in srgb, var(--primary, #60a5fa) 60%, transparent);
+    }
+    :root[data-agpa-glow-static="true"] .agpa-team-pulse {
+      animation: none !important;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .agpa-team-pulse {
+        animation: none !important;
+      }
     }
     @keyframes agpa-team-glow {
       0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.38; transform: scale(0.82); }
+      50% { opacity: 0.42; transform: scale(0.82); }
     }
     .agpa-team-popover {
       position: fixed;
@@ -325,7 +530,7 @@
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
     }
     :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-team-popover {
-      border-color: rgba(192, 132, 252, 0.3);
+      border-color: color-mix(in srgb, var(--primary, #60a5fa) 28%, var(--border, rgba(255, 255, 255, 0.12)));
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
     }
     .agpa-team-popover-header {
@@ -337,10 +542,10 @@
     .agpa-team-popover-header strong {
       font-size: 12px;
       font-weight: 600;
-      color: #6d28d9;
+      color: var(--primary, #2563eb);
     }
     :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-team-popover-header strong {
-      color: #d8b4fe;
+      color: color-mix(in srgb, var(--primary, #60a5fa) 90%, #ffffff);
     }
     .agpa-team-close {
       border: 0;
@@ -385,12 +590,12 @@
       transition: background 120ms ease, border-color 120ms ease;
     }
     .agpa-team-item:hover {
-      background: rgba(124, 58, 237, 0.1);
-      border-color: rgba(124, 58, 237, 0.25);
+      background: color-mix(in srgb, var(--primary, #2563eb) 10%, transparent);
+      border-color: color-mix(in srgb, var(--primary, #2563eb) 26%, transparent);
     }
     :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-team-item:hover {
-      background: rgba(168, 85, 247, 0.18);
-      border-color: rgba(192, 132, 252, 0.35);
+      background: color-mix(in srgb, var(--primary, #60a5fa) 18%, transparent);
+      border-color: color-mix(in srgb, var(--primary, #60a5fa) 36%, transparent);
     }
     .agpa-subagent-dot {
       width: 7px;
@@ -399,11 +604,11 @@
       flex-shrink: 0;
     }
     .agpa-subagent-dot.active {
-      background: #7c3aed;
+      background: var(--primary, #2563eb);
     }
     :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-subagent-dot.active {
-      background: #c084fc;
-      box-shadow: 0 0 6px rgba(192, 132, 252, 0.6);
+      background: var(--primary, #60a5fa);
+      box-shadow: 0 0 6px color-mix(in srgb, var(--primary, #60a5fa) 60%, transparent);
     }
     .agpa-subagent-dot.done {
       background: #16a34a;
@@ -428,23 +633,24 @@
       color: var(--muted-foreground, #71717a);
     }
     .agpa-subagent-highlight {
-      outline: 2px solid #7c3aed !important;
+      outline: 2px solid var(--primary, #2563eb) !important;
       outline-offset: 2px !important;
       transition: outline 400ms ease;
     }
   `;
   document.head.append(style);
 
-  const watched = 'button,[role=button],[data-testid*=subagent],[data-testid*=step],' +
-    '[data-testid=pane-titlebar-toolbar],[data-testid=model-selector-trigger],' +
+  const watched = 'button,[role=button],[data-testid*=subagent],[data-testid*=task],[data-testid*=step],' +
+    '[data-testid=pane-titlebar-toolbar],[data-testid=model-selector-trigger],[data-testid=idle-status-text],' +
+    '[data-testid=autoscroll-viewport],[data-testid=conversation-view],[data-testid=cascade-system-message-toolbar],' +
     '[data-uri="slashCommand:teamwork"],[data-uri="slashCommand:/teamwork"],' +
-    '[data-testid=status-loading-spinner],[class*=animate-spin],[data-status=running]';
+    '[data-testid=status-loading-spinner],[data-testid=status-task-running],[class*=animate-spin],[data-status=running]';
   const observer = new MutationObserver(records => {
     let relevant = false;
     for (const r of records) {
       const target = r.target.nodeType === 1 ? r.target : r.target.parentElement;
       if (!target) continue;
-      if (target.closest('[data-agpa-team-ui], [data-agpa-teamwork-badge], .agpa-team-popover')) continue;
+      if (target.closest('[data-agpa-team-ui], [data-agpa-teamwork-badge], [data-agpa-bg-task-badge], .agpa-team-popover')) continue;
       relevant = true;
       break;
     }
@@ -456,6 +662,9 @@
     if (popover && !popover.contains(e.target) && !e.target.closest('[data-agpa-teamwork-badge]')) {
       closePopover();
     }
+    if (bgPopover && !bgPopover.contains(e.target) && !e.target.closest('[data-agpa-bg-task-badge]')) {
+      closeBgPopover();
+    }
   };
   document.addEventListener('pointerdown', onPointerDown, true);
 
@@ -463,7 +672,7 @@
 
   globalThis.__AGTeamworkBadge = {
     version: VERSION,
-    status: () => ({ summary: currentSummary, open: !!popover }),
+    status: () => ({ summary: currentSummary, bgSummary: currentBgSummary, open: Boolean(popover || bgPopover), path: currentPath }),
     refresh: () => apply(),
     destroy() {
       stopped = true;
@@ -476,14 +685,25 @@
         pollTimer = null;
       }
       lastBadgeSignature = '';
-      closePopover();
+      lastBgSignature = '';
+      try {
+        providerSub?.dispose?.();
+      } catch {}
+      providerSub = null;
+      subscribedProvider = null;
+      closeAllPopovers();
       observer.disconnect();
       unsubscribe();
       document.removeEventListener('pointerdown', onPointerDown, true);
       style.remove();
+      if (bgBadge) {
+        globalThis.__AGGoogleGlow?.setPersistentGlow?.(bgBadge, false);
+        bgBadge.remove();
+      }
+      bgBadge = null;
       if (badge) badge.remove();
       badge = null;
-      document.querySelectorAll('[data-agpa-teamwork-badge], [data-agpa-team-ui]').forEach(n => n.remove());
+      document.querySelectorAll('[data-agpa-teamwork-badge], [data-agpa-bg-task-badge], [data-agpa-team-ui]').forEach(n => n.remove());
       delete globalThis.__AGTeamworkBadge;
     }
   };

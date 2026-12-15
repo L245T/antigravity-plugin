@@ -55,6 +55,14 @@ capabilities.json
 .driver-install-*/
 driver-*/
 
+# Optional native desktop pet build & runtime artifacts.
+.pet-install-*/
+pet-bin/
+native/pet/pet-dist/
+native/pet/pet-macos/antigravity-pet-*
+native/pet/pet-linux/antigravity-pet-*
+native/pet/pet-windows/build-*/
+
 # Local browser verification artifacts.
 .playwright-cli/
 

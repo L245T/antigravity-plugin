@@ -1,7 +1,7 @@
 /* Visual Context Budget indicator and /compact recommendation. */
 (() => {
   'use strict';
-  const VERSION = '1.5.16';
+  const VERSION = '1.5.19';
   const initialOverride = globalThis.__AGPA_CONTEXT_OVERRIDE__ !== false;
   if (globalThis.__AGContextBudget?.version === VERSION) {
     globalThis.__AGContextBudget.setOverrideNative?.(initialOverride);
@@ -86,17 +86,32 @@
   }
 
   function detectGenerating() {
+    // Tier 1: Antigravity 2.40.1 live agentStateProvider status (2=RUNNING, 4=BUSY, 1=IDLE)
+    try {
+      const provider = globalThis.__AGPA_TEAMWORK_BADGE__?.findAgentStateProvider?.(document);
+      const agentState = provider?.getState?.();
+      if (agentState && typeof agentState === 'object') {
+        if (agentState.notFullyIdle === true) return true;
+        const st = agentState.status;
+        const stStr = typeof st === 'string' ? st.toUpperCase() : '';
+        if (st === 2 || st === 4 || stStr === 'RUNNING' || stStr === 'BUSY' || stStr.includes('RUNNING') || stStr.includes('BUSY')) return true;
+        if (st === 1 || stStr === 'IDLE' || stStr.endsWith('_IDLE')) return false;
+      }
+    } catch {}
+    // Tier 2: Explicit stop button (exclude generic Cancel/取消 buttons and voice-wave multi-rect icons)
     if (document.querySelector(
-      'button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button[aria-label*="Interrupt" i], button[aria-label*="Abort" i], button[aria-label*="停止"], button[aria-label*="取消"], button[aria-label*="中止"], [data-testid*="stop-button"], [data-testid*="cancel-button"]'
+      '.agy-stop-button, button[aria-label="Stop"], button[aria-label="Stopping\u2026"], button[aria-label="Stop generating"], button[aria-label="停止"], button[aria-label="停止生成"], [data-testid="stop-button"]'
     )) return true;
     const footer = document.querySelector('[data-agpa-composer-footer], [class*="input-footer"]');
     if (footer) {
       for (const btn of footer.querySelectorAll('button')) {
         if (btn.closest?.('[data-agpa-context-ui],[data-agpa-effort-ui],[data-agpa-model-ui]')) continue;
-        if (btn.querySelector('rect[width][height]') && !btn.querySelector('path')) return true;
-        if (btn.querySelector('[class*="bg-red"], [class*="text-red"], [class*="fill-red"], [class*="destructive"]')) return true;
-        const title = btn.getAttribute('title') || '';
-        if (/stop|cancel|interrupt|停止|取消/i.test(title)) return true;
+        if (btn.querySelector('[class*="bg-red"], [class*="text-red"], [class*="fill-red"], [class*="destructive"]')) {
+          const rects = btn.querySelectorAll('rect[width][height]');
+          if (rects.length === 1 && !btn.querySelector('path')) return true;
+        }
+        const title = (btn.getAttribute('title') || '').trim();
+        if (/^(?:stop|stop generating|停止|停止生成)$/i.test(title)) return true;
       }
     }
     return false;
@@ -2373,6 +2388,7 @@
   globalThis.__AGContextBudget = {
     version: VERSION,
     status: () => ({ stats: activeStats, open: !!popup, mode: popupMode, overrideNative }),
+    getLiveState: () => ({ generating: Boolean(wasGenerating || detectGenerating()), tokPerSec: liveTokPerSec, updatedAt: liveUpdatedAt, convKey: conversationKey() }),
     setOverrideNative(next) {
       overrideNative = next !== false;
       apply();
@@ -2443,6 +2459,7 @@
   if (typeof setInterval === 'function') {
     speedPollTimer = setInterval(tickInstantSpeed, SPEED_TICK_MS);
   }
+  tickInstantSpeed();
   runCalibration();
   schedule(true);
 })();

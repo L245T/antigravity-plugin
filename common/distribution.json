@@ -21,6 +21,7 @@
     "common/gemini-sidebar.js",
     "common/gemini-switch.css",
     "common/gemini-switch.js",
+    "common/google-glow.js",
     "common/i18n.js",
     "common/locales.json",
     "common/native-i18n.js",
@@ -43,6 +44,9 @@
     "assets/SOURCES.md",
     "assets/icons/antigravity.png",
     "assets/icons/gemini-512.png",
+    "assets/icons/pet-prism.png",
+    "assets/icons/pet-ferro.png",
+    "assets/icons/pet-mobius.png",
     "windows/README.md",
     "assets/logos/antigravity.svg",
     "assets/logos/gemini.png",
@@ -121,6 +125,7 @@
     "common/library-ui.js",
     "common/workspace-preferences.cjs",
     "common/workspace-ui.js",
+    "common/right-panel-ui.js",
     "assets/viewers/viewers.js",
     "assets/viewers/LICENSES.txt",
     "docs/LIBRARY.md",
@@ -134,7 +139,9 @@
     "common/gemini-links.cjs",
     "common/browser-engine.cjs",
     "common/browser-engine-install.cjs",
-    "common/browser-engine-release.cjs"
+    "common/browser-engine-release.cjs",
+    "common/pet-release.cjs",
+    "common/pet-bridge.cjs"
   ],
   "linux": [
     "linux/bootstrap.cjs",
