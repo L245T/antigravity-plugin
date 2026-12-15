@@ -54,6 +54,7 @@ static constexpr float PET_CENTER_NDC_Y = -0.15f;
 enum MenuCmd : UINT {
     ID_PET_PRISM = 1001, ID_PET_FERRO, ID_PET_MOBIUS,
     ID_SZ_0 = 1040, ID_SZ_1, ID_SZ_2,
+    ID_POWER_AUTO = 1045, ID_POWER_3D, ID_POWER_2D,
     ID_TOGGLE_POWER = 1050, ID_FLIP_ANGLE, ID_OPEN_HOST, ID_QUIT
 };
 
@@ -633,7 +634,12 @@ struct WinPetApp {
         AppendMenuW(sz, state.size_idx == 2 ? MF_CHECKED : 0, ID_SZ_2, L"大尺寸");
         AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(sz), L"桌宠尺寸");
 
-        AppendMenuW(m, 0, ID_TOGGLE_POWER, state.power_tier == PowerTier::Ac ? L"当前：外接3D光影 · 点击切离电像素2D" : L"当前：离电像素2D · 点击切外接3D");
+        HMENU pm = CreatePopupMenu();
+        AppendMenuW(pm, !state.power_manual ? MF_CHECKED : 0, ID_POWER_AUTO,
+            state.power_tier == PowerTier::Ac ? L"跟随系统（当前 3D）" : L"跟随系统（当前 2D）");
+        AppendMenuW(pm, (state.power_manual && state.power_tier == PowerTier::Ac) ? MF_CHECKED : 0, ID_POWER_3D, L"3D 光影模式");
+        AppendMenuW(pm, (state.power_manual && state.power_tier == PowerTier::Battery) ? MF_CHECKED : 0, ID_POWER_2D, L"2D 像素省电");
+        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(pm), L"渲染模式");
         if (state.pet == PetId::Prism) AppendMenuW(m, 0, ID_FLIP_ANGLE, L"切换 侧视角 ↔ Gemini 视角");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, 0, ID_OPEN_HOST, L"打开 Antigravity");
@@ -665,11 +671,25 @@ struct WinPetApp {
             case ID_SZ_0:       apply_size(0); return;
             case ID_SZ_1:       apply_size(1); return;
             case ID_SZ_2:       apply_size(2); return;
-            case ID_TOGGLE_POWER:
+            case ID_POWER_AUTO:
+                state.power_manual = false;
+                state.power_tier = detect_win_on_battery() ? PowerTier::Battery : PowerTier::Ac;
+                state.show_temp_bubble(state.power_tier == PowerTier::Ac ? "跟随系统 · 3D光影" : "跟随系统 · 像素2D", 1.8f);
+                std::printf("{\"event\":\"power_changed\",\"tier\":\"%s\",\"mode\":\"auto\",\"manual\":false}\n", state.power_tier == PowerTier::Ac ? "ac" : "battery");
+                std::fflush(stdout);
+                break;
+            case ID_POWER_3D:
                 state.power_manual = true;
-                state.power_tier = (state.power_tier == PowerTier::Ac) ? PowerTier::Battery : PowerTier::Ac;
-                state.show_temp_bubble(state.power_tier == PowerTier::Ac ? "外接·3D光影" : "离电·像素2D", 1.8f);
-                std::printf("{\"event\":\"power_changed\",\"tier\":\"%s\",\"manual\":true}\n", state.power_tier == PowerTier::Ac ? "ac" : "battery");
+                state.power_tier = PowerTier::Ac;
+                state.show_temp_bubble("3D 光影模式", 1.8f);
+                std::printf("{\"event\":\"power_changed\",\"tier\":\"ac\",\"mode\":\"ac\",\"manual\":true}\n");
+                std::fflush(stdout);
+                break;
+            case ID_POWER_2D:
+                state.power_manual = true;
+                state.power_tier = PowerTier::Battery;
+                state.show_temp_bubble("2D 像素省电", 1.8f);
+                std::printf("{\"event\":\"power_changed\",\"tier\":\"battery\",\"mode\":\"battery\",\"manual\":true}\n");
                 std::fflush(stdout);
                 break;
             case ID_FLIP_ANGLE:

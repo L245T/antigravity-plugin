@@ -140,8 +140,10 @@ vec3 displace_ferro(vec3 n) {
   q.xz *= rot2(uP1.z);
   q.yz *= rot2(uP1.w);
   float t = uP0.x * uP0.z;
+  float surge = smoothstep(0.085, 0.112, uP0.y);
   float r = 0.68 + sin(q.x * 3.8 + t * 1.8) * cos(q.y * 3.6 - t * 1.4) * sin(q.z * 3.5 + t * 1.1) * (uP0.y * 1.15)
-                 + sin((q.x + q.y) * 5.4 - t * 2.1) * (uP0.y * 0.38);
+                 + sin((q.x + q.y) * 5.4 - t * 2.1) * (uP0.y * 0.38)
+                 + sin((q.y - q.z) * 4.8 + t * 1.7) * cos(q.x * 4.4 - t * 1.4) * (uP0.y * 0.11 * surge);
   vec3 p = n * r;
   if (uP1.x > 0.01) {
     vec3 budDir = normalize(vec3(0.68, 0.66, 0.24));

@@ -603,7 +603,7 @@ final class MetalPetView: NSView {
                     model: matrix_identity_float4x4,
                     normC0: SIMD4(1, 0, 0, morph), normC1: SIMD4(0, 1, 0, 0), normC2: SIMD4(0, 0, 1, 0),
                     p0: SIMD4(state.ferroPhase, state.ferroAmp, 1.0, darkF),
-                    p1: SIMD4(state.ferroSplit, squish, state.rotY, (state.rotX + 1.16) * 0.6),
+                    p1: SIMD4(state.ferroSplit, squish, state.rotY + state.ferroSpinY, (state.rotX + 1.16) * 0.6),
                     p2: SIMD4(tint.x, tint.y, tint.z, tintMix),
                     p3: SIMD4((bob + patHop) * 0.55, petCenterNdcY, aspect, growth)
                 )
@@ -823,12 +823,28 @@ final class MetalPetView: NSView {
         wake()
     }
 
-    func togglePowerTier() {
-        state.powerManual = true
-        state.powerTier = (state.powerTier == .ac) ? .battery : .ac
-        state.showTempBubble(state.powerTier == .ac ? "⚡外接·3D光影" : "🔋离电·像素2D", duration: 1.8)
-        emitIpcEvent(["event": "power_changed", "tier": state.powerTier.rawValue, "manual": true])
+    func setPowerMode(_ mode: String) {
+        if mode == "auto" {
+            state.powerManual = false
+            state.powerTier = detectMacOnBattery() ? .battery : .ac
+            state.showTempBubble(state.powerTier == .ac ? "跟随系统 · 3D光影" : "跟随系统 · 像素2D", duration: 1.8)
+            emitIpcEvent(["event": "power_changed", "tier": state.powerTier.rawValue, "mode": "auto", "manual": false])
+        } else if mode == "ac" {
+            state.powerManual = true
+            state.powerTier = .ac
+            state.showTempBubble("⚡3D 光影模式", duration: 1.8)
+            emitIpcEvent(["event": "power_changed", "tier": "ac", "mode": "ac", "manual": true])
+        } else {
+            state.powerManual = true
+            state.powerTier = .battery
+            state.showTempBubble("🔋2D 像素省电", duration: 1.8)
+            emitIpcEvent(["event": "power_changed", "tier": "battery", "mode": "battery", "manual": true])
+        }
         wake()
+    }
+
+    func togglePowerTier() {
+        setPowerMode(state.powerTier == .ac ? "battery" : "ac")
     }
 
     func applySizePreset(_ idx: Int) {
@@ -868,10 +884,23 @@ final class MetalPetView: NSView {
         sizeRoot.submenu = sizeMenu
         menu.addItem(sizeRoot)
 
-        let powerTitle = (state.powerTier == .ac) ? "当前：⚡外接3D(\(state.displayHz)Hz)" : "当前：🔋离电像素2D"
-        let pItem = NSMenuItem(title: "\(powerTitle) · 点击切换", action: #selector(menuTogglePower), keyEquivalent: "")
-        pItem.target = self
-        menu.addItem(pItem)
+        let modeMenu = NSMenu()
+        let autoCur = (state.powerTier == .ac) ? "3D" : "2D"
+        let modeItems: [(String, String, Bool)] = [
+            ("跟随系统（当前 \(autoCur)）", "auto", !state.powerManual),
+            ("3D 光影（\(state.displayHz)Hz）", "ac", state.powerManual && state.powerTier == .ac),
+            ("2D 像素省电", "battery", state.powerManual && state.powerTier == .battery),
+        ]
+        for (title, modeKey, checked) in modeItems {
+            let it = NSMenuItem(title: title, action: #selector(menuSelectPowerMode(_:)), keyEquivalent: "")
+            it.target = self
+            it.representedObject = modeKey
+            it.state = checked ? .on : .off
+            modeMenu.addItem(it)
+        }
+        let modeRoot = NSMenuItem(title: "渲染模式", action: nil, keyEquivalent: "")
+        modeRoot.submenu = modeMenu
+        menu.addItem(modeRoot)
 
         if state.pet == .prism {
             let flipItem = NSMenuItem(title: "切换 侧视角 ↔ Gemini 视角", action: #selector(menuFlip), keyEquivalent: "")
@@ -894,7 +923,9 @@ final class MetalPetView: NSView {
         if let raw = sender.representedObject as? String, let p = PetId(rawValue: raw) { selectPet(p) }
     }
     @objc private func menuSelectSize(_ sender: NSMenuItem) { applySizePreset(sender.tag) }
-    @objc private func menuTogglePower() { togglePowerTier() }
+    @objc private func menuSelectPowerMode(_ sender: NSMenuItem) {
+        if let mode = sender.representedObject as? String { setPowerMode(mode) }
+    }
     @objc private func menuFlip() { flipPrismAngle() }
     @objc private func menuOpenHost() {
         emitIpcEvent(["event": "activate_host", "reason": "menu"])

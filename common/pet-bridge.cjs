@@ -905,12 +905,18 @@ function createPetBridge({
     } else if (msg.event === "power_changed") {
       if (msg.tier === "ac" || msg.tier === "battery") {
         powerTier = msg.tier;
-        if (msg.manual === true) {
+        const isAuto = msg.mode === "auto";
+        if (isAuto) {
+          powerMode = "auto";
+        } else if (msg.manual === true) {
           powerMode = msg.tier;
         }
-        Promise.resolve(
-          onPowerChanged({ tier: msg.tier, manual: msg.manual === true }),
-        ).catch((error) => log("pet.power_changed_failed", error));
+        const ev = isAuto
+          ? { tier: msg.tier, mode: "auto", manual: true }
+          : { tier: msg.tier, manual: msg.manual === true };
+        Promise.resolve(onPowerChanged(ev)).catch((error) =>
+          log("pet.power_changed_failed", error),
+        );
       }
     } else if (msg.event === "user_quit") {
       stopping = true;

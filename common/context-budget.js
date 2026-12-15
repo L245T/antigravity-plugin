@@ -1,7 +1,7 @@
 /* Visual Context Budget indicator and /compact recommendation. */
 (() => {
   'use strict';
-  const VERSION = '1.5.19';
+  const VERSION = '1.5.20';
   const initialOverride = globalThis.__AGPA_CONTEXT_OVERRIDE__ !== false;
   if (globalThis.__AGContextBudget?.version === VERSION) {
     globalThis.__AGContextBudget.setOverrideNative?.(initialOverride);
@@ -38,20 +38,35 @@
   let activeStats = null, popup = null, popupButton = null, popupMode = null;
   let hoverTimer = null, hoverCloseTimer = null;
   const SPEED_MAX = 110;
-  const SPEED_TICK_MS = 3000;
+  const SPEED_TICK_IDLE_MS = 3000;
+  const SPEED_TICK_ACTIVE_MS = 1000;
+  const SPEED_SLIDING_WINDOW_MS = 3200;
   const SCROLL_SETTLE_MS = 1500;
   const SCROLL_BOTTOM_THRESHOLD_PX = 160;
   const MIN_LIVE_DELTA_TOKENS = 8;
   const MIN_LIVE_TOK_PER_SEC = 2.0;
-  let speedWindowChars = 0, speedWindowAt = 0, speedTailNode = null, speedTailPrefix = '', liveTokPerSec = 0, liveUpdatedAt = 0, wasGenerating = false, lastVpMutationAt = 0;
+  let speedWindowChars = 0, speedWindowAt = 0, speedSamples = [], speedTailNode = null, speedTailPrefix = '', speedConvKey = '', liveTokPerSec = 0, liveUpdatedAt = 0, wasGenerating = false, lastVpMutationAt = 0;
   let lastUserScrollAt = 0, lastVpScrollTop = null;
-  let speedPollTimer = null;
+  let speedPollTimer = null, speedPollDelay = SPEED_TICK_IDLE_MS;
 
   function resetSpeedWindow() {
     speedWindowChars = 0;
     speedWindowAt = 0;
+    speedSamples = [];
     speedTailNode = null;
     speedTailPrefix = '';
+  }
+
+  function setSpeedPollCadence(fast = false) {
+    if (stopped || typeof setInterval !== 'function') return;
+    const delay = fast ? SPEED_TICK_ACTIVE_MS : SPEED_TICK_IDLE_MS;
+    if (speedPollTimer && speedPollDelay === delay) return;
+    if (speedPollTimer && typeof clearInterval === 'function') {
+      clearInterval(speedPollTimer);
+      speedPollTimer = null;
+    }
+    speedPollDelay = delay;
+    speedPollTimer = setInterval(tickInstantSpeed, delay);
   }
 
   function findScrollContainer(vp) {
@@ -100,7 +115,7 @@
     } catch {}
     // Tier 2: Explicit stop button (exclude generic Cancel/取消 buttons and voice-wave multi-rect icons)
     if (document.querySelector(
-      '.agy-stop-button, button[aria-label="Stop"], button[aria-label="Stopping\u2026"], button[aria-label="Stop generating"], button[aria-label="停止"], button[aria-label="停止生成"], [data-testid="stop-button"]'
+      '.agy-stop-button, button[aria-label="Stop"], button[aria-label="Stopping\u2026"], button[aria-label="Stop generating"], button[aria-label="Stop generation"], button[aria-label="停止"], button[aria-label="停止生成"], [data-testid="stop-button"]'
     )) return true;
     const footer = document.querySelector('[data-agpa-composer-footer], [class*="input-footer"]');
     if (footer) {
@@ -131,11 +146,22 @@
   }
 
   function tickInstantSpeed() {
-    if (stopped || (typeof document !== 'undefined' && document.hidden)) return;
+    if (stopped) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      setSpeedPollCadence(false);
+      return;
+    }
     const vp = getViewportRoot(document);
     const now = Date.now();
+    const convKey = conversationKey();
+    const sameConv = Boolean(convKey && speedConvKey && convKey === speedConvKey);
+    if (!sameConv) {
+      resetSpeedWindow();
+      speedConvKey = convKey;
+    }
     const generating = detectGenerating();
     const recentlyMutated = lastVpMutationAt > 0 && now - lastVpMutationAt < 6500;
+    const freshMutation = lastVpMutationAt > 0 && now - lastVpMutationAt < 1800;
     const scrollEl = findScrollContainer(vp);
     const scrollTop = typeof scrollEl?.scrollTop === 'number' ? scrollEl.scrollTop : 0;
     const scrollHeight = typeof scrollEl?.scrollHeight === 'number' ? scrollEl.scrollHeight : 0;
@@ -157,18 +183,36 @@
       target !== null &&
       target === speedTailNode &&
       (speedTailPrefix.length < 16 || tailText.startsWith(speedTailPrefix));
-    const dtSec = speedWindowAt > 0 ? (now - speedWindowAt) / 1000 : 0;
+    if (sameTail && speedSamples.length > 0) {
+      while (speedSamples.length > 1 && now - speedSamples[0].at > SPEED_SLIDING_WINDOW_MS) {
+        speedSamples.shift();
+      }
+    }
+    const anchor = sameTail && speedSamples.length > 0
+      ? speedSamples[0]
+      : (speedWindowAt > 0 ? { at: speedWindowAt, chars: speedWindowChars } : null);
+    const dtSec = anchor ? (now - anchor.at) / 1000 : 0;
+    const newStreamingBubble =
+      generating &&
+      !scrollingOrAwayFromBottom &&
+      sameConv &&
+      !sameTail &&
+      target !== null &&
+      speedTailNode !== null &&
+      freshMutation &&
+      dtSec >= 0.5 &&
+      dtSec <= 4.0 &&
+      chars > 0 &&
+      chars <= 8000;
 
     if (
       generating &&
       !scrollingOrAwayFromBottom &&
-      sameTail &&
-      speedWindowAt > 0 &&
-      dtSec >= 0.8 &&
-      dtSec <= 12 &&
-      chars > speedWindowChars
+      anchor &&
+      ((sameTail && dtSec >= 0.55 && dtSec <= 12 && chars > anchor.chars) || newStreamingBubble)
     ) {
-      const deltaSlice = tailText.slice(Math.max(0, chars - Math.min(chars - speedWindowChars, 24000)));
+      const deltaChars = newStreamingBubble ? chars : (chars - anchor.chars);
+      const deltaSlice = tailText.slice(Math.max(0, chars - Math.min(deltaChars, 24000)));
       const estTok = estimateDeltaTokens(deltaSlice);
       const rawRate = estTok / dtSec;
       if (estTok >= MIN_LIVE_DELTA_TOKENS && rawRate >= MIN_LIVE_TOK_PER_SEC) {
@@ -184,13 +228,18 @@
     if (scrollingOrAwayFromBottom) {
       resetSpeedWindow();
     } else {
+      if (!sameTail) {
+        speedSamples = [{ at: now, chars }];
+      } else {
+        speedSamples.push({ at: now, chars });
+        if (speedSamples.length > 8) speedSamples.shift();
+      }
       speedTailNode = target;
       speedTailPrefix = prefix;
       speedWindowChars = chars;
       speedWindowAt = now;
     }
 
-    const convKey = conversationKey();
     const shouldRefreshTranscript =
       convKey &&
       convKey !== 'default' &&
@@ -230,6 +279,8 @@
         }
       }
     }
+
+    setSpeedPollCadence(generating || (freshMutation && liveTokPerSec > 0));
   }
 
   function createSpeedIcon() {
@@ -1860,10 +1911,13 @@
     if (vp && speedWindowAt === 0 && !(lastUserScrollAt > 0 && Date.now() - lastUserScrollAt < SCROLL_SETTLE_MS)) {
       const target = getSpeedTarget(vp);
       const tailText = normalizeSpeedText(target?.textContent || '');
+      const now = Date.now();
       speedTailNode = target;
       speedTailPrefix = tailText.slice(0, 64);
       speedWindowChars = tailText.length;
-      speedWindowAt = Date.now();
+      speedWindowAt = now;
+      speedConvKey = convKey;
+      speedSamples = [{ at: now, chars: tailText.length }];
     }
     let precollectedBars = null;
     if (convKey && convKey !== 'default') {
@@ -2317,6 +2371,9 @@
       }
       if (vp && typeof vp.contains === 'function' && vp.contains(target)) {
         lastVpMutationAt = Date.now();
+        if (speedPollDelay > SPEED_TICK_ACTIVE_MS) {
+          setSpeedPollCadence(true);
+        }
       }
       relevant = true;
       break;
@@ -2456,9 +2513,6 @@
     }
   };
 
-  if (typeof setInterval === 'function') {
-    speedPollTimer = setInterval(tickInstantSpeed, SPEED_TICK_MS);
-  }
   tickInstantSpeed();
   runCalibration();
   schedule(true);

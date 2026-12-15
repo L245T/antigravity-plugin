@@ -155,11 +155,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 petView.wakeIfPaused()
             }
         case "set_power":
-            if let raw = obj["tier"] as? String, let t = PowerTier(rawValue: raw) {
-                petView.state.powerManual = true
-                petView.state.powerTier = t
-                emitIpcEvent(["event": "power_changed", "tier": t.rawValue])
-                petView.wake()
+            if let raw = obj["tier"] as? String {
+                if raw == "auto" {
+                    petView.state.powerManual = false
+                    petView.state.powerTier = detectMacOnBattery() ? .battery : .ac
+                    emitIpcEvent(["event": "power_changed", "tier": petView.state.powerTier.rawValue, "mode": "auto"])
+                    petView.wake()
+                } else if let t = PowerTier(rawValue: raw) {
+                    petView.state.powerManual = true
+                    petView.state.powerTier = t
+                    emitIpcEvent(["event": "power_changed", "tier": t.rawValue])
+                    petView.wake()
+                }
             }
         case "set_view":
             if let gem = obj["gemini"] as? Bool {

@@ -164,6 +164,20 @@ inline void smooth_damp_angle(float& pos, float& vel, float target, float omega,
     }
 }
 
+/// Critically damped 2nd-order S-curve scalar transition (C1 smooth acceleration + graceful coast-down)
+inline void smooth_damp_scalar(float& val, float& vel, float target, float omega_up, float omega_down, float dt) {
+    float omega = (target >= val) ? omega_up : omega_down;
+    float err = val - target;
+    float e = std::exp(-omega * dt);
+    float c = vel + omega * err;
+    val = target + (err + c * dt) * e;
+    vel = (vel - c * omega * dt) * e;
+    if (std::fabs(val - target) < 0.0003f && std::fabs(vel) < 0.0008f) {
+        val = target;
+        vel = 0.0f;
+    }
+}
+
 struct PetAppState {
     PetId pet = PetId::Prism;
     AgentState state = AgentState::Idle;
@@ -198,25 +212,35 @@ struct PetAppState {
     float anim_tint_mix = 0.0f;
     float prism_spin_y = 0.0f;
     float prism_spin_vel_y = 0.0f;
+    float prism_spin_acc_y = 0.0f;
     float prism_off_rx = 0.0f;
     float prism_off_rz = 0.0f;
     float prism_tx = 0.0f;
     float prism_ty_extra = 0.0f;
     float prism_flow_phase = 0.0f;
     float prism_flow_rate = 0.25f;
+    float prism_flow_acc = 0.0f;
     float prism_glow = 0.25f;
     float celebrate_start_y = 0.0f;
     float celebrate_delta_y = PI * 2.0f;
     float celebrate_start_vel_y = 0.0f;
     float ferro_phase = 0.0f;
     float ferro_speed = 0.42f;
+    float ferro_speed_acc = 0.0f;
+    float ferro_spin_y = 0.0f;
+    float ferro_spin_vel_y = 0.0f;
+    float ferro_spin_acc_y = 0.0f;
     float ferro_amp = 0.036f;
+    float ferro_amp_vel = 0.0f;
     float ferro_split = 0.0f;
+    float ferro_split_vel = 0.0f;
     float mobius_spin_y = 0.0f;
     float mobius_rot_rate = 0.24f;
+    float mobius_rot_acc = 0.0f;
     float mobius_rz = 0.0f;
     float mobius_pulse_phase = 0.0f;
     float mobius_pulse_rate = 0.85f;
+    float mobius_pulse_acc = 0.0f;
     float mobius_pulse_boost = 0.18f;
     float mobius_attention = 0.0f;
 
@@ -341,6 +365,8 @@ struct PetAppState {
             if (std::fabs(prism_off_rx) > 0.015f || std::fabs(prism_off_rz) > 0.015f || std::fabs(prism_tx) > 0.01f) return false;
         } else if (state != AgentState::Sleep) {
             return false;
+        } else if (pet == PetId::Ferro) {
+            if (std::fabs(ferro_spin_vel_y) > 0.015f || std::fabs(ferro_amp_vel) > 0.008f) return false;
         }
         if (dragging_orbit || auto_orbit) return false;
         if (subagents > 0) return false;
@@ -398,11 +424,10 @@ struct PetAppState {
         }
 
         // Continuous motion integration & damped trackers
-        float k_tok = 1.0f - std::exp(-dt * 4.0f);
+        float k_tok = 1.0f - std::exp(-dt * 2.5f);
         smooth_tok_per_sec += (tok_per_sec - smooth_tok_per_sec) * k_tok;
-        float k_pose = 1.0f - std::exp(-dt * 8.0f);
-        float k_vel = 1.0f - std::exp(-dt * 5.0f);
-        float k_glow = 1.0f - std::exp(-dt * 6.0f);
+        float k_pose = 1.0f - std::exp(-dt * 6.5f);
+        float k_glow = 1.0f - std::exp(-dt * 4.5f);
 
         bool static_pose = (pet == PetId::Prism) && (
             (state == AgentState::Idle && power_tier == PowerTier::Battery) ||
@@ -430,12 +455,12 @@ struct PetAppState {
 
         if (!dragging_orbit && !auto_orbit) {
             if (state == AgentState::Thinking) {
-                prism_spin_vel_y += (0.85f - prism_spin_vel_y) * k_vel;
+                smooth_damp_scalar(prism_spin_vel_y, prism_spin_acc_y, 0.85f, 4.0f, 2.2f, dt);
                 prism_spin_y += prism_spin_vel_y * dt;
                 target_off_rx = std::sin(time * 1.1f) * 0.24f;
             } else if (state == AgentState::Streaming) {
                 float target_vel = 2.6f + prism_speed_f * 1.15f;
-                prism_spin_vel_y += (target_vel - prism_spin_vel_y) * k_vel;
+                smooth_damp_scalar(prism_spin_vel_y, prism_spin_acc_y, target_vel, 4.2f, 2.2f, dt);
                 prism_spin_y += prism_spin_vel_y * dt;
                 target_off_rz = std::sin(time * 3.8f) * 0.08f;
             } else if (state == AgentState::Celebrate) {
@@ -473,6 +498,7 @@ struct PetAppState {
         } else {
             prism_spin_y = wrap_angle(prism_spin_y);
             prism_spin_vel_y = 0.0f;
+            prism_spin_acc_y = 0.0f;
         }
 
         prism_off_rx += (target_off_rx - prism_off_rx) * k_pose;
@@ -485,7 +511,7 @@ struct PetAppState {
             state == AgentState::Thinking ? 1.2f :
             state == AgentState::Idle ? 0.25f : 0.45f
         );
-        prism_flow_rate += (target_flow_rate - prism_flow_rate) * k_vel;
+        smooth_damp_scalar(prism_flow_rate, prism_flow_acc, target_flow_rate, 4.0f, 2.1f, dt);
         prism_flow_phase += prism_flow_rate * dt;
 
         float target_glow = (state == AgentState::Streaming) ? 0.9f
@@ -493,21 +519,27 @@ struct PetAppState {
             : (state == AgentState::Sleep) ? -0.25f : 0.25f;
         prism_glow += (target_glow - prism_glow) * k_glow;
 
-        // 2. Ferro continuous phase & deformation
-        float target_f_speed = (state == AgentState::Streaming) ? (0.8f + smooth_tok_per_sec / 45.0f)
+        // 2. Ferro continuous phase, spin & surging deformation with asymmetric S-curve transitions
+        float target_f_speed = (state == AgentState::Streaming) ? (0.98f + smooth_tok_per_sec / 42.0f)
             : (state == AgentState::Thinking) ? 1.35f : (state == AgentState::Sleep) ? 0.35f : (state == AgentState::Idle) ? 0.42f : 0.85f;
-        float target_f_amp = (state == AgentState::Streaming) ? 0.095f : (state == AgentState::Thinking) ? 0.08f
+        float target_f_spin = (state == AgentState::Streaming && !dragging_orbit && !auto_orbit)
+            ? (0.42f + std::min(0.45f, smooth_tok_per_sec / 160.0f)) : 0.0f;
+        float target_f_amp = (state == AgentState::Streaming)
+            ? std::min(0.112f, 0.104f + std::max(0.0f, smooth_tok_per_sec - 60.0f) * 0.00012f)
+            : (state == AgentState::Thinking) ? 0.08f
             : (state == AgentState::Error) ? 0.105f : (state == AgentState::Sleep) ? 0.02f : (state == AgentState::Idle) ? 0.036f : 0.05f;
-        float target_f_split = (state == AgentState::Attention) ? 1.0f : (state == AgentState::Streaming) ? 0.55f : 0.0f;
-        ferro_speed += (target_f_speed - ferro_speed) * k_vel;
+        float target_f_split = (state == AgentState::Attention) ? 1.0f : (state == AgentState::Streaming) ? 0.45f : 0.0f;
+        smooth_damp_scalar(ferro_speed, ferro_speed_acc, target_f_speed, 4.0f, 2.0f, dt);
         ferro_phase += ferro_speed * dt;
-        ferro_amp += (target_f_amp - ferro_amp) * k_glow;
-        ferro_split += (target_f_split - ferro_split) * k_glow;
+        smooth_damp_scalar(ferro_spin_vel_y, ferro_spin_acc_y, target_f_spin, 3.8f, 1.9f, dt);
+        ferro_spin_y += ferro_spin_vel_y * dt;
+        smooth_damp_scalar(ferro_amp, ferro_amp_vel, target_f_amp, 3.6f, 1.9f, dt);
+        smooth_damp_scalar(ferro_split, ferro_split_vel, target_f_split, 4.0f, 2.2f, dt);
 
-        // 3. Mobius continuous rotation & pulse
+        // 3. Mobius continuous rotation & pulse with S-curve transitions
         float mob_speed_f = (state == AgentState::Streaming) ? (smooth_tok_per_sec / 40.0f) : 1.0f;
         float target_m_rot = (state == AgentState::Sleep) ? 0.14f : (state == AgentState::Idle) ? 0.24f : (0.55f * mob_speed_f);
-        mobius_rot_rate += (target_m_rot - mobius_rot_rate) * k_vel;
+        smooth_damp_scalar(mobius_rot_rate, mobius_rot_acc, target_m_rot, 4.0f, 2.1f, dt);
         mobius_spin_y += mobius_rot_rate * dt;
         float target_m_rz = (state == AgentState::Idle) ? (std::sin(time * 0.42f) * 0.09f) : (std::sin(time * 0.7f) * 0.14f);
         if (state == AgentState::Error) {
@@ -517,7 +549,7 @@ struct PetAppState {
         mobius_rz += (target_m_rz - mobius_rz) * k_pose;
         float target_m_pulse = (state == AgentState::Streaming) ? (3.0f + mob_speed_f * 2.8f)
             : (state == AgentState::Thinking) ? 3.6f : (state == AgentState::Idle) ? 0.85f : 1.5f;
-        mobius_pulse_rate += (target_m_pulse - mobius_pulse_rate) * k_vel;
+        smooth_damp_scalar(mobius_pulse_rate, mobius_pulse_acc, target_m_pulse, 4.0f, 2.1f, dt);
         mobius_pulse_phase += mobius_pulse_rate * dt;
         float target_m_boost = (state == AgentState::Streaming) ? 1.0f
             : (state == AgentState::Celebrate) ? 1.2f : (state == AgentState::Thinking) ? 0.65f : 0.18f;
@@ -669,7 +701,7 @@ struct PetAppState {
             pet_u.norm_c0[0] = pet_u.norm_c1[1] = pet_u.norm_c2[2] = 1.0f;
             pet_u.norm_c0[3] = morph;
             pet_u.p0[0] = ferro_phase; pet_u.p0[1] = ferro_amp; pet_u.p0[2] = 1.0f; pet_u.p0[3] = dark_f;
-            pet_u.p1[0] = ferro_split; pet_u.p1[1] = squish; pet_u.p1[2] = rot_y; pet_u.p1[3] = (rot_x + 1.16f) * 0.6f;
+            pet_u.p1[0] = ferro_split; pet_u.p1[1] = squish; pet_u.p1[2] = rot_y + ferro_spin_y; pet_u.p1[3] = (rot_x + 1.16f) * 0.6f;
             pet_u.p2[0] = tint[0]; pet_u.p2[1] = tint[1]; pet_u.p2[2] = tint[2]; pet_u.p2[3] = tint_mix;
             pet_u.p3[0] = (bob + pat_hop) * 0.55f; pet_u.p3[1] = pet_center_y; pet_u.p3[2] = aspect; pet_u.p3[3] = growth;
         } else {
@@ -772,8 +804,12 @@ inline bool apply_ipc_line(PetAppState& st, const std::string& line) {
         if (auto v = json_extract_number(line, "tok_per_sec")) st.tok_per_sec = clampf(static_cast<float>(*v), 5.0f, 200.0f);
     } else if (*cmd == "set_power") {
         if (auto t = json_extract_string(line, "tier")) {
-            st.power_manual = true;
-            st.power_tier = (*t == "ac") ? PowerTier::Ac : PowerTier::Battery;
+            if (*t == "auto") {
+                st.power_manual = false;
+            } else {
+                st.power_manual = true;
+                st.power_tier = (*t == "ac") ? PowerTier::Ac : PowerTier::Battery;
+            }
             std::printf("{\"event\":\"power_changed\",\"tier\":\"%s\"}\n",
                 st.power_tier == PowerTier::Ac ? "ac" : "battery");
             std::fflush(stdout);

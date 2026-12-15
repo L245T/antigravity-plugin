@@ -8,7 +8,7 @@ module.exports = Object.freeze({
   companion: "1.9.21",
   models: "1.8.13",
   modelControls: "1.6.22",
-  contextBudget: "1.5.19",
+  contextBudget: "1.5.20",
   usageDashboard: "1.0.11",
   teamworkBadge: "1.0.10",
   googleGlow: "1.0.4",

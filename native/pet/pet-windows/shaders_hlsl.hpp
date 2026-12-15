@@ -193,9 +193,11 @@ float3 displace_ferro(float3 n) {
     float2 qyz = rot2(q1.yz, rx);
     float3 q = float3(q1.x, qyz.x, qyz.y);
     float t = time * speed;
+    float surge = smoothstep(0.085, 0.112, amp);
     float r = 0.68
         + sin(q.x * 3.8 + t * 1.8) * cos(q.y * 3.6 - t * 1.4) * sin(q.z * 3.5 + t * 1.1) * (amp * 1.15)
-        + sin((q.x + q.y) * 5.4 - t * 2.1) * (amp * 0.38);
+        + sin((q.x + q.y) * 5.4 - t * 2.1) * (amp * 0.38)
+        + sin((q.y - q.z) * 4.8 + t * 1.7) * cos(q.x * 4.4 - t * 1.4) * (amp * 0.11 * surge);
     float3 p = n * r;
     if (split > 0.01) {
         float3 bud_dir = normalize(float3(0.68, 0.66, 0.24));

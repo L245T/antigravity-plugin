@@ -115,6 +115,20 @@ private func smoothDampAngle(pos: inout Float, vel: inout Float, target: Float, 
     }
 }
 
+/// Critically damped 2nd-order S-curve scalar transition (C1 smooth acceleration + natural coast-down, zero overshoot)
+private func smoothDampScalar(val: inout Float, vel: inout Float, target: Float, omegaUp: Float, omegaDown: Float, dt: Float) {
+    let omega: Float = (target >= val) ? omegaUp : omegaDown
+    let err = val - target
+    let e = exp(-omega * dt)
+    let c = vel + omega * err
+    val = target + (err + c * dt) * e
+    vel = (vel - c * omega * dt) * e
+    if abs(val - target) < 0.0003 && abs(vel) < 0.0008 {
+        val = target
+        vel = 0
+    }
+}
+
 final class PetAppState {
     var pet: PetId = .prism
     var state: AgentState = .idle
@@ -148,25 +162,35 @@ final class PetAppState {
     var animTintMix: Float = 0
     var prismSpinY: Float = 0
     var prismSpinVelY: Float = 0
+    var prismSpinAccY: Float = 0
     var prismOffRx: Float = 0
     var prismOffRz: Float = 0
     var prismTx: Float = 0
     var prismTyExtra: Float = 0
     var prismFlowPhase: Float = 0
     var prismFlowRate: Float = 0.25
+    var prismFlowAcc: Float = 0
     var prismGlow: Float = 0.25
     var celebrateStartY: Float = 0
     var celebrateDeltaY: Float = Float.pi * 2
     var celebrateStartVelY: Float = 0
     var ferroPhase: Float = 0
     var ferroSpeed: Float = 0.42
+    var ferroSpeedAcc: Float = 0
+    var ferroSpinY: Float = 0
+    var ferroSpinVelY: Float = 0
+    var ferroSpinAccY: Float = 0
     var ferroAmp: Float = 0.036
+    var ferroAmpVel: Float = 0
     var ferroSplit: Float = 0
+    var ferroSplitVel: Float = 0
     var mobiusSpinY: Float = 0
     var mobiusRotRate: Float = 0.24
+    var mobiusRotAcc: Float = 0
     var mobiusRz: Float = 0
     var mobiusPulsePhase: Float = 0
     var mobiusPulseRate: Float = 0.85
+    var mobiusPulseAcc: Float = 0
     var mobiusPulseBoost: Float = 0.18
     var mobiusAttention: Float = 0
 
@@ -291,6 +315,8 @@ final class PetAppState {
             if abs(prismOffRx) > 0.015 || abs(prismOffRz) > 0.015 || abs(prismTx) > 0.01 { return false }
         } else if state != .sleep {
             return false
+        } else if pet == .ferro {
+            if abs(ferroSpinVelY) > 0.015 || abs(ferroAmpVel) > 0.008 { return false }
         }
         if draggingOrbit || autoOrbit { return false }
         if subagents > 0 { return false }
@@ -330,11 +356,10 @@ final class PetAppState {
         }
 
         // Smooth rates and continuous motion integration (zero snaps across tok/s & state changes)
-        let kTok = 1 - exp(-dt * 4.0)
+        let kTok = 1 - exp(-dt * 2.5)
         smoothTokPerSec += (tokPerSec - smoothTokPerSec) * kTok
-        let kPose = 1 - exp(-dt * 8.0)
-        let kVel = 1 - exp(-dt * 5.0)
-        let kGlow = 1 - exp(-dt * 6.0)
+        let kPose = 1 - exp(-dt * 6.5)
+        let kGlow = 1 - exp(-dt * 4.5)
 
         let staticPose = (pet == .prism) && (
             (state == .idle && powerTier == .battery) ||
@@ -364,12 +389,12 @@ final class PetAppState {
             switch state {
             case .thinking:
                 let targetVel: Float = 0.85
-                prismSpinVelY += (targetVel - prismSpinVelY) * kVel
+                smoothDampScalar(val: &prismSpinVelY, vel: &prismSpinAccY, target: targetVel, omegaUp: 4.0, omegaDown: 2.2, dt: dt)
                 prismSpinY += prismSpinVelY * dt
                 targetOffRx = sin(time * 1.1) * 0.24
             case .streaming:
                 let targetVel: Float = 2.6 + prismSpeedF * 1.15
-                prismSpinVelY += (targetVel - prismSpinVelY) * kVel
+                smoothDampScalar(val: &prismSpinVelY, vel: &prismSpinAccY, target: targetVel, omegaUp: 4.2, omegaDown: 2.2, dt: dt)
                 prismSpinY += prismSpinVelY * dt
                 targetOffRz = sin(time * 3.8) * 0.08
             case .celebrate:
@@ -408,6 +433,7 @@ final class PetAppState {
         } else {
             prismSpinY = wrapAngle(prismSpinY)
             prismSpinVelY = 0
+            prismSpinAccY = 0
         }
 
         prismOffRx += (targetOffRx - prismOffRx) * kPose
@@ -420,27 +446,32 @@ final class PetAppState {
             state == .thinking ? 1.2 :
             state == .idle ? 0.25 : 0.45
         )
-        prismFlowRate += (targetFlowRate - prismFlowRate) * kVel
+        smoothDampScalar(val: &prismFlowRate, vel: &prismFlowAcc, target: targetFlowRate, omegaUp: 4.0, omegaDown: 2.1, dt: dt)
         prismFlowPhase += prismFlowRate * dt
 
         let targetGlow: Float = state == .streaming ? 0.9 : state == .celebrate ? 1.2 : state == .sleep ? -0.25 : 0.25
         prismGlow += (targetGlow - prismGlow) * kGlow
 
-        // 2. Ferro continuous phase & deformation
-        let targetFerroSpeed: Float = state == .streaming ? (0.8 + smoothTokPerSec / 45.0) :
+        // 2. Ferro continuous phase, spin & surging deformation with asymmetric S-curve transitions
+        let targetFerroSpeed: Float = state == .streaming ? (0.98 + smoothTokPerSec / 42.0) :
             state == .thinking ? 1.35 : state == .sleep ? 0.35 : state == .idle ? 0.42 : 0.85
-        let targetFerroAmp: Float = state == .streaming ? 0.095 : state == .thinking ? 0.08 :
+        let targetFerroSpinY: Float = (state == .streaming && !draggingOrbit && !autoOrbit)
+            ? (0.42 + min(0.45, smoothTokPerSec / 160.0)) : 0.0
+        let targetFerroAmp: Float = state == .streaming ? min(0.112, 0.104 + max(0, smoothTokPerSec - 60.0) * 0.00012) :
+            state == .thinking ? 0.08 :
             state == .error ? 0.105 : state == .sleep ? 0.02 : state == .idle ? 0.036 : 0.05
-        let targetFerroSplit: Float = state == .attention ? 1.0 : state == .streaming ? 0.55 : 0.0
-        ferroSpeed += (targetFerroSpeed - ferroSpeed) * kVel
+        let targetFerroSplit: Float = state == .attention ? 1.0 : state == .streaming ? 0.45 : 0.0
+        smoothDampScalar(val: &ferroSpeed, vel: &ferroSpeedAcc, target: targetFerroSpeed, omegaUp: 4.0, omegaDown: 2.0, dt: dt)
         ferroPhase += ferroSpeed * dt
-        ferroAmp += (targetFerroAmp - ferroAmp) * kGlow
-        ferroSplit += (targetFerroSplit - ferroSplit) * kGlow
+        smoothDampScalar(val: &ferroSpinVelY, vel: &ferroSpinAccY, target: targetFerroSpinY, omegaUp: 3.8, omegaDown: 1.9, dt: dt)
+        ferroSpinY += ferroSpinVelY * dt
+        smoothDampScalar(val: &ferroAmp, vel: &ferroAmpVel, target: targetFerroAmp, omegaUp: 3.6, omegaDown: 1.9, dt: dt)
+        smoothDampScalar(val: &ferroSplit, vel: &ferroSplitVel, target: targetFerroSplit, omegaUp: 4.0, omegaDown: 2.2, dt: dt)
 
-        // 3. Mobius continuous rotation & pulse
+        // 3. Mobius continuous rotation & pulse with S-curve transitions
         let mobSpeedF: Float = (state == .streaming) ? (smoothTokPerSec / 40.0) : 1.0
         let targetMobRot: Float = state == .sleep ? 0.14 : state == .idle ? 0.24 : (0.55 * mobSpeedF)
-        mobiusRotRate += (targetMobRot - mobiusRotRate) * kVel
+        smoothDampScalar(val: &mobiusRotRate, vel: &mobiusRotAcc, target: targetMobRot, omegaUp: 4.0, omegaDown: 2.1, dt: dt)
         mobiusSpinY += mobiusRotRate * dt
         var targetMobRz: Float = (state == .idle) ? (sin(time * 0.42) * 0.09) : (sin(time * 0.7) * 0.14)
         if state == .error {
@@ -450,7 +481,7 @@ final class PetAppState {
         mobiusRz += (targetMobRz - mobiusRz) * kPose
         let targetMobPulseRate: Float = state == .streaming ? (3.0 + mobSpeedF * 2.8) :
             state == .thinking ? 3.6 : state == .idle ? 0.85 : 1.5
-        mobiusPulseRate += (targetMobPulseRate - mobiusPulseRate) * kVel
+        smoothDampScalar(val: &mobiusPulseRate, vel: &mobiusPulseAcc, target: targetMobPulseRate, omegaUp: 4.0, omegaDown: 2.1, dt: dt)
         mobiusPulsePhase += mobiusPulseRate * dt
         let targetMobBoost: Float = state == .streaming ? 1.0 : state == .celebrate ? 1.2 : state == .thinking ? 0.65 : 0.18
         mobiusPulseBoost += (targetMobBoost - mobiusPulseBoost) * kGlow

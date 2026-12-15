@@ -1772,7 +1772,7 @@ const PET_HOST_PROBE_EXPR = `(() => {
     }
   } catch {}
   const hasStopBtn = Boolean(
-    document.querySelector('.agy-stop-button, button[aria-label="Stop"], button[aria-label="Stopping\\u2026"], button[aria-label="Stop generating"], button[aria-label="停止"], button[aria-label="停止生成"], button[aria-label="停止中\\u2026"], [data-testid="stop-button"]')
+    document.querySelector('.agy-stop-button, button[aria-label="Stop"], button[aria-label="Stopping\\u2026"], button[aria-label="Stop generating"], button[aria-label="Stop generation"], button[aria-label="停止"], button[aria-label="停止生成"], button[aria-label="停止中\\u2026"], [data-testid="stop-button"]')
   );
   const live = globalThis.__AGContextBudget?.getLiveState?.() || {};
   const liveSameConv = !live.convKey || !rawKey || live.convKey === rawKey;
@@ -1863,8 +1863,10 @@ const desktopPet = (() => {
       await desktopIcon.setDesktopPet({ pet }).catch(() => {});
       notifyClients();
     },
-    onPowerChanged: async ({ tier, manual }) => {
-      if (manual) {
+    onPowerChanged: async ({ tier, mode, manual }) => {
+      if (mode === "auto") {
+        await desktopIcon.setDesktopPet({ powerMode: "auto" }).catch(() => {});
+      } else if (manual) {
         await desktopIcon.setDesktopPet({ powerMode: tier }).catch(() => {});
       }
       notifyClients();
