@@ -26,7 +26,12 @@ CLOUD_CARD="${CERTUM_CLOUD_CARD:-}"
 CLOUD_ALIAS="${CERTUM_CLOUD_ALIAS:-}"
 PROXY_URL="${CERTUM_PROXY_URL:-}"
 NO_PROXY=0
-REBUILD_LAUNCHER=1
+SKIP_PS1=0
+SKIP_BUILD=0
+SKIP_LAUNCHER=0
+SKIP_PET=0
+SKIP_REPACK=0
+FORCE_OTP=0
 DRY_RUN=0
 TSA_URL="${CERTUM_TSA_URL:-http://time.certum.pl}"
 PKCS11_LIB="${SIMPLYSIGN_PKCS11_LIB:-}"
@@ -44,7 +49,12 @@ while [[ $# -gt 0 ]]; do
     --proxy-url) PROXY_URL="$2"; shift 2 ;;
     --no-proxy) NO_PROXY=1; shift ;;
     --pkcs11-lib) PKCS11_LIB="$2"; shift 2 ;;
-    --no-rebuild-launcher) REBUILD_LAUNCHER=0; shift ;;
+    --skip-ps1) SKIP_PS1=1; shift ;;
+    --skip-build|--no-rebuild-launcher) SKIP_BUILD=1; shift ;;
+    --skip-launcher) SKIP_LAUNCHER=1; shift ;;
+    --skip-pet) SKIP_PET=1; shift ;;
+    --skip-repack) SKIP_REPACK=1; shift ;;
+    --force-otp) FORCE_OTP=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help)
       cat <<'EOF'
@@ -56,6 +66,7 @@ Options:
                               pkcs11: SimplySign Desktop local PKCS#11 .dylib
   --email <email>             Certum SimplySign account email (otp mode)
   --otp <6-digit-code>        Current 6-digit code from SimplySign mobile App (otp mode)
+  --force-otp                 Always prompt for a fresh 6-digit OTP even if cached token is valid
   --cloud-creds <email|seed>  Certum SimplySign credentials for cloud mode (or env CERTUM_CLOUD_CREDS)
   --cloud-card <card-no>      Optional 16-digit SimplySign virtual card number (if multiple cards)
   --cloud-alias <cn|sha1>     Optional certificate alias / SHA-1 fingerprint (if multiple certs)
@@ -63,15 +74,62 @@ Options:
   --no-proxy                  Disable proxy auto-detection and connect directly
   --cert-dir <dir>            Folder containing Certum leaf + CA PEM files (default: ../Certum_code_sign)
   --target <scope>            all | ps1 | launcher | pet (default: all)
+  --skip-ps1                  Skip signing windows/*.ps1 scripts
+  --skip-build                Skip rebuilding Windows GUI launcher .exe (alias: --no-rebuild-launcher)
+  --skip-launcher             Skip both building and signing Windows GUI launcher .exe
+  --skip-pet                  Skip signing Windows native pet .exe and repacking pet archives
+  --skip-repack               Skip repacking pet archives & SHA256SUMS.txt after signing pets
   --pkcs11-lib <path>         Explicit path to SimplySign PKCS#11 .dylib (pkcs11 mode)
-  --no-rebuild-launcher       Skip rebuilding Windows launcher .exe after signing windows/*.ps1
-  --dry-run                   Validate certificate chain & list signing targets without calling jsign
+  --dry-run                   Validate certificate chain & list planned [RUN]/[SKIP] targets
 EOF
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
 done
+
+RUN_PS1=0
+RUN_BUILD_LAUNCHER=0
+RUN_SIGN_LAUNCHER=0
+RUN_PET=0
+RUN_REPACK=0
+
+case "${TARGET}" in
+  all)
+    RUN_PS1=1
+    RUN_BUILD_LAUNCHER=1
+    RUN_SIGN_LAUNCHER=1
+    RUN_PET=1
+    RUN_REPACK=1
+    ;;
+  ps1)
+    RUN_PS1=1
+    ;;
+  launcher)
+    RUN_BUILD_LAUNCHER=1
+    RUN_SIGN_LAUNCHER=1
+    ;;
+  pet)
+    RUN_PET=1
+    RUN_REPACK=1
+    ;;
+  *)
+    echo "ERROR: Unknown --target '${TARGET}' (expected: all | ps1 | launcher | pet)" >&2
+    exit 1
+    ;;
+esac
+
+[[ "${SKIP_PS1}" -eq 1 ]] && RUN_PS1=0
+[[ "${SKIP_BUILD}" -eq 1 ]] && RUN_BUILD_LAUNCHER=0
+if [[ "${SKIP_LAUNCHER}" -eq 1 ]]; then
+  RUN_BUILD_LAUNCHER=0
+  RUN_SIGN_LAUNCHER=0
+fi
+if [[ "${SKIP_PET}" -eq 1 ]]; then
+  RUN_PET=0
+  RUN_REPACK=0
+fi
+[[ "${SKIP_REPACK}" -eq 1 ]] && RUN_REPACK=0
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
@@ -182,21 +240,40 @@ LAUNCHER_EXES=(
   "${LAUNCHER_OUT_DIR}/Antigravity-Customized-${VERSION}-win32-arm64.exe"
 )
 
+tag_state() { [[ "$1" -eq 1 ]] && echo "RUN" || echo "SKIP"; }
+echo "==> Planned steps (scope: ${TARGET}):"
+echo "    [$(tag_state "${RUN_PS1}")] 1. Sign windows/*.ps1 scripts"
+echo "    [$(tag_state "${RUN_BUILD_LAUNCHER}")] 2a. Rebuild Windows GUI launcher .exe"
+echo "    [$(tag_state "${RUN_SIGN_LAUNCHER}")] 2b. Sign Windows GUI launcher .exe"
+echo "    [$(tag_state "${RUN_PET}")] 3a. Sign Windows native desktop pet .exe"
+echo "    [$(tag_state "${RUN_REPACK}")] 3b. Repack pet archives & refresh SHA256SUMS.txt"
+
 if [[ "${DRY_RUN}" -eq 1 ]]; then
-  echo "==> [DRY RUN] Planned signing targets (scope: ${TARGET}):"
-  if [[ "${TARGET}" == "all" || "${TARGET}" == "ps1" ]]; then
+  echo "==> [DRY RUN] File targets:"
+  if [[ "${RUN_PS1}" -eq 1 ]]; then
     echo "  [1] PowerShell scripts:"
     for f in "${PS1_FILES[@]}"; do [[ -f "${f}" ]] && echo "      - ${f}"; done
   fi
-  if [[ "${TARGET}" == "all" || "${TARGET}" == "launcher" ]]; then
+  if [[ "${RUN_SIGN_LAUNCHER}" -eq 1 ]]; then
     echo "  [2] Windows GUI launchers:"
     for f in "${LAUNCHER_EXES[@]}"; do echo "      - ${f} ($( [[ -f "${f}" ]] && echo exists || echo "build pending" ))"; done
   fi
-  if [[ "${TARGET}" == "all" || "${TARGET}" == "pet" ]]; then
+  if [[ "${RUN_PET}" -eq 1 ]]; then
     echo "  [3] Windows native pet binaries:"
     for f in "${PET_EXES[@]}"; do echo "      - ${f} ($( [[ -f "${f}" ]] && echo exists || echo "build pending" ))"; done
   fi
   echo "==> Timestamp server: ${TSA_URL} (RFC 3161, SHA-256)"
+  exit 0
+fi
+
+if [[ "${RUN_PS1}" -eq 0 && "${RUN_BUILD_LAUNCHER}" -eq 0 && "${RUN_SIGN_LAUNCHER}" -eq 0 && "${RUN_PET}" -eq 0 ]]; then
+  echo "==> All steps skipped; nothing to do."
+  exit 0
+fi
+
+if [[ "${RUN_PS1}" -eq 0 && "${RUN_SIGN_LAUNCHER}" -eq 0 && "${RUN_PET}" -eq 0 ]]; then
+  echo "==> Signing skipped; running launcher build only..."
+  bash "${REPO_ROOT}/windows/build-launcher.sh" --output "${LAUNCHER_OUT_DIR}"
   exit 0
 fi
 
@@ -221,50 +298,79 @@ if [[ "${MODE}" == "otp" ]]; then
   if [[ -z "${CLOUD_EMAIL}" ]]; then
     read -r -p "Enter Certum SimplySign account email: " CLOUD_EMAIL
   fi
-  if [[ -z "${CLOUD_OTP}" ]]; then
-    read -r -p "Enter current 6-digit code from SimplySign mobile App: " CLOUD_OTP
-  fi
   CLOUD_EMAIL="$(printf '%s' "${CLOUD_EMAIL}" | tr -d '\r\n ')"
-  CLOUD_OTP="$(printf '%s' "${CLOUD_OTP}" | tr -d '\r\n ')"
-  if [[ -z "${CLOUD_EMAIL}" || -z "${CLOUD_OTP}" ]]; then
-    echo "ERROR: Both email and 6-digit OTP code are required." >&2
+  if [[ -z "${CLOUD_EMAIL}" ]]; then
+    echo "ERROR: Certum SimplySign account email is required." >&2
     exit 1
   fi
 
-  echo "  -> Authenticating with Certum Cloud (cloudsign.webnotarius.pl)..."
-  CURL_ARGS=(-sS -m 20 -X POST "https://cloudsign.webnotarius.pl/idp/oauth2.0/accessToken"
-    -H "Content-Type: application/x-www-form-urlencoded"
-    --data-urlencode "grant_type=password"
-    --data-urlencode "client_id=INjfTzBSJ1b18LwtIkCZ"
-    --data-urlencode "username=${CLOUD_EMAIL}"
-    --data-urlencode "password=${CLOUD_OTP}")
-  if [[ -n "${PROXY_URL}" ]]; then
-    CURL_ARGS+=(-x "${PROXY_URL}")
+  CACHED_TTL=0
+  if [[ "${FORCE_OTP}" -eq 0 && -z "${CLOUD_OTP}" ]]; then
+    CACHED_TTL="$(node -e '
+      const crypto = require("node:crypto");
+      const fs = require("node:fs");
+      const os = require("node:os");
+      const path = require("node:path");
+      const email = process.argv[1];
+      const hash = crypto.createHash("sha1").update("https://cloudsign.webnotarius.pl|" + email, "utf8").digest("hex");
+      const file = path.join(os.homedir(), "Library", "Caches", "jsign", "certumcloud", hash + ".json");
+      try {
+        const data = JSON.parse(fs.readFileSync(file, "utf8"));
+        const rem = Math.floor(((data.expiration || 0) - Date.now()) / 1000);
+        process.stdout.write(String(rem > 60 ? rem : 0));
+      } catch {
+        process.stdout.write("0");
+      }
+    ' "${CLOUD_EMAIL}")"
   fi
-  TOKEN_RESP="$(curl "${CURL_ARGS[@]}")"
 
-  # Write token to jsign's standard macOS cache file (chmod 600) so jsign reuses it for all files without needing Base32 seed!
-  TOKEN_CACHE_PATH="$(node -e '
-    const crypto = require("node:crypto");
-    const fs = require("node:fs");
-    const os = require("node:os");
-    const path = require("node:path");
-    const resp = JSON.parse(process.argv[1]);
-    const email = process.argv[2];
-    if (!resp.access_token) {
-      console.error("Certum OAuth failed:", resp.error || resp.error_description || JSON.stringify(resp));
-      process.exit(1);
-    }
-    const expiresIn = typeof resp.expires_in === "number" ? resp.expires_in : 900;
-    const expiration = Date.now() + Math.max(60, expiresIn - 30) * 1000;
-    const hash = crypto.createHash("sha1").update("https://cloudsign.webnotarius.pl|" + email, "utf8").digest("hex");
-    const dir = path.join(os.homedir(), "Library", "Caches", "jsign", "certumcloud");
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const file = path.join(dir, hash + ".json");
-    fs.writeFileSync(file, JSON.stringify({ access_token: resp.access_token, expiration }), { mode: 0o600 });
-    process.stdout.write(file);
-  ' "${TOKEN_RESP}" "${CLOUD_EMAIL}")"
-  echo "  -> Certum access token acquired (~15 min TTL, cached securely with 0600)."
+  if [[ "${CACHED_TTL}" -gt 0 ]]; then
+    echo "  -> Reusing valid cached Certum access token (~${CACHED_TTL}s remaining; pass --force-otp to refresh)."
+  else
+    if [[ -z "${CLOUD_OTP}" ]]; then
+      read -r -p "Enter current 6-digit code from SimplySign mobile App: " CLOUD_OTP
+    fi
+    CLOUD_OTP="$(printf '%s' "${CLOUD_OTP}" | tr -d '\r\n ')"
+    if [[ -z "${CLOUD_OTP}" ]]; then
+      echo "ERROR: 6-digit OTP code is required." >&2
+      exit 1
+    fi
+
+    echo "  -> Authenticating with Certum Cloud (cloudsign.webnotarius.pl)..."
+    CURL_ARGS=(-sS -m 20 -X POST "https://cloudsign.webnotarius.pl/idp/oauth2.0/accessToken"
+      -H "Content-Type: application/x-www-form-urlencoded"
+      --data-urlencode "grant_type=password"
+      --data-urlencode "client_id=INjfTzBSJ1b18LwtIkCZ"
+      --data-urlencode "username=${CLOUD_EMAIL}"
+      --data-urlencode "password=${CLOUD_OTP}")
+    if [[ -n "${PROXY_URL}" ]]; then
+      CURL_ARGS+=(-x "${PROXY_URL}")
+    fi
+    TOKEN_RESP="$(curl "${CURL_ARGS[@]}")"
+
+    # Write token to jsign's standard macOS cache file (chmod 600) so jsign reuses it for all files without needing Base32 seed!
+    TOKEN_CACHE_PATH="$(node -e '
+      const crypto = require("node:crypto");
+      const fs = require("node:fs");
+      const os = require("node:os");
+      const path = require("node:path");
+      const resp = JSON.parse(process.argv[1]);
+      const email = process.argv[2];
+      if (!resp.access_token) {
+        console.error("Certum OAuth failed:", resp.error || resp.error_description || JSON.stringify(resp));
+        process.exit(1);
+      }
+      const expiresIn = typeof resp.expires_in === "number" ? resp.expires_in : 900;
+      const expiration = Date.now() + Math.max(60, expiresIn - 30) * 1000;
+      const hash = crypto.createHash("sha1").update("https://cloudsign.webnotarius.pl|" + email, "utf8").digest("hex");
+      const dir = path.join(os.homedir(), "Library", "Caches", "jsign", "certumcloud");
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const file = path.join(dir, hash + ".json");
+      fs.writeFileSync(file, JSON.stringify({ access_token: resp.access_token, expiration }), { mode: 0o600 });
+      process.stdout.write(file);
+    ' "${TOKEN_RESP}" "${CLOUD_EMAIL}")"
+    echo "  -> Certum access token acquired (~15 min TTL, cached securely with 0600)."
+  fi
   CLOUD_CREDS="${CLOUD_EMAIL}|CACHED_TOKEN_ONLY"
 elif [[ "${MODE}" == "cloud" ]]; then
   echo "==> Signing mode: CERTUMCLOUD (direct HTTPS API via Base32 seed)"
@@ -337,20 +443,24 @@ sign_one() {
 }
 
 # Step 1: Sign PowerShell scripts first (so launcher payload embeds signed .ps1!)
-if [[ "${TARGET}" == "all" || "${TARGET}" == "ps1" ]]; then
+if [[ "${RUN_PS1}" -eq 1 ]]; then
   echo "==> [1/3] Signing Windows PowerShell scripts (.ps1) ..."
   for f in "${PS1_FILES[@]}"; do
     [[ -f "${f}" ]] || continue
     sign_one "${f}" "Antigravity (Customized) Windows Script"
   done
+else
+  echo "==> [1/3] Skipping PowerShell scripts (.ps1)."
 fi
 
 # Step 2: Rebuild Windows GUI launcher with signed .ps1 payload, then sign launcher .exe
-if [[ "${TARGET}" == "all" || "${TARGET}" == "launcher" ]]; then
-  if [[ "${REBUILD_LAUNCHER}" -eq 1 ]]; then
-    echo "==> [2/3] Rebuilding Windows GUI launchers with signed PowerShell payload ..."
-    bash "${REPO_ROOT}/windows/build-launcher.sh" --output "${LAUNCHER_OUT_DIR}"
-  fi
+if [[ "${RUN_BUILD_LAUNCHER}" -eq 1 ]]; then
+  echo "==> [2/3] Rebuilding Windows GUI launchers with signed PowerShell payload ..."
+  bash "${REPO_ROOT}/windows/build-launcher.sh" --output "${LAUNCHER_OUT_DIR}"
+else
+  echo "==> [2/3] Skipping Windows GUI launcher rebuild."
+fi
+if [[ "${RUN_SIGN_LAUNCHER}" -eq 1 ]]; then
   echo "==> [2/3] Signing Windows GUI launchers (.exe) ..."
   for f in "${LAUNCHER_EXES[@]}"; do
     if [[ ! -f "${f}" ]]; then
@@ -359,10 +469,12 @@ if [[ "${TARGET}" == "all" || "${TARGET}" == "launcher" ]]; then
     fi
     sign_one "${f}" "Antigravity (Customized) Setup & Launcher"
   done
+else
+  echo "==> [2/3] Skipping Windows GUI launcher signing."
 fi
 
 # Step 3: Sign Windows native 3D/2D desktop pet binaries, then repack zips & recompute SHA256SUMS.txt
-if [[ "${TARGET}" == "all" || "${TARGET}" == "pet" ]]; then
+if [[ "${RUN_PET}" -eq 1 ]]; then
   echo "==> [3/3] Signing Windows native desktop pet binaries (.exe) ..."
   local_signed=0
   for f in "${PET_EXES[@]}"; do
@@ -373,10 +485,14 @@ if [[ "${TARGET}" == "all" || "${TARGET}" == "pet" ]]; then
       echo "  (skip missing: ${f} — run ./scripts/build-pet-all-local.sh --only windows first)"
     fi
   done
-  if [[ "${local_signed}" -eq 1 ]]; then
+  if [[ "${local_signed}" -eq 1 && "${RUN_REPACK}" -eq 1 ]]; then
     echo "==> Repacking signed pet archives & refreshing SHA256SUMS.txt ..."
     bash "${REPO_ROOT}/scripts/build-pet-all-local.sh" --output "${PET_OUT_DIR}" --repack-only
+  elif [[ "${local_signed}" -eq 1 ]]; then
+    echo "==> [3/3] Skipping pet archive repack (--skip-repack)."
   fi
+else
+  echo "==> [3/3] Skipping Windows native desktop pet binaries (.exe)."
 fi
 
 echo "==> Certum SimplySign signing complete!"
