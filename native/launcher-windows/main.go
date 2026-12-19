@@ -19,6 +19,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unicode/utf16"
+	"unicode/utf8"
 	"unsafe"
 )
 
@@ -43,6 +45,7 @@ var (
 	kernel32                = syscall.NewLazyDLL("kernel32.dll")
 	procMessageBoxW         = user32.NewProc("MessageBoxW")
 	procGetUserDefaultUILan = kernel32.NewProc("GetUserDefaultUILanguage")
+	procMultiByteToWideChar = kernel32.NewProc("MultiByteToWideChar")
 )
 
 type uiLang int
@@ -167,6 +170,42 @@ func extractPayload(destDir string) error {
 	return nil
 }
 
+func decodeConsoleOutput(raw []byte) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return ""
+	}
+	if utf8.Valid(trimmed) {
+		return string(trimmed)
+	}
+	// Decode system ANSI code page (e.g. GBK/CP936 on Chinese Windows) to UTF-16 via Win32 API.
+	const cpACP = 0
+	n, _, _ := procMultiByteToWideChar.Call(
+		uintptr(cpACP),
+		0,
+		uintptr(unsafe.Pointer(&trimmed[0])),
+		uintptr(len(trimmed)),
+		0,
+		0,
+	)
+	if n == 0 {
+		return string(trimmed)
+	}
+	buf := make([]uint16, n)
+	written, _, _ := procMultiByteToWideChar.Call(
+		uintptr(cpACP),
+		0,
+		uintptr(unsafe.Pointer(&trimmed[0])),
+		uintptr(len(trimmed)),
+		uintptr(unsafe.Pointer(&buf[0])),
+		n,
+	)
+	if written == 0 {
+		return string(trimmed)
+	}
+	return string(utf16.Decode(buf[:written]))
+}
+
 func runHidden(exe string, args []string, extraEnv []string) (string, error) {
 	cmd := exec.Command(exe, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
@@ -177,7 +216,7 @@ func runHidden(exe string, args []string, extraEnv []string) (string, error) {
 		cmd.Env = append(os.Environ(), extraEnv...)
 	}
 	out, err := cmd.CombinedOutput()
-	return strings.TrimSpace(string(out)), err
+	return decodeConsoleOutput(out), err
 }
 
 func copySelfToRuntime(runtimeDir string) string {
@@ -224,6 +263,25 @@ foreach ($t in $targets) {
 	_, _ = runHidden(psExe, []string{"-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", script}, nil)
 }
 
+func clearOwnedExeShortcuts(psExe, runtimeDir string) {
+	ownedExe := filepath.Join(runtimeDir, "AntigravityCustomized.exe")
+	script := fmt.Sprintf(`
+$ErrorActionPreference='SilentlyContinue'
+$sh = New-Object -ComObject WScript.Shell
+$targets = @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Antigravity (customized).lnk'))
+$desk = [Environment]::GetFolderPath('Desktop')
+if ($desk -and (Test-Path -LiteralPath $desk)) { $targets += (Join-Path $desk 'Antigravity (customized).lnk') }
+foreach ($t in $targets) {
+  if (!(Test-Path -LiteralPath $t)) { continue }
+  $lnk = $sh.CreateShortcut($t)
+  if ($lnk.Description -eq 'AGPA local customization launcher' -and $lnk.TargetPath -ieq %q) {
+    Remove-Item -LiteralPath $t -Force
+  }
+}
+`, ownedExe)
+	_, _ = runHidden(psExe, []string{"-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", script}, nil)
+}
+
 func needsInstall(runtimeDir, embeddedVer string) bool {
 	if !fileExists(filepath.Join(runtimeDir, "windows", "launcher.cjs")) {
 		return true
@@ -235,7 +293,23 @@ func needsInstall(runtimeDir, embeddedVer string) bool {
 	if err != nil {
 		return true
 	}
-	return strings.TrimSpace(string(saved)) != embeddedVer
+	if strings.TrimSpace(string(saved)) != embeddedVer {
+		return true
+	}
+	// If invoked from an external installer binary whose contents differ from the installed copy,
+	// perform an in-place upgrade even when the suite version number is identical.
+	selfExe, err := os.Executable()
+	if err == nil && selfExe != "" {
+		dstExe := filepath.Join(runtimeDir, "AntigravityCustomized.exe")
+		if !strings.EqualFold(filepath.Clean(selfExe), filepath.Clean(dstExe)) {
+			srcBytes, sErr := os.ReadFile(selfExe)
+			dstBytes, dErr := os.ReadFile(dstExe)
+			if sErr == nil && (dErr != nil || !bytes.Equal(srcBytes, dstBytes)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func main() {
@@ -332,6 +406,7 @@ func main() {
 			os.Exit(1)
 		}
 
+		clearOwnedExeShortcuts(psExe, runtimeDir)
 		installPs := filepath.Join(tmpDir, "windows", "install.ps1")
 		out, err := runHidden(psExe, []string{
 			"-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass",

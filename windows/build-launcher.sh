@@ -50,12 +50,15 @@ const path = require("node:path");
 const repo = process.argv[1];
 const dest = process.argv[2];
 const manifest = JSON.parse(fs.readFileSync(path.join(repo, "common/distribution.json"), "utf8"));
-const entries = [...manifest.common, ...manifest.windows];
+const entries = [...manifest.common, ...manifest.windows, "windows/install.ps1"];
 for (const rel of entries) {
   const src = path.join(repo, rel);
   const dst = path.join(dest, rel);
   fs.mkdirSync(path.dirname(dst), { recursive: true });
   fs.copyFileSync(src, dst);
+}
+if (!fs.existsSync(path.join(dest, "windows/install.ps1"))) {
+  throw new Error("Missing windows/install.ps1 in staged Windows launcher payload");
 }
 ' "${REPO_ROOT}" "${STAGE_DIR}"
 
