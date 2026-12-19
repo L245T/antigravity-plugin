@@ -442,6 +442,19 @@ func main() {
 			)
 			return
 		}
+
+		launchNow := msgBox(
+			tr(lang, "安装完成", "安裝完成", "Installation Complete"),
+			tr(lang,
+				fmt.Sprintf("Antigravity (Customized) v%s 已安装完成！\n\n是否立即启动 Antigravity (Customized)？\n（以后也可直接从桌面或开始菜单打开「Antigravity (customized)」）", version),
+				fmt.Sprintf("Antigravity (Customized) v%s 已安裝完成！\n\n是否立即啟動 Antigravity (Customized)？\n（之後也可直接從桌面或開始功能表開啟「Antigravity (customized)」）", version),
+				fmt.Sprintf("Antigravity (Customized) v%s has been installed!\n\nLaunch Antigravity (Customized) now?\n(You can also open \"Antigravity (customized)\" from Start or Desktop anytime.)", version),
+			),
+			mbYesNo|mbIconInformation,
+		)
+		if launchNow != idYes {
+			return
+		}
 	}
 
 	launcherCjs := filepath.Join(runtimeDir, "windows", "launcher.cjs")
