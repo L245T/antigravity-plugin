@@ -1451,7 +1451,7 @@ test("signed-out Gemini immediately stops spinning and displays sign-in prompt a
 
   // 1. Auth redirect to accounts.google.com immediately stops spinner and renders sign-in prompt
   await page.evaluate(
-    ({
+    async ({
       catalogs,
       i18nCode,
       switchCSS,
@@ -1580,7 +1580,7 @@ test("Gemini Agent entry auto-detects account entitlement, routes cleanly, and h
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.setContent(`<!doctype html>
+  const html = `<!doctype html>
     <html lang="zh-CN"><head><style>
       :root { --background:#fff; --foreground:#111; --muted-foreground:#666; --border:#e5e7eb; --primary:#2f75c3; }
       body { margin:0; display:flex; height:100vh; font-family:system-ui,sans-serif; }
@@ -1596,10 +1596,14 @@ test("Gemini Agent entry auto-detects account entitlement, routes cleanly, and h
           <button data-testid="new-conversation-button">新对话</button>
         </header>
       </main>
-    </body></html>`);
+    </body></html>`;
+  await page.route("https://127.0.0.1:41999/test", (route) =>
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: html }),
+  );
+  await page.goto("https://127.0.0.1:41999/test");
 
   await page.evaluate(
-    ({
+    async ({
       catalogs,
       i18nCode,
       switchCSS,
@@ -1610,22 +1614,42 @@ test("Gemini Agent entry auto-detects account entitlement, routes cleanly, and h
       createRulesSrc,
       externalSrc,
     }) => {
-      window.__AGPA_LOCALES__ = catalogs;
-      window.__AGPA_LOCALE__ = "zh";
+      globalThis.__AGPA_TRANSLATIONS__ = catalogs;
+      globalThis.__AGPA_LANGUAGE__ = "zh";
       eval(i18nCode);
       window.__AGPA_TOGGLE_SHORTCUT__ = null;
-      window.__AGPA_SHORTCUT_RULES__ = eval("(" + createRulesSrc + ")");
+      globalThis.__AGPACreateShortcutRules = eval("(" + createRulesSrc + ")");
       window.__AGPA_SWITCH_ASSETS__ = { antigravity: icon, gemini: icon };
       window.__AGPA_GEMINI_CSS__ = switchCSS;
       window.__AGPA_GEMINI_PREWARM__ = true;
       window.__AGPA_GEMINI_DOCKED__ = true;
       window.__testAgentCalls = [];
+      window.__testPendingActions = [];
+      window.__testSignal = "";
       window.electronNative = {
         executeJavaScriptInIsolatedWorld: async (_id, _world, code) => {
           window.__testAgentCalls.push(code);
+          const m = code.match(/"signal":"(agpa-return-antigravity:[^"]+)"/);
+          if (m) window.__testSignal = m[1];
+          if (code.includes("takeActions")) {
+            return window.__testPendingActions.splice(0);
+          }
           return true;
         },
         openExternal: async () => {},
+      };
+      const origCreate = document.createElement.bind(document);
+      document.createElement = function (tag, opts) {
+        const el = origCreate(tag, opts);
+        if (String(tag).toLowerCase() === "webview") {
+          el.getURL = () => "https://gemini.google.com/app";
+          el.getWebContentsId = () => 1;
+          el.canGoBack = () => false;
+          el.canGoForward = () => false;
+          el.setZoomFactor = () => {};
+          el.reload = () => {};
+        }
+        return el;
       };
       eval(switchCode);
       window.__AGPA_EXTERNAL_URL__ = eval("(" + externalSrc + ")");
@@ -1635,11 +1659,24 @@ test("Gemini Agent entry auto-detects account entitlement, routes cleanly, and h
       window.__AGPA_GEMINI_SIDEBAR_CACHE__ = { items: [] };
       eval(sidebarCode);
       eval(inlineCode);
-      const guest = document.querySelector("[data-agpa-gemini] webview");
-      if (guest) {
-        guest.getURL = () => "https://gemini.google.com/app";
-        guest.getWebContentsId = () => 1;
-      }
+      window.__AGGeminiSwitch?.open?.({ mode: "docked" });
+      window.__AGGeminiSwitch?.hide?.();
+      await window.__AGGeminiInline?.reapply?.();
+      window.__pushAgentSnapshot = (snap) => {
+        const guest = document.querySelector("[data-agpa-gemini] webview");
+        if (guest && window.__testSignal) {
+          const ev = new Event("console-message");
+          if (guest.hasAttribute("data-agpa-gemini-view")) {
+            window.__testPendingActions.push({ chats: snap });
+            ev.message = window.__testSignal;
+          } else {
+            ev.message = window.__testSignal + ":chats:" + JSON.stringify(snap);
+          }
+          guest.dispatchEvent(ev);
+        } else {
+          window.__AGGeminiSidebar.setSnapshot(snap);
+        }
+      };
     },
     {
       catalogs: locales,
@@ -1662,7 +1699,7 @@ test("Gemini Agent entry auto-detects account entitlement, routes cleanly, and h
 
   // 2. Appears right above Gemini chats when snapshot reports agent.available = true
   await page.evaluate(() => {
-    window.__AGGeminiSidebar.setSnapshot({
+    window.__pushAgentSnapshot({
       signedOut: false,
       activeId: "chat-1",
       ready: true,
@@ -1692,7 +1729,10 @@ test("Gemini Agent entry auto-detects account entitlement, routes cleanly, and h
   });
   expect(positionedAboveHeader).toBe(true);
 
-  // 2b. Hovering Gemini Agent while hidden triggers prewarmAgent
+  // 2b. Hovering Gemini Agent while hidden triggers immediate prewarmAgent
+  await page.evaluate(() => {
+    window.__testAgentCalls.length = 0;
+  });
   await agentBtn.dispatchEvent("pointerenter");
   await page.waitForTimeout(240);
   const hoveredPrewarm = await page.evaluate(() =>

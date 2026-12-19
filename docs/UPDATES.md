@@ -30,4 +30,4 @@
 
 ## 维护者构建
 
-`scripts/build-update.cjs`根据`common/distribution.json`生成`linux-x64`、`win32-x64`与`darwin-universal`三端更新包以及`plugin-update.json`清单；原生桌面宠物通过`scripts/build-pet-all-local.sh`输出全6架构归档（`darwin-universal`、`win32-x64`、`win32-arm64`、`linux-x64`、`linux-arm64`）与`SHA256SUMS.txt`（macOS经Apple Developer ID签名与公证，Windows脚本、启动器与桌宠二进制经Certum开源代码签名）。GitHub Actions发布工作流(`.github/workflows/release.yml`)会在推送`vX.Y.Z`标签时校验版本号一致、运行回归测试、打包产物并自动上传到Release。终端用户升级时无需安装Git或构建工具。
+`scripts/build-update.cjs`根据`common/distribution.json`生成`linux-x64`、`win32-x64`与`darwin-universal`三端更新包以及`plugin-update.json`清单；原生桌面宠物通过`scripts/build-pet-all-local.sh`输出全6架构归档（`darwin-universal`、`win32-x64`、`win32-arm64`、`linux-x64`、`linux-arm64`）与`SHA256SUMS.txt`（macOS经Apple Developer ID签名与公证，Windows脚本、启动器与桌宠二进制经Certum开源代码签名）。GitHub Actions(`.github/workflows/checks.yml`)在提交与PR阶段持续运行版本一致性、单测与回归检查，正式签名与公证产物在本地完成打包后统一发布到GitHub Release。终端用户升级时无需安装Git或构建工具。

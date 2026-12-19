@@ -30,4 +30,4 @@
 
 ## 維護者建置
 
-`scripts/build-update.cjs` 依 `common/distribution.json` 產出 `linux-x64`、`win32-x64` 與 `darwin-universal` 三端更新封裝以及 `plugin-update.json` 清單；原生桌面寵物則透過 `scripts/build-pet-all-local.sh` 輸出全 6 架構封裝（`darwin-universal`、`win32-x64`、`win32-arm64`、`linux-x64`、`linux-arm64`）與 `SHA256SUMS.txt`（macOS 經 Apple Developer ID 簽章與公證，Windows 指令碼、啟動器與桌寵執行檔經 Certum 開源程式碼簽章）。GitHub Actions 發布工作流程（`.github/workflows/release.yml`）在推送 `vX.Y.Z` 標籤時會校驗版本號一致、執行回歸測試、打包產物並自動上傳至 Release。終端使用者升級時無需安裝 Git 或建置工具。
+`scripts/build-update.cjs` 依 `common/distribution.json` 產出 `linux-x64`、`win32-x64` 與 `darwin-universal` 三端更新封裝以及 `plugin-update.json` 清單；原生桌面寵物則透過 `scripts/build-pet-all-local.sh` 輸出全 6 架構封裝（`darwin-universal`、`win32-x64`、`win32-arm64`、`linux-x64`、`linux-arm64`）與 `SHA256SUMS.txt`（macOS 經 Apple Developer ID 簽章與公證，Windows 指令碼、啟動器與桌寵執行檔經 Certum 開源程式碼簽章）。GitHub Actions（`.github/workflows/checks.yml`）於提交與 PR 階段持續執行版本一致性、單元與回歸測試，正式簽章與公證產物於本機完成打包後統一發布至 GitHub Release。終端使用者升級時無需安裝 Git 或建置工具。

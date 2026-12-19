@@ -16,7 +16,7 @@
 - **三语同步与自动Release Notes**：
   - 顶部语言切换栏统一按**简体中文 · English · 繁體中文**排序。
   - 变更面向用户的功能、版本号、支持宿主版本或Cua Driver审核版本时，须同步更新三语对应文档与三语`CHANGELOG`，并校验所有相对路径链接与图片地址无断链。
-  - 每次发版必须在`CHANGELOG.zh-CN.md`、`CHANGELOG.md`、`CHANGELOG.zh-TW.md`中同步补齐`## <版本号>`段落；GitHub发布工作流(`.github/workflows/release.yml`)通过`scripts/build-release-notes.cjs`自动提取三语当版说明写入Release正文，并由`tests/release-notes.test.cjs`在CI中强制校验。
+  - 每次发版必须在`CHANGELOG.zh-CN.md`、`CHANGELOG.md`、`CHANGELOG.zh-TW.md`中同步补齐`## <版本号>`段落；本地通过`scripts/build-release-notes.cjs`自动提取三语当版说明写入Release正文，并由`tests/release-notes.test.cjs`在CI(`.github/workflows/checks.yml`)中强制校验。
   - 若修改`docs/`文档路径，须同步核查`common/computer-use-settings.js`中的在线文档跳转路径与`tests/macos.test.cjs`。
 
 ## 3. 中文排版与中英文混排规范
