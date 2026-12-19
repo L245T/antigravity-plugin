@@ -308,16 +308,28 @@ async function defaultExtract(
   archivePath,
   destDir,
   platform = process.platform,
+  execFn = execFileAsync,
 ) {
   if (platform === "win32") {
+    const sysRoot = process.env.SystemRoot || "C:\\Windows";
+    const tarExe = path.join(sysRoot, "System32", "tar.exe");
+    try {
+      await execFn(tarExe, ["-xf", archivePath, "-C", destDir], {
+        timeout: 60000,
+        windowsHide: true,
+      });
+      return;
+    } catch {
+      // Fall back to PowerShell Expand-Archive via env vars (Windows PowerShell 5.1 -Command ignores positional $args).
+    }
     const psExe = path.join(
-      process.env.SystemRoot || "C:\\Windows",
+      sysRoot,
       "System32",
       "WindowsPowerShell",
       "v1.0",
       "powershell.exe",
     );
-    await execFileAsync(
+    await execFn(
       psExe,
       [
         "-NoProfile",
@@ -325,17 +337,47 @@ async function defaultExtract(
         "-ExecutionPolicy",
         "Bypass",
         "-Command",
-        "Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force",
-        archivePath,
-        destDir,
+        "Expand-Archive -LiteralPath $env:AGPA_ZIP_SRC -DestinationPath $env:AGPA_ZIP_DST -Force",
       ],
-      { timeout: 60000, windowsHide: true },
+      {
+        timeout: 60000,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          AGPA_ZIP_SRC: archivePath,
+          AGPA_ZIP_DST: destDir,
+        },
+      },
     );
     return;
   }
-  await execFileAsync("tar", ["-xzf", archivePath, "-C", destDir], {
+  await execFn("tar", ["-xzf", archivePath, "-C", destDir], {
     timeout: 60000,
   });
+}
+
+async function moveDirectoryWithRetry(srcDir, targetDir, platform) {
+  const transientCodes = new Set(["EPERM", "EACCES", "EBUSY", "ENOTEMPTY"]);
+  const maxAttempts = platform === "win32" ? 5 : 2;
+  let lastError = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await fs.rm(targetDir, { recursive: true, force: true });
+      await fs.rename(srcDir, targetDir);
+      return;
+    } catch (error) {
+      lastError = error;
+      if (!transientCodes.has(error?.code) || attempt === maxAttempts) break;
+      await new Promise((r) => setTimeout(r, 150 * attempt));
+    }
+  }
+  if (platform === "win32" && transientCodes.has(lastError?.code)) {
+    await fs.rm(targetDir, { recursive: true, force: true }).catch(() => {});
+    await fs.cp(srcDir, targetDir, { recursive: true, force: true });
+    await fs.rm(srcDir, { recursive: true, force: true }).catch(() => {});
+    return;
+  }
+  throw lastError;
 }
 
 async function install(
@@ -405,8 +447,7 @@ async function install(
       JSON.stringify(receipt) + "\n",
       { mode: 0o600 },
     );
-    await fs.rm(targetDir, { recursive: true, force: true });
-    await fs.rename(payload, targetDir);
+    await moveDirectoryWithRetry(payload, targetDir, platform);
     const installedFile = path.join(targetDir, path.basename(exePath));
     return {
       ...receipt,
@@ -430,5 +471,6 @@ module.exports = {
   findLocalBinary,
   findLocalVerifiedArchive,
   downloadVerified,
+  defaultExtract,
   install,
 };

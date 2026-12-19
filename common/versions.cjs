@@ -20,7 +20,7 @@ module.exports = Object.freeze({
   geminiSidebar: "1.0.22",
   inline: "1.2.33",
   flowImage: "1.0.11",
-  settings: "1.1.45",
+  settings: "1.1.46",
   i18n: "1.8.17",
   nativeI18n: "1.2.27",
   nativeWorkarounds: "1.1.14",

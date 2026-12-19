@@ -2301,6 +2301,10 @@ const desktopPet = (() => {
         },
       });
       return installed;
+    } catch (error) {
+      lastActionError = error?.message || String(error);
+      log("pet.install_failed", error);
+      throw error;
     } finally {
       installing = false;
       installPhase = "";

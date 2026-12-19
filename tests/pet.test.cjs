@@ -1938,3 +1938,56 @@ test("REQ-009: 2D pixel shaders across macOS/Windows/Linux distinguish thinking 
     assert.match(src, /ang \* 3\.0 - qt \* 2\.2/, `${label} mobius streaming triple pulse missing`);
   }
 });
+
+test("pet-release win32 extraction uses tar.exe first, falls back to PowerShell env vars (no broken $args[0]), and daemon captures install errors", async () => {
+  const tarCalls = [];
+  await petRelease.defaultExtract(
+    "C:\\Users\\Alice Smith\\pet-release.zip",
+    "C:\\Users\\Alice Smith\\payload",
+    "win32",
+    async (exe, args, opts) => {
+      tarCalls.push({ exe, args, opts });
+    },
+  );
+  assert.equal(tarCalls.length, 1);
+  assert.match(tarCalls[0].exe, /tar\.exe$/i);
+  assert.deepEqual(tarCalls[0].args, [
+    "-xf",
+    "C:\\Users\\Alice Smith\\pet-release.zip",
+    "-C",
+    "C:\\Users\\Alice Smith\\payload",
+  ]);
+
+  const fallbackCalls = [];
+  await petRelease.defaultExtract(
+    "C:\\Users\\Alice's PC\\pet-release.zip",
+    "C:\\Users\\Alice's PC\\payload",
+    "win32",
+    async (exe, args, opts) => {
+      fallbackCalls.push({ exe, args, opts });
+      if (/tar\.exe$/i.test(exe)) throw Error("tar unavailable");
+    },
+  );
+  assert.equal(fallbackCalls.length, 2);
+  assert.match(fallbackCalls[1].exe, /powershell\.exe$/i);
+  assert.ok(
+    fallbackCalls[1].args.includes(
+      "Expand-Archive -LiteralPath $env:AGPA_ZIP_SRC -DestinationPath $env:AGPA_ZIP_DST -Force",
+    ),
+  );
+  assert.ok(!fallbackCalls[1].args.some((a) => String(a).includes("$args[0]")));
+  assert.equal(
+    fallbackCalls[1].opts.env.AGPA_ZIP_SRC,
+    "C:\\Users\\Alice's PC\\pet-release.zip",
+  );
+  assert.equal(
+    fallbackCalls[1].opts.env.AGPA_ZIP_DST,
+    "C:\\Users\\Alice's PC\\payload",
+  );
+
+  const daemonSrc = await fs.readFile(
+    path.resolve(__dirname, "../common/daemon.cjs"),
+    "utf8",
+  );
+  assert.match(daemonSrc, /pet\.install_failed/);
+});

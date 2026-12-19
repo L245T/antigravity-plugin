@@ -1,7 +1,7 @@
 /* Local application appearance and startup preferences in native Settings. */
 (() => {
   "use strict";
-  const VERSION = "1.1.45";
+  const VERSION = "1.1.46";
   const i18n = globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_APP_SETTINGS__ || {
     version: 2,
@@ -773,9 +773,11 @@
       const requestId = crypto.randomUUID();
       await new Promise((resolve, reject) => {
         const timeoutMs =
-          action === "setDesktopPetEnabled" || action === "installDesktopPet"
-            ? 60000
-            : 12000;
+          action === "installDesktopPet"
+            ? 120000
+            : action === "setDesktopPetEnabled"
+              ? 60000
+              : 12000;
         const timer = setTimeout(() => {
           pending.delete(requestId);
           reject(
@@ -813,6 +815,19 @@
                 : "Applied.",
         );
     } catch (e) {
+      if (action === "installDesktopPet") {
+        const msg =
+          e?.message ||
+          "Could not apply the preference. Check the local integration service.";
+        state = {
+          ...state,
+          desktopPetStatus: {
+            ...(state.desktopPetStatus || {}),
+            installing: false,
+            error: msg,
+          },
+        };
+      }
       if (status)
         i18n.set(
           status,
