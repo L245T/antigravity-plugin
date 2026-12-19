@@ -14,6 +14,8 @@ struct PetUniforms {
     var p1: SIMD4<Float>
     var p2: SIMD4<Float>
     var p3: SIMD4<Float>
+    var p4: SIMD4<Float>
+    var p5: SIMD4<Float>
 }
 
 struct AmbientUniforms {
@@ -26,6 +28,7 @@ struct PixelUniforms {
     var q0: SIMD4<Float>
     var q1: SIMD4<Float>
     var q2: SIMD4<Float>
+    var q3: SIMD4<Float>
 }
 
 struct OrbiterInstance {
@@ -142,6 +145,7 @@ final class MetalPetView: NSView {
     private let ambientPipeline: MTLRenderPipelineState
     private var ferroPipeline: MTLRenderPipelineState?
     private var mobiusPipeline: MTLRenderPipelineState?
+    private var geminiPipeline: MTLRenderPipelineState?
     private var orbiterPipeline: MTLRenderPipelineState?
     private var pixel2dPipeline: MTLRenderPipelineState?
     private let depthWriteState: MTLDepthStencilState
@@ -164,53 +168,99 @@ final class MetalPetView: NSView {
     private var caDisplayLink: AnyObject? = nil
     private var fallbackTimer: Timer? = nil
     private var isAnimating = false
+    private(set) var fullscreenSuspended = false
     private var lastFrameTime: CFTimeInterval = CACurrentMediaTime()
     private var lastDrawTime: CFTimeInterval = 0
     private var lastTargetHz: Int = 0
     private var sizeIndex: Int = 1 // 0: 小(96x112), 1: 标准(118x134), 2: 大(144x162)
-    private let sizePresets: [(CGFloat, CGFloat, String)] = [
-        (96, 112, "小尺寸"),
-        (118, 134, "标准尺寸"),
-        (144, 162, "大尺寸"),
+    var currentSizeIndex: Int { sizeIndex }
+    var onWindowStateChanged: (() -> Void)?
+    let sizePresets: [(CGFloat, CGFloat)] = [
+        (96, 112),
+        (118, 134),
+        (144, 162),
     ]
+
+    func restoreSizeIndex(_ idx: Int) {
+        sizeIndex = max(0, min(sizePresets.count - 1, idx))
+    }
 
     private var mouseDownPoint: NSPoint? = nil
     private var rightDownPoint: NSPoint? = nil
     private var rightDragged = false
     private var lastClickAt: CFTimeInterval = 0
     private var lastDragPoint: NSPoint = .zero
+    private var lastWindowOrigin: NSPoint? = nil
+    private var hoverTrackingArea: NSTrackingArea? = nil
     private let petCenterNdcY: Float = -0.15
 
-    override var acceptsFirstResponder: Bool { true }
+    override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    override init(frame: NSRect) {
+    private static func compileMetalLibrary(dev: MTLDevice) -> MTLLibrary? {
+        if !PRECOMPILED_METALLIB_BYTES.isEmpty {
+            let dispatchData = PRECOMPILED_METALLIB_BYTES.withUnsafeBytes { raw in
+                DispatchData(bytes: raw)
+            }
+            do {
+                return try dev.makeLibrary(data: dispatchData)
+            } catch {
+                fputs("[antigravity-pet] Precompiled metallib load failed, falling back to source: \(error)\n", stderr)
+                fflush(stderr)
+            }
+        }
+        let delaysUs: [useconds_t] = [0, 150_000, 400_000]
+        var lastError: Error?
+        for (attempt, delay) in delaysUs.enumerated() {
+            if delay > 0 { usleep(delay) }
+            do {
+                return try dev.makeLibrary(source: METAL_SHADERS_SOURCE, options: nil)
+            } catch {
+                lastError = error
+                fputs("[antigravity-pet] Metal shader compile attempt \(attempt + 1)/\(delaysUs.count) failed: \(error)\n", stderr)
+                fflush(stderr)
+            }
+        }
+        if let err = lastError {
+            fputs("[antigravity-pet] Exhausted Metal shader compile retries: \(err)\n", stderr)
+            fflush(stderr)
+        }
+        return nil
+    }
+
+    init?(metalFrame frame: NSRect) {
         guard let dev = MTLCreateSystemDefaultDevice(),
               let q = dev.makeCommandQueue() else {
-            fatalError("Metal GPU not available")
+            fputs("[antigravity-pet] Metal GPU or command queue unavailable\n", stderr)
+            fflush(stderr)
+            return nil
         }
-        self.device = dev
-        self.commandQueue = q
-
-        let lib: MTLLibrary
-        do {
-            lib = try dev.makeLibrary(source: METAL_SHADERS_SOURCE, options: nil)
-        } catch {
-            fatalError("Metal shader compile failed: \(error)")
+        guard let lib = MetalPetView.compileMetalLibrary(dev: dev) else {
+            return nil
         }
-
-        self.shaderLib = lib
-        self.ambientPipeline = MetalPetView.makePipeline(dev: dev, lib: lib, vs: "vs_fullscreen", fs: "fs_ambient", blend: true, depth: false)
+        guard let ambPipe = MetalPetView.makePipeline(dev: dev, lib: lib, vs: "vs_fullscreen", fs: "fs_ambient", blend: true, depth: false) else {
+            return nil
+        }
 
         let dsWrite = MTLDepthStencilDescriptor()
         dsWrite.depthCompareFunction = .less
         dsWrite.isDepthWriteEnabled = true
-        self.depthWriteState = dev.makeDepthStencilState(descriptor: dsWrite)!
-
         let dsNone = MTLDepthStencilDescriptor()
         dsNone.depthCompareFunction = .always
         dsNone.isDepthWriteEnabled = false
-        self.depthNoneState = dev.makeDepthStencilState(descriptor: dsNone)!
+        guard let dWrite = dev.makeDepthStencilState(descriptor: dsWrite),
+              let dNone = dev.makeDepthStencilState(descriptor: dsNone) else {
+            fputs("[antigravity-pet] Failed to create Metal depth stencil states\n", stderr)
+            fflush(stderr)
+            return nil
+        }
+
+        self.device = dev
+        self.commandQueue = q
+        self.shaderLib = lib
+        self.ambientPipeline = ambPipe
+        self.depthWriteState = dWrite
+        self.depthNoneState = dNone
 
         super.init(frame: frame)
 
@@ -243,13 +293,19 @@ final class MetalPetView: NSView {
         setupDisplayLink()
     }
 
-    private static func makePipeline(dev: MTLDevice, lib: MTLLibrary, vs: String, fs: String, blend: Bool, depth: Bool) -> MTLRenderPipelineState {
+    private static func makePipeline(dev: MTLDevice, lib: MTLLibrary, vs: String, fs: String, blend: Bool, depth: Bool) -> MTLRenderPipelineState? {
+        guard let vfn = lib.makeFunction(name: vs),
+              let ffn = lib.makeFunction(name: fs) else {
+            fputs("[antigravity-pet] Missing Metal shader function: \(vs) / \(fs)\n", stderr)
+            fflush(stderr)
+            return nil
+        }
         let desc = MTLRenderPipelineDescriptor()
-        desc.vertexFunction = lib.makeFunction(name: vs)
-        desc.fragmentFunction = lib.makeFunction(name: fs)
+        desc.vertexFunction = vfn
+        desc.fragmentFunction = ffn
         desc.rasterSampleCount = 4
         desc.depthAttachmentPixelFormat = .depth32Float
-        let ca = desc.colorAttachments[0]!
+        guard let ca = desc.colorAttachments[0] else { return nil }
         ca.pixelFormat = .bgra8Unorm
         ca.isBlendingEnabled = blend
         if blend {
@@ -260,40 +316,53 @@ final class MetalPetView: NSView {
             ca.destinationAlphaBlendFactor = .oneMinusSourceAlpha
             ca.alphaBlendOperation = .add
         }
-        return try! dev.makeRenderPipelineState(descriptor: desc)
+        do {
+            return try dev.makeRenderPipelineState(descriptor: desc)
+        } catch {
+            fputs("[antigravity-pet] Pipeline creation failed (\(vs)/\(fs)): \(error)\n", stderr)
+            fflush(stderr)
+            return nil
+        }
     }
 
-    private func getPrismPipeline() -> MTLRenderPipelineState {
+    private func getPrismPipeline() -> MTLRenderPipelineState? {
         if let p = prismPipeline { return p }
-        let p = MetalPetView.makePipeline(dev: device, lib: shaderLib, vs: "vs_prism", fs: "fs_prism", blend: true, depth: true)
+        guard let p = MetalPetView.makePipeline(dev: device, lib: shaderLib, vs: "vs_prism", fs: "fs_prism", blend: true, depth: true) else { return nil }
         prismPipeline = p
         return p
     }
 
-    private func getFerroPipeline() -> MTLRenderPipelineState {
+    private func getFerroPipeline() -> MTLRenderPipelineState? {
         if let p = ferroPipeline { return p }
-        let p = MetalPetView.makePipeline(dev: device, lib: shaderLib, vs: "vs_ferro", fs: "fs_ferro", blend: true, depth: true)
+        guard let p = MetalPetView.makePipeline(dev: device, lib: shaderLib, vs: "vs_ferro", fs: "fs_ferro", blend: true, depth: true) else { return nil }
         ferroPipeline = p
         return p
     }
 
-    private func getMobiusPipeline() -> MTLRenderPipelineState {
+    private func getMobiusPipeline() -> MTLRenderPipelineState? {
         if let p = mobiusPipeline { return p }
-        let p = MetalPetView.makePipeline(dev: device, lib: shaderLib, vs: "vs_mobius", fs: "fs_mobius", blend: true, depth: true)
+        guard let p = MetalPetView.makePipeline(dev: device, lib: shaderLib, vs: "vs_mobius", fs: "fs_mobius", blend: true, depth: true) else { return nil }
         mobiusPipeline = p
         return p
     }
 
-    private func getOrbiterPipeline() -> MTLRenderPipelineState {
+    private func getGeminiPipeline() -> MTLRenderPipelineState? {
+        if let p = geminiPipeline { return p }
+        guard let p = MetalPetView.makePipeline(dev: device, lib: shaderLib, vs: "vs_gemini", fs: "fs_gemini", blend: true, depth: true) else { return nil }
+        geminiPipeline = p
+        return p
+    }
+
+    private func getOrbiterPipeline() -> MTLRenderPipelineState? {
         if let p = orbiterPipeline { return p }
-        let p = MetalPetView.makePipeline(dev: device, lib: shaderLib, vs: "vs_orbiter", fs: "fs_orbiter", blend: true, depth: false)
+        guard let p = MetalPetView.makePipeline(dev: device, lib: shaderLib, vs: "vs_orbiter", fs: "fs_orbiter", blend: true, depth: false) else { return nil }
         orbiterPipeline = p
         return p
     }
 
-    private func getPixel2dPipeline() -> MTLRenderPipelineState {
+    private func getPixel2dPipeline() -> MTLRenderPipelineState? {
         if let p = pixel2dPipeline { return p }
-        let p = MetalPetView.makePipeline(dev: device, lib: shaderLib, vs: "vs_fullscreen", fs: "fs_pixel2d", blend: true, depth: false)
+        guard let p = MetalPetView.makePipeline(dev: device, lib: shaderLib, vs: "vs_fullscreen", fs: "fs_pixel2d", blend: true, depth: false) else { return nil }
         pixel2dPipeline = p
         return p
     }
@@ -344,7 +413,7 @@ final class MetalPetView: NSView {
 
     private func desiredFps() -> Int {
         let hz = max(60, state.displayHz)
-        if state.isMorphing { return min(60, hz) }
+        if state.isMorphing || state.switchActive { return min(60, hz) }
         let interactive = state.draggingOrbit
             || abs(state.targetRotX - state.rotX) > 0.01
             || abs(state.targetRotY - state.rotY) > 0.01
@@ -352,12 +421,16 @@ final class MetalPetView: NSView {
         case .ac:
             if state.state == .sleep { return 15 }
             if interactive { return hz }
-            if state.state == .idle && state.subagents == 0 { return min(60, hz) }
+            if state.state == .idle && !state.hasActiveOrbiters { return min(60, hz) }
             return hz > 120 ? (hz / 2) : hz
         case .battery:
             // Steady 2D pixel-art low-power cadence
             if state.state == .sleep { return 8 }
-            if state.subagents > 0 { return 18 }
+            if state.pet == .gemini {
+                if state.state == .streaming { return 24 }
+                if state.state == .thinking || state.geminiCwStopping { return 16 }
+            }
+            if state.hasActiveOrbiters { return 18 }
             if state.state == .attention || state.state == .streaming || state.state == .error || (state.time - state.patTime) < 0.7 {
                 return 12
             }
@@ -375,7 +448,18 @@ final class MetalPetView: NSView {
         }
     }
 
+    func setFullscreenSuspended(_ suspended: Bool) {
+        guard suspended != fullscreenSuspended else { return }
+        fullscreenSuspended = suspended
+        if suspended {
+            stopDisplayLinkIfIdle()
+        } else {
+            wake()
+        }
+    }
+
     func wakeIfPaused() {
+        if fullscreenSuspended { return }
         if !isAnimating {
             wake()
         } else {
@@ -384,6 +468,7 @@ final class MetalPetView: NSView {
     }
 
     func wake() {
+        if fullscreenSuspended { return }
         updateDisplayLinkRate()
         if !isAnimating {
             isAnimating = true
@@ -411,6 +496,10 @@ final class MetalPetView: NSView {
     }
 
     @objc private func onDisplayLinkTick() {
+        if fullscreenSuspended {
+            stopDisplayLinkIfIdle()
+            return
+        }
         let now = CACurrentMediaTime()
         if state.canZeroDrawSleep() {
             state.rotX = state.targetRotX
@@ -456,7 +545,7 @@ final class MetalPetView: NSView {
         depthTexture = device.makeTexture(descriptor: depthDesc)
     }
 
-    func getMesh(pet: PetId, highDetail: Bool) -> GpuMesh {
+    func getMesh(pet: PetId, highDetail: Bool) -> GpuMesh? {
         let key = "\(pet.rawValue)_\(highDetail ? "hi" : "lo")"
         if let cached = meshes[key] { return cached }
         let data: MeshData
@@ -467,9 +556,13 @@ final class MetalPetView: NSView {
         case (.ferro, true): data = buildFerroMesh(rings: 56, segs: 72)
         case (.mobius, false): data = buildMobiusMesh(uSteps: 108, vSteps: 16, coreRings: 18, coreSegs: 28)
         case (.mobius, true): data = buildMobiusMesh(uSteps: 168, vSteps: 24, coreRings: 24, coreSegs: 36)
+        case (.gemini, false): data = buildGeminiMesh(rSteps: 22, aSteps: 112)
+        case (.gemini, true): data = buildGeminiMesh(rSteps: 34, aSteps: 176)
         }
-        let vbuf = device.makeBuffer(bytes: data.vertices, length: MemoryLayout<MeshVertex>.stride * data.vertices.count, options: .storageModeShared)!
-        let ibuf = device.makeBuffer(bytes: data.indices, length: MemoryLayout<UInt32>.stride * data.indices.count, options: .storageModeShared)!
+        guard let vbuf = device.makeBuffer(bytes: data.vertices, length: MemoryLayout<MeshVertex>.stride * data.vertices.count, options: .storageModeShared),
+              let ibuf = device.makeBuffer(bytes: data.indices, length: MemoryLayout<UInt32>.stride * data.indices.count, options: .storageModeShared) else {
+            return nil
+        }
         let gpu = GpuMesh(vbuf: vbuf, ibuf: ibuf, indexCount: data.indices.count, tris: data.triangleCount)
         meshes[key] = gpu
         return gpu
@@ -481,10 +574,79 @@ final class MetalPetView: NSView {
         }
     }
 
+    private func sampleCursorGaze() {
+        let isPure2D = (state.powerTier == .battery && !state.isMorphing)
+        guard let win = window, !fullscreenSuspended, !state.draggingOrbit, !isPure2D else {
+            state.updateCursorGaze(nx: 0, ny: 0, active: false)
+            return
+        }
+        let mouse = NSEvent.mouseLocation
+        let f = win.frame
+        let cx = f.origin.x + f.width * 0.5
+        let cy = f.origin.y + f.height * 0.42
+        let dx = Float(mouse.x - cx)
+        let dy = Float(mouse.y - cy)
+        let dist = hypot(dx, dy)
+        let radius: Float = 120.0
+        if dist < radius {
+            let edgeFade = smoothstep(radius, radius * 0.42, dist)
+            let nx = max(-1.0, min(1.0, dx / 72.0)) * edgeFade
+            let ny = max(-1.0, min(1.0, dy / 72.0)) * edgeFade
+            state.updateCursorGaze(nx: nx, ny: ny, active: true)
+        } else {
+            state.updateCursorGaze(nx: 0, ny: 0, active: false)
+        }
+    }
+
+    func onWindowMoved(origin: NSPoint) {
+        defer { lastWindowOrigin = origin }
+        guard let prev = lastWindowOrigin else { return }
+        let dx = Float(origin.x - prev.x)
+        let dy = Float(origin.y - prev.y)
+        if hypot(dx, dy) > 0.5 {
+            state.injectDragImpulse(dx: dx, dy: dy)
+            wake()
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let old = hoverTrackingArea {
+            removeTrackingArea(old)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard state.powerTier == .ac || state.isMorphing else { return }
+        sampleCursorGaze()
+        wake()
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard state.powerTier == .ac || state.isMorphing else { return }
+        sampleCursorGaze()
+        wake()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        guard state.powerTier == .ac || state.isMorphing else { return }
+        sampleCursorGaze()
+        wake()
+    }
+
     private func renderFrameInner(now: CFTimeInterval) {
         let dt = Float(min(0.05, max(0.0, now - lastFrameTime)))
         lastFrameTime = now
         lastDrawTime = now
+        sampleCursorGaze()
         state.step(dt)
         bubbleView.update(spec: state.activeBubble())
 
@@ -527,10 +689,14 @@ final class MetalPetView: NSView {
         let patWiggle: Float = (patAge >= 0 && patAge < 0.65)
             ? sin(patAge * 20) * exp(-patAge * 4.5) * 0.18 : 0
         let bob: Float = staticIdle ? 0 : state.animBob
+        let sw = state.petSwitchVisuals()
+        let drawPet = state.renderedPet
+        let swPresence: Float = sw.showOrbOnly ? 0.42 : (1.0 - sw.ballAmt * 0.58)
+        let swShadowLift: Float = (1.0 - swPresence) * 0.60
 
         // Pass 1: Ambient shadow / attention pulse / pat ring
         var ambU = AmbientUniforms(
-            a0: SIMD4(t, darkF, (bob + patHop) * 3.2, petCenterNdcY),
+            a0: SIMD4(t, darkF, (bob + patHop) * 3.2 + swShadowLift, petCenterNdcY),
             a1: SIMD4(state.state == .attention ? 1 : 0, 0, 0, patAge),
             a2: SIMD4(aspect, morph, 0, 0)
         )
@@ -551,100 +717,190 @@ final class MetalPetView: NSView {
             )
             if o.front { frontInsts.append(inst) } else { backInsts.append(inst) }
         }
-        if !backInsts.isEmpty {
-            enc.setRenderPipelineState(getOrbiterPipeline())
+        if !backInsts.isEmpty, let orbPipe = getOrbiterPipeline() {
+            enc.setRenderPipelineState(orbPipe)
             enc.setDepthStencilState(depthNoneState)
             enc.setVertexBytes(backInsts, length: MemoryLayout<OrbiterInstance>.stride * backInsts.count, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: backInsts.count)
         }
 
-        // Pass 3a: Active 3D Pet Mesh (completely SKIPPED in steady Battery 2D Pixel mode for ultra-low power!)
+        // Pass 3a: Active 3D Pet Mesh (mutually exclusive with transition orb — zero depth fighting!)
         if morph < 0.999 {
-            let mesh = getMesh(pet: state.pet, highDetail: highDetail)
             let flat = smoothstep(0, 0.62, morph)
             let zScale = 1.0 - 0.95 * flat
             let xyPop = 1.0 + 0.08 * sin(morph * Float.pi)
-            var petU: PetUniforms
-            switch state.pet {
-            case .prism:
-                var rx = state.rotX + (state.draggingOrbit || state.autoOrbit ? 0 : state.prismOffRx)
-                var ry = state.rotY + (state.draggingOrbit || state.autoOrbit ? 0 : state.prismSpinY)
-                var rz = patWiggle + (state.draggingOrbit || state.autoOrbit ? 0 : state.prismOffRz)
-                let tx: Float = (state.draggingOrbit || state.autoOrbit) ? 0 : state.prismTx
-                if flat > 0.001 {
-                    let canRx: Float = (state.anglePreset == .gemini) ? 0.0 : -Float.pi * 0.5
-                    let canRy: Float = (state.anglePreset == .gemini) ? 0.0 : Float.pi * 0.25
-                    rx += (canRx - rx) * flat
-                    ry += (canRy - ry) * flat
-                    rz *= (1.0 - flat)
-                }
-                let ty = (bob + patHop) * 0.7 + state.prismTyExtra
-                let tr = buildTurntableMat(rx: rx, ry: ry, rz: rz, tx: tx, ty: ty, tz: -11.4, scale: 0.84 * xyPop, zScale: zScale)
-                let topMix = smoothstep(0.32, 0.86, tr.topAlign)
-                let flowPhase: Float = state.prismFlowPhase
-                let glowBoost: Float = state.prismGlow
-                petU = PetUniforms(
-                    proj: mat4PerspectiveMetal(fovRad: 12 * Float.pi / 180, aspect: aspect, near: 1, far: 30),
-                    model: tr.model,
-                    normC0: SIMD4(tr.normC0.x, tr.normC0.y, tr.normC0.z, morph),
-                    normC1: tr.normC1, normC2: tr.normC2,
-                    p0: SIMD4(topMix, flowPhase, glowBoost, darkF),
-                    p1: SIMD4(growth, 0, 0, 0),
-                    p2: SIMD4(tint.x, tint.y, tint.z, tintMix),
-                    p3: SIMD4(0, petCenterNdcY, aspect, 0)
-                )
-                enc.setRenderPipelineState(getPrismPipeline())
-                enc.setCullMode(.none)
+            let p4 = SIMD4<Float>(state.wiggleX, state.wiggleY, state.whipX, state.whipY)
+            let p5 = SIMD4<Float>(state.gazeX, state.gazeY, state.geminiThinkPhase, state.geminiThinkAmp)
 
-            case .ferro:
-                let squish: Float = (patAge >= 0 && patAge < 0.75) ? sin(patAge * 17) * exp(-patAge * 4.5) : 0
-                petU = PetUniforms(
-                    proj: mat4PerspectiveMetal(fovRad: 28 * Float.pi / 180, aspect: aspect, near: 0.5, far: 20),
-                    model: matrix_identity_float4x4,
-                    normC0: SIMD4(1, 0, 0, morph), normC1: SIMD4(0, 1, 0, 0), normC2: SIMD4(0, 0, 1, 0),
-                    p0: SIMD4(state.ferroPhase, state.ferroAmp, 1.0, darkF),
-                    p1: SIMD4(state.ferroSplit, squish, state.rotY + state.ferroSpinY, (state.rotX + 1.16) * 0.6),
-                    p2: SIMD4(tint.x, tint.y, tint.z, tintMix),
-                    p3: SIMD4((bob + patHop) * 0.55, petCenterNdcY, aspect, growth)
-                )
-                enc.setRenderPipelineState(getFerroPipeline())
-                enc.setFrontFacing(.counterClockwise)
-                enc.setCullMode(.back)
-
-            case .mobius:
-                var rx = state.rotX + 0.55
-                let ry = state.rotY + state.mobiusSpinY
-                var rz = state.mobiusRz
-                if flat > 0.001 {
-                    rx += (-0.61 - rx) * flat
-                    rz *= (1.0 - flat)
+            if sw.showOrbOnly {
+                // Phase 2: Pure glazed-gummy transition orb (exact same center & R_ndc=0.245 as morphed pets)
+                if let orbMesh = getMesh(pet: .ferro, highDetail: highDetail),
+                   let ferroPipe = getFerroPipeline() {
+                    var orbU = PetUniforms(
+                        proj: mat4PerspectiveMetal(fovRad: 28 * Float.pi / 180, aspect: aspect, near: 0.5, far: 20),
+                        model: matrix_identity_float4x4,
+                        normC0: SIMD4(1, 0, 0, morph),
+                        normC1: SIMD4(0, 1, 0, 1.0),
+                        normC2: SIMD4(0, 0, 1, sw.orbScale * xyPop),
+                        p0: SIMD4(t, 0.008, 1.0, darkF),
+                        p1: SIMD4(0.0, 0.0, 0.0, 0.0),
+                        p2: SIMD4(tint.x, tint.y, tint.z, tintMix * 0.5),
+                        p3: SIMD4((bob + patHop) * 0.55, petCenterNdcY, aspect, growth),
+                        p4: SIMD4(0, 0, 0, 0),
+                        p5: p5
+                    )
+                    enc.setRenderPipelineState(ferroPipe)
+                    enc.setDepthStencilState(depthWriteState)
+                    enc.setFrontFacing(.counterClockwise)
+                    enc.setCullMode(.back)
+                    enc.setVertexBuffer(orbMesh.vbuf, offset: 0, index: 0)
+                    enc.setVertexBytes(&orbU, length: MemoryLayout<PetUniforms>.stride, index: 1)
+                    enc.setFragmentBytes(&orbU, length: MemoryLayout<PetUniforms>.stride, index: 1)
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: orbMesh.indexCount, indexType: .uint32, indexBuffer: orbMesh.ibuf, indexBufferOffset: 0)
                 }
-                let tr = buildTurntableMat(rx: rx, ry: ry, rz: rz, tx: 0, ty: (bob + patHop) * 0.55, tz: -5.8, scale: 0.92 * xyPop, zScale: zScale)
-                petU = PetUniforms(
-                    proj: mat4PerspectiveMetal(fovRad: 24 * Float.pi / 180, aspect: aspect, near: 0.5, far: 25),
-                    model: tr.model,
-                    normC0: SIMD4(tr.normC0.x, tr.normC0.y, tr.normC0.z, morph),
-                    normC1: tr.normC1, normC2: tr.normC2,
-                    p0: SIMD4(0, state.mobiusPulsePhase, 0, darkF),
-                    p1: SIMD4(growth, state.mobiusAttention, 1.0, state.mobiusPulseBoost),
-                    p2: SIMD4(tint.x, tint.y, tint.z, tintMix),
-                    p3: SIMD4(0, petCenterNdcY, aspect, 0)
-                )
-                enc.setRenderPipelineState(getMobiusPipeline())
-                enc.setCullMode(.none)
+            } else if let mesh = getMesh(pet: drawPet, highDetail: highDetail) {
+                // Phase 1 (old pet morphing INTO sphere) or Phase 3 (new pet blooming OUT of sphere) or Steady
+                let ba = sw.ballAmt
+                var petU: PetUniforms
+                var petPipe: MTLRenderPipelineState?
+                switch drawPet {
+                case .prism:
+                    let gazeRx: Float = state.draggingOrbit ? 0 : (-state.gazeY * 0.22)
+                    let gazeRy: Float = state.draggingOrbit ? 0 : (state.gazeX * 0.28)
+                    var rx = state.rotX + gazeRx + (state.draggingOrbit || state.autoOrbit ? 0 : state.prismOffRx)
+                    var ry = state.rotY + gazeRy + (state.draggingOrbit || state.autoOrbit ? 0 : state.prismSpinY)
+                    var rz = patWiggle + (state.draggingOrbit || state.autoOrbit ? 0 : state.prismOffRz)
+                    let tx: Float = (state.draggingOrbit || state.autoOrbit) ? 0 : state.prismTx * (1.0 - ba)
+                    if flat > 0.001 {
+                        let canRx: Float = (state.anglePreset == .gemini) ? 0.0 : -Float.pi * 0.5
+                        let canRy: Float = (state.anglePreset == .gemini) ? 0.0 : Float.pi * 0.25
+                        rx += (canRx - rx) * flat
+                        ry += (canRy - ry) * flat
+                        rz *= (1.0 - flat)
+                    }
+                    let ty = (bob + patHop) * 0.7 + state.prismTyExtra * (1.0 - ba)
+                    let tr = buildTurntableMat(rx: rx, ry: ry, rz: rz, tx: tx, ty: ty, tz: -11.4, scale: 0.84 * xyPop * sw.petScale, zScale: zScale)
+                    let topMix = smoothstep(0.78, 0.95, tr.topAlign)
+                    let flowPhase: Float = state.prismFlowPhase
+                    let glowBoost: Float = state.prismGlow
+                    petU = PetUniforms(
+                        proj: mat4PerspectiveMetal(fovRad: 12 * Float.pi / 180, aspect: aspect, near: 1, far: 30),
+                        model: tr.model,
+                        normC0: SIMD4(tr.normC0.x, tr.normC0.y, tr.normC0.z, morph),
+                        normC1: SIMD4(tr.normC1.x, tr.normC1.y, tr.normC1.z, ba),
+                        normC2: SIMD4(tr.normC2.x, tr.normC2.y, tr.normC2.z, 0.350),
+                        p0: SIMD4(topMix, flowPhase, glowBoost, darkF),
+                        p1: SIMD4(growth, 0, 0, 0),
+                        p2: SIMD4(tint.x, tint.y, tint.z, tintMix),
+                        p3: SIMD4(t, petCenterNdcY, aspect, 0),
+                        p4: p4,
+                        p5: p5
+                    )
+                    petPipe = getPrismPipeline()
+                    enc.setCullMode(.none)
+
+                case .ferro:
+                    let squish: Float = (patAge >= 0 && patAge < 0.75) ? sin(patAge * 17) * exp(-patAge * 4.5) : 0
+                    let ferroScale = (1.0 + (0.472 - 1.0) * ba) * sw.petScale
+                    let ferroAmpNow = state.ferroAmp * (1.0 - ba * 0.88) + 0.008 * ba
+                    petU = PetUniforms(
+                        proj: mat4PerspectiveMetal(fovRad: 28 * Float.pi / 180, aspect: aspect, near: 0.5, far: 20),
+                        model: matrix_identity_float4x4,
+                        normC0: SIMD4(1, 0, 0, morph),
+                        normC1: SIMD4(0, 1, 0, ba),
+                        normC2: SIMD4(0, 0, 1, ferroScale),
+                        p0: SIMD4(state.ferroPhase, ferroAmpNow, 1.0, darkF),
+                        p1: SIMD4(state.ferroSplit * (1.0 - ba), squish * (1.0 - ba), state.rotY + state.ferroSpinY + state.gazeX * 0.35, (state.rotX + 1.16) * 0.6 - state.gazeY * 0.25),
+                        p2: SIMD4(tint.x, tint.y, tint.z, tintMix),
+                        p3: SIMD4((bob + patHop) * 0.55, petCenterNdcY, aspect, growth),
+                        p4: p4,
+                        p5: p5
+                    )
+                    petPipe = getFerroPipeline()
+                    enc.setFrontFacing(.counterClockwise)
+                    enc.setCullMode(.back)
+
+                case .mobius:
+                    var rx = state.rotX + 0.55 - (state.draggingOrbit ? 0 : state.gazeY * 0.20)
+                    let ry = state.rotY + state.mobiusSpinY + (state.draggingOrbit ? 0 : state.gazeX * 0.26)
+                    var rz = state.mobiusRz
+                    if flat > 0.001 {
+                        rx += (-0.61 - rx) * flat
+                        rz *= (1.0 - flat)
+                    }
+                    let tr = buildTurntableMat(rx: rx, ry: ry, rz: rz, tx: 0, ty: (bob + patHop) * 0.55, tz: -5.8, scale: 0.76 * xyPop * sw.petScale, zScale: zScale)
+                    petU = PetUniforms(
+                        proj: mat4PerspectiveMetal(fovRad: 24 * Float.pi / 180, aspect: aspect, near: 0.5, far: 25),
+                        model: tr.model,
+                        normC0: SIMD4(tr.normC0.x, tr.normC0.y, tr.normC0.z, morph),
+                        normC1: SIMD4(tr.normC1.x, tr.normC1.y, tr.normC1.z, ba),
+                        normC2: SIMD4(tr.normC2.x, tr.normC2.y, tr.normC2.z, 0.397),
+                        p0: SIMD4(0, state.mobiusPulsePhase, 0, darkF),
+                        p1: SIMD4(growth, state.mobiusAttention, 1.0, state.mobiusPulseBoost),
+                        p2: SIMD4(tint.x, tint.y, tint.z, tintMix),
+                        p3: SIMD4(t, petCenterNdcY, aspect, 0),
+                        p4: p4,
+                        p5: p5
+                    )
+                    petPipe = getMobiusPipeline()
+                    enc.setCullMode(.none)
+
+                case .gemini:
+                    // Front-facing plump Gemini Spark — blooms cleanly upright directly out of the orb (zero tilt twist!)
+                    let userOffX = state.rotX + 1.16
+                    let userOffY = state.rotY - 0.44
+                    let gazePitch: Float = state.draggingOrbit ? 0 : (-state.gazeY * 0.34)
+                    let gazeYaw: Float = state.draggingOrbit ? 0 : (state.gazeX * 0.38)
+                    var rx = userOffX + gazePitch
+                    var ry = userOffY + gazeYaw + (state.draggingOrbit ? 0 : state.geminiCelebrateSpinY)
+                    let baseRz = patWiggle * 0.8 + (state.draggingOrbit ? 0 : state.geminiSpinZ)
+                    let cwSpinRz: Float = state.draggingOrbit ? 0 : -state.geminiCwAngle
+                    let rz = baseRz * (1.0 - flat) + cwSpinRz
+                    if flat > 0.001 {
+                        rx *= (1.0 - flat)
+                        ry *= (1.0 - flat)
+                    }
+                    let ty = (bob + patHop) * 0.65
+                    let tr = buildTurntableMat(rx: rx, ry: ry, rz: rz, tx: 0, ty: ty, tz: -11.4, scale: 0.64 * xyPop * sw.petScale, zScale: zScale)
+                    let glowBoost: Float = state.state == .streaming ? 0.85 : state.state == .celebrate ? 1.05 : 0.25
+                    petU = PetUniforms(
+                        proj: mat4PerspectiveMetal(fovRad: 12 * Float.pi / 180, aspect: aspect, near: 1, far: 30),
+                        model: tr.model,
+                        normC0: SIMD4(tr.normC0.x, tr.normC0.y, tr.normC0.z, morph),
+                        normC1: SIMD4(tr.normC1.x, tr.normC1.y, tr.normC1.z, ba),
+                        normC2: SIMD4(tr.normC2.x, tr.normC2.y, tr.normC2.z, 0.459),
+                        p0: SIMD4(1.0, state.geminiFlowTime, glowBoost, darkF),
+                        p1: SIMD4(growth, 0, 0, 0),
+                        p2: SIMD4(tint.x, tint.y, tint.z, tintMix),
+                        p3: SIMD4(t, petCenterNdcY, aspect, 0),
+                        p4: p4,
+                        p5: p5
+                    )
+                    petPipe = getGeminiPipeline()
+                    enc.setCullMode(.none)
+                }
+
+                if let pipe = petPipe {
+                    enc.setRenderPipelineState(pipe)
+                    enc.setDepthStencilState(depthWriteState)
+                    enc.setFrontFacing(.counterClockwise)
+                    enc.setVertexBuffer(mesh.vbuf, offset: 0, index: 0)
+                    enc.setVertexBytes(&petU, length: MemoryLayout<PetUniforms>.stride, index: 1)
+                    enc.setFragmentBytes(&petU, length: MemoryLayout<PetUniforms>.stride, index: 1)
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: mesh.indexCount, indexType: .uint32, indexBuffer: mesh.ibuf, indexBufferOffset: 0)
+                }
             }
-
-            enc.setDepthStencilState(depthWriteState)
-            enc.setFrontFacing(.counterClockwise)
-            enc.setVertexBuffer(mesh.vbuf, offset: 0, index: 0)
-            enc.setVertexBytes(&petU, length: MemoryLayout<PetUniforms>.stride, index: 1)
-            enc.setFragmentBytes(&petU, length: MemoryLayout<PetUniforms>.stride, index: 1)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: mesh.indexCount, indexType: .uint32, indexBuffer: mesh.ibuf, indexBufferOffset: 0)
         }
 
         // Pass 3b: Ultra-low-power 2D Pixel Art Sprite (+ Holographic Scanline during 3D <-> 2D morph)
-        if morph > 0.001 {
-            let petIdF: Float = (state.pet == .prism) ? 0 : (state.pet == .ferro) ? 1 : 2
+        if morph > 0.001, let pixPipe = getPixel2dPipeline() {
+            let petIdF: Float
+            switch drawPet {
+            case .prism: petIdF = 0
+            case .ferro: petIdF = 1
+            case .mobius: petIdF = 2
+            case .gemini: petIdF = 3
+            }
             let stateIdF: Float
             switch state.state {
             case .idle: stateIdF = 0
@@ -656,12 +912,14 @@ final class MetalPetView: NSView {
             case .sleep: stateIdF = 6
             }
             let gemF: Float = (state.anglePreset == .gemini) ? 1.0 : 0.0
+            let swTF: Float = state.switchActive ? state.switchT : 0.0
             var pixU = PixelUniforms(
                 q0: SIMD4(t, petIdF, darkF, petCenterNdcY),
                 q1: SIMD4(aspect, morph, state.morphDir, gemF),
-                q2: SIMD4(bob + patHop, stateIdF, patAge, tintMix)
+                q2: SIMD4(bob + patHop, stateIdF, patAge, tintMix),
+                q3: SIMD4(state.geminiCwAngle, state.geminiFlowTime, state.geminiThinkAmp, swTF)
             )
-            enc.setRenderPipelineState(getPixel2dPipeline())
+            enc.setRenderPipelineState(pixPipe)
             enc.setDepthStencilState(depthNoneState)
             enc.setCullMode(.none)
             enc.setFragmentBytes(&pixU, length: MemoryLayout<PixelUniforms>.stride, index: 0)
@@ -669,8 +927,8 @@ final class MetalPetView: NSView {
         }
 
         // Pass 4: Front subagent orbiters
-        if !frontInsts.isEmpty {
-            enc.setRenderPipelineState(getOrbiterPipeline())
+        if !frontInsts.isEmpty, let orbPipe = getOrbiterPipeline() {
+            enc.setRenderPipelineState(orbPipe)
             enc.setDepthStencilState(depthNoneState)
             enc.setCullMode(.none)
             enc.setVertexBytes(frontInsts, length: MemoryLayout<OrbiterInstance>.stride * frontInsts.count, index: 0)
@@ -723,24 +981,30 @@ final class MetalPetView: NSView {
             state.draggingOrbit = false
             return
         }
-        guard mouseDownPoint != nil else { return }
+        guard let down = mouseDownPoint else { return }
         mouseDownPoint = nil
 
+        let nx = max(-1.0, min(1.0, Float((down.x - bounds.width * 0.5) / max(1, bounds.width * 0.35))))
+        let ny = max(-1.0, min(1.0, Float((down.y - bounds.height * 0.42) / max(1, bounds.height * 0.35))))
+
         let now = CACurrentMediaTime()
-        let isDouble = (now - lastClickAt) < 0.32
+        let isDouble = (now - lastClickAt) < 0.34
         lastClickAt = now
 
-        if isDouble && state.pet == .prism {
-            let next: AnglePreset = (state.anglePreset == .gemini) ? .paws : .gemini
-            state.setAnglePreset(next)
-            state.showTempBubble(next == .gemini ? "Gemini 四角星" : "侧视角", duration: 1.6)
-        } else if state.state.isPersistentBubble {
-            emitIpcEvent(["event": "activate_host", "reason": state.state.rawValue])
+        if isDouble {
+            // Double-click any pet: bring Antigravity to front & jump to stateful conversation (error / attention / done / active)
+            emitIpcEvent(["event": "activate_host", "reason": "double_click", "state": state.state.rawValue])
             activateAntigravityApp()
-            state.triggerPat()
+            state.triggerPat(nx: nx, ny: ny, showBubble: false)
+        } else if state.state.isPersistentBubble {
+            // Single-click while a persistent alert bubble is active: immediately raise corresponding Antigravity window & clear notice
+            emitIpcEvent(["event": "activate_host", "reason": state.state.rawValue, "state": state.state.rawValue])
+            activateAntigravityApp()
+            state.triggerPat(nx: nx, ny: ny, showBubble: false)
         } else {
+            // Single-click: bouncy directional gummy poke
             emitIpcEvent(["event": "pat", "pet": state.pet.rawValue, "state": state.state.rawValue])
-            state.triggerPat()
+            state.triggerPat(nx: nx, ny: ny, showBubble: true)
         }
         wake()
     }
@@ -781,28 +1045,22 @@ final class MetalPetView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
+        // Pet window does not steal focus and never quits on single keys (Esc/Q) to prevent accidental
+        // dismissal while typing; quitting is exclusively triggered via the right-click context menu.
         guard let chars = event.charactersIgnoringModifiers else { return }
-        switch event.keyCode {
-        case 53: // Esc
-            emitIpcEvent(["event": "user_quit"])
-            NSApp.terminate(nil)
-            return
-        case 48: // Tab
+        if event.keyCode == 48 { // Tab
             selectPet(state.pet.next)
             return
-        default: break
         }
         switch chars {
         case "1": selectPet(.prism)
-        case "2": selectPet(.ferro)
-        case "3": selectPet(.mobius)
+        case "2": selectPet(.gemini)
+        case "3": selectPet(.ferro)
+        case "4": selectPet(.mobius)
         case "g", "G": flipPrismAngle()
         case "p", "P": togglePowerTier()
         case "[": applySizePreset(max(0, sizeIndex - 1))
         case "]": applySizePreset(min(sizePresets.count - 1, sizeIndex + 1))
-        case "q", "Q":
-            emitIpcEvent(["event": "user_quit"])
-            NSApp.terminate(nil)
         default: break
         }
     }
@@ -810,8 +1068,8 @@ final class MetalPetView: NSView {
     // MARK: - Actions & Native macOS Context Menu
 
     func selectPet(_ pet: PetId) {
-        state.pet = pet
-        state.showTempBubble(pet.displayName, duration: 1.4)
+        state.switchToPet(pet, immediate: false)
+        state.showTempBubble(pet.displayName(state.locale), duration: 1.4)
         emitIpcEvent(["event": "pet_changed", "pet": pet.rawValue])
         wake()
     }
@@ -819,7 +1077,7 @@ final class MetalPetView: NSView {
     func flipPrismAngle() {
         let next: AnglePreset = (state.anglePreset == .gemini) ? .paws : .gemini
         state.setAnglePreset(next)
-        state.showTempBubble(next == .gemini ? "Gemini 四角星" : "侧视角", duration: 1.6)
+        state.showTempBubble(state.angleBubble(next), duration: 1.6)
         wake()
     }
 
@@ -827,17 +1085,17 @@ final class MetalPetView: NSView {
         if mode == "auto" {
             state.powerManual = false
             state.powerTier = detectMacOnBattery() ? .battery : .ac
-            state.showTempBubble(state.powerTier == .ac ? "跟随系统 · 3D光影" : "跟随系统 · 像素2D", duration: 1.8)
+            state.showTempBubble(state.powerBubble(auto: true), duration: 1.8)
             emitIpcEvent(["event": "power_changed", "tier": state.powerTier.rawValue, "mode": "auto", "manual": false])
         } else if mode == "ac" {
             state.powerManual = true
             state.powerTier = .ac
-            state.showTempBubble("⚡3D 光影模式", duration: 1.8)
+            state.showTempBubble(state.powerBubble(auto: false), duration: 1.8)
             emitIpcEvent(["event": "power_changed", "tier": "ac", "mode": "ac", "manual": true])
         } else {
             state.powerManual = true
             state.powerTier = .battery
-            state.showTempBubble("🔋2D 像素省电", duration: 1.8)
+            state.showTempBubble(state.powerBubble(auto: false), duration: 1.8)
             emitIpcEvent(["event": "power_changed", "tier": "battery", "mode": "battery", "manual": true])
         }
         wake()
@@ -849,7 +1107,7 @@ final class MetalPetView: NSView {
 
     func applySizePreset(_ idx: Int) {
         sizeIndex = max(0, min(sizePresets.count - 1, idx))
-        let (w, h, label) = sizePresets[sizeIndex]
+        let (w, h) = sizePresets[sizeIndex]
         if let win = window {
             var frame = win.frame
             let dx = (frame.width - w) * 0.5
@@ -857,14 +1115,16 @@ final class MetalPetView: NSView {
             frame = NSRect(x: frame.origin.x + dx, y: frame.origin.y + dy, width: w, height: h)
             win.setFrame(frame, display: true, animate: false)
         }
-        state.showTempBubble(label, duration: 1.2)
+        state.showTempBubble(state.sizeLabel(sizeIndex), duration: 1.2)
+        onWindowStateChanged?()
         wake()
     }
 
     private func buildContextMenu() -> NSMenu {
+        let loc = state.locale
         let menu = NSMenu()
         for p in PetId.allCases {
-            let item = NSMenuItem(title: p.displayName, action: #selector(menuSelectPet(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: p.displayName(loc), action: #selector(menuSelectPet(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = p.rawValue
             item.state = (state.pet == p) ? .on : .off
@@ -873,23 +1133,45 @@ final class MetalPetView: NSView {
         menu.addItem(.separator())
 
         let sizeMenu = NSMenu()
-        for (idx, preset) in sizePresets.enumerated() {
-            let it = NSMenuItem(title: preset.2, action: #selector(menuSelectSize(_:)), keyEquivalent: "")
+        for idx in 0..<sizePresets.count {
+            let it = NSMenuItem(title: state.sizeLabel(idx), action: #selector(menuSelectSize(_:)), keyEquivalent: "")
             it.target = self
             it.tag = idx
             it.state = (sizeIndex == idx) ? .on : .off
             sizeMenu.addItem(it)
         }
-        let sizeRoot = NSMenuItem(title: "桌宠尺寸", action: nil, keyEquivalent: "")
+        let sizeRootTitle: String = (loc == .en) ? "Pet Size" : (loc == .zhHant ? "桌寵尺寸" : "桌宠尺寸")
+        let sizeRoot = NSMenuItem(title: sizeRootTitle, action: nil, keyEquivalent: "")
         sizeRoot.submenu = sizeMenu
         menu.addItem(sizeRoot)
 
         let modeMenu = NSMenu()
         let autoCur = (state.powerTier == .ac) ? "3D" : "2D"
+        let autoLabel: String
+        let acLabel: String
+        let batLabel: String
+        let modeRootTitle: String
+        switch loc {
+        case .zhHans:
+            autoLabel = "跟随系统（当前 \(autoCur)）"
+            acLabel = "3D 光影（\(state.displayHz)Hz）"
+            batLabel = "2D 像素省电"
+            modeRootTitle = "渲染模式"
+        case .zhHant:
+            autoLabel = "跟隨系統（目前 \(autoCur)）"
+            acLabel = "3D 光影（\(state.displayHz)Hz）"
+            batLabel = "2D 像素省電"
+            modeRootTitle = "渲染模式"
+        case .en:
+            autoLabel = "System (\(autoCur))"
+            acLabel = "3D Graphics (\(state.displayHz)Hz)"
+            batLabel = "2D Pixel Saver"
+            modeRootTitle = "Render Mode"
+        }
         let modeItems: [(String, String, Bool)] = [
-            ("跟随系统（当前 \(autoCur)）", "auto", !state.powerManual),
-            ("3D 光影（\(state.displayHz)Hz）", "ac", state.powerManual && state.powerTier == .ac),
-            ("2D 像素省电", "battery", state.powerManual && state.powerTier == .battery),
+            (autoLabel, "auto", !state.powerManual),
+            (acLabel, "ac", state.powerManual && state.powerTier == .ac),
+            (batLabel, "battery", state.powerManual && state.powerTier == .battery),
         ]
         for (title, modeKey, checked) in modeItems {
             let it = NSMenuItem(title: title, action: #selector(menuSelectPowerMode(_:)), keyEquivalent: "")
@@ -898,22 +1180,26 @@ final class MetalPetView: NSView {
             it.state = checked ? .on : .off
             modeMenu.addItem(it)
         }
-        let modeRoot = NSMenuItem(title: "渲染模式", action: nil, keyEquivalent: "")
+        let modeRoot = NSMenuItem(title: modeRootTitle, action: nil, keyEquivalent: "")
         modeRoot.submenu = modeMenu
         menu.addItem(modeRoot)
 
         if state.pet == .prism {
-            let flipItem = NSMenuItem(title: "切换 侧视角 ↔ Gemini 视角", action: #selector(menuFlip), keyEquivalent: "")
+            let flipTitle: String = (loc == .en) ? "Switch Side ↔ Gemini View"
+                : (loc == .zhHant ? "切換 側視角 ↔ Gemini 視角" : "切换 侧视角 ↔ Gemini 视角")
+            let flipItem = NSMenuItem(title: flipTitle, action: #selector(menuFlip), keyEquivalent: "")
             flipItem.target = self
             menu.addItem(flipItem)
         }
 
         menu.addItem(.separator())
-        let openHostItem = NSMenuItem(title: "打开 Antigravity", action: #selector(menuOpenHost), keyEquivalent: "")
+        let openTitle: String = (loc == .en) ? "Open Antigravity" : (loc == .zhHant ? "開啟 Antigravity" : "打开 Antigravity")
+        let openHostItem = NSMenuItem(title: openTitle, action: #selector(menuOpenHost), keyEquivalent: "")
         openHostItem.target = self
         menu.addItem(openHostItem)
 
-        let quitItem = NSMenuItem(title: "退出桌宠", action: #selector(menuQuit), keyEquivalent: "q")
+        let quitTitle: String = (loc == .en) ? "Quit Pet" : (loc == .zhHant ? "結束桌寵" : "退出桌宠")
+        let quitItem = NSMenuItem(title: quitTitle, action: #selector(menuQuit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
         return menu

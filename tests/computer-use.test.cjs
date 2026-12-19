@@ -160,3 +160,11 @@ test('Stop cancels setup during download and cannot connect afterwards', async t
   const status=await manager.status();assert.equal(status.enabled,false);assert.equal(status.operation,null);assert.equal(status.error,null);
   assert.equal(JSON.parse(await read(manager.paths.mcpFile)).mcpServers[SERVER],undefined);
 });
+test('Cua Driver 0.77.0+ passes --legacy-mcp to preserve the reviewed granular tool surface while older drivers omit it', () => {
+  const {driverArgsFor} = require('../common/computer-use-bridge.cjs');
+  assert.deepEqual(driverArgsFor('darwin', '0.77.0'), ['mcp', '--direct', '--legacy-mcp']);
+  assert.deepEqual(driverArgsFor('linux', '0.77.0'), ['mcp', '--legacy-mcp']);
+  assert.deepEqual(driverArgsFor('win32', '0.77.1'), ['mcp', '--legacy-mcp']);
+  assert.deepEqual(driverArgsFor('darwin', '0.73.7'), ['mcp', '--direct']);
+  assert.deepEqual(driverArgsFor('linux', '0.73.7'), ['mcp']);
+});

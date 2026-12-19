@@ -9,7 +9,7 @@ const { promisify } = require("node:util");
 
 const execFileAsync = promisify(execFile);
 
-const VERSION = "1.0.0";
+const VERSION = "2.0.0";
 const REPO = "L245T/antigravity-plugin";
 const TAG_PREFIX = "pet-v";
 const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024;
@@ -18,7 +18,7 @@ const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024;
 const ASSETS = Object.freeze({
   "darwin-arm64": Object.freeze([
     "darwin-universal-binary.tar.gz",
-    "dc7d897f27a887a9dea21bbd81381b9d9c92396fc035fd1191583b6667a90adf",
+    "914ce05575817d570f6bd568d17a28c6aac57e03ed4ee7c5b6938f45457395ab",
     Object.freeze([
       "antigravity-pet-darwin-universal",
       "antigravity-pet-macos",
@@ -26,7 +26,7 @@ const ASSETS = Object.freeze({
   ]),
   "darwin-x64": Object.freeze([
     "darwin-universal-binary.tar.gz",
-    "dc7d897f27a887a9dea21bbd81381b9d9c92396fc035fd1191583b6667a90adf",
+    "914ce05575817d570f6bd568d17a28c6aac57e03ed4ee7c5b6938f45457395ab",
     Object.freeze([
       "antigravity-pet-darwin-universal",
       "antigravity-pet-macos",
@@ -34,7 +34,7 @@ const ASSETS = Object.freeze({
   ]),
   "win32-x64": Object.freeze([
     "win32-x64-binary.zip",
-    "80ee8e11a526f7c8969a95e572af25da5bb056b0060ece484d9c77d157197e55",
+    "be0bfcaffd8cfd02f7cd395da4d8e2e99017bc7d86179ea5d8f04fffb81bd578",
     Object.freeze([
       "antigravity-pet-win32-x64.exe",
       "antigravity-pet-windows.exe",
@@ -42,7 +42,7 @@ const ASSETS = Object.freeze({
   ]),
   "win32-arm64": Object.freeze([
     "win32-arm64-binary.zip",
-    "0380ec0f4e2ae11f93b93c6951da2aa29a8034ac450e936ecd3136a0257dc072",
+    "c442c5d8d4add57e472bf94868f0c36389ce9205c3311d27e485dfbd27a317a6",
     Object.freeze([
       "antigravity-pet-win32-arm64.exe",
       "antigravity-pet-windows.exe",
@@ -50,12 +50,12 @@ const ASSETS = Object.freeze({
   ]),
   "linux-x64": Object.freeze([
     "linux-x64-binary.tar.gz",
-    "ea807fbfd90f53dd6912b9b530fef1ff1bd457923ed902664ea313e0062fe36e",
+    "2fcec0f745ae4fd5106e8a78c04db569a014e7def2e1efdad6d2b7da3009af23",
     Object.freeze(["antigravity-pet-linux-x64", "antigravity-pet-linux"]),
   ]),
   "linux-arm64": Object.freeze([
     "linux-arm64-binary.tar.gz",
-    "09638bafcf3d71af7a10bd047f59c151a5d5f696fc091ebcd8642d7722b3fe4c",
+    "64c10938bc650a1e746dd0db946ee65c0feda737f114f0220ae9948d39a71bc4",
     Object.freeze(["antigravity-pet-linux-arm64", "antigravity-pet-linux"]),
   ]),
 });

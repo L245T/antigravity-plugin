@@ -1,7 +1,7 @@
 /* Expanded right workspace launcher: frosted search pill, single-row tile grid & section cards. */
 (() => {
   "use strict";
-  const VERSION = "1.0.11";
+  const VERSION = "1.0.13";
   globalThis.__AGRightPanel?.destroy();
 
   let enabled = globalThis.__AGPA_RIGHT_PANEL_ENABLED__ !== false;
@@ -29,11 +29,11 @@
   ].join(",");
 
   const SEARCH_PLACEHOLDER_RE =
-    /search\s+or\s+enter\s+a\s+url|搜索或输入网址|搜尋或輸入網址|enter\s+a\s+url/i;
+    /search\s+or\s+enter\s+a\s+url|搜索或输入\s*(?:网址|url)|搜尋或輸入\s*(?:網址|url)|enter\s+a\s+url/i;
   const SECTION_TITLE_RE =
-    /^(?:subagents?|子代理|background\s+tasks?|后台任务|背景任務|artifacts?|产物|制品|成品|side\s+questions?|侧边提问|側邊提問|goals?|目标|目標|documents?|文档|文件|links?|链接|連結|modified\s+files?|已修改文件|已修改檔案|uploads?|上传文件|上傳檔案|skills\s+used|已用技能|pull\s+requests?|拉取请求|拉取請求)$/i;
+    /^(?:subagents?|子代理|子智能体|background\s+tasks?|后台任务|背景任務|背景工作|artifacts?|产物|制品|成品|成果|side\s+questions?|侧边提问|側邊提問|分支问题|分支提問|支线提问|支線提問|goals?|目标|目標|documents?|文档|文件|links?|链接|連結|modified\s+files?|已修改的?文件|已修改的?檔案|uploads?|上传文件|已上传的文件|上傳檔案|上傳項目|skills\s+used|已用技能|pull\s+requests?|拉取请求|拉取請求|提取要求)$/i;
   const ACTION_LABEL_RE =
-    /^(?:review|审查|檢視變更|files?|文件|檔案|open\s+file|打开文件|開啟檔案|folders?|文件夹|資料夾|terminal|终端|終端機|browser|浏览器|瀏覽器|side\s+question|侧边提问|側邊提問|plugins?|插件|外掛)$/i;
+    /^(?:review|审查|審查|檢視變更|files?|文件|檔案|open\s+file|打开文件|開啟檔案|folders?|文件夹|資料夾|terminal|终端|終端機|browser|浏览器|瀏覽器|side\s+questions?|侧边提问|側邊提問|分支问题|分支提問|支线提问|支線提問|plugins?|插件|外掛(?:程式)?)$/i;
 
   const on = (target, event, handler, options) => {
     target.addEventListener(event, handler, options);
@@ -203,6 +203,21 @@
     [data-agpa-rl-tile="enhanced"]{
       transition: none !important;
     }
+  }
+  :root[data-agpa-battery-power-save="true"] [data-agpa-right-launcher="enhanced"]{
+    --agpa-rl-card-bg: var(--card, var(--background, #ffffff));
+    --agpa-rl-card-hover: var(--secondary, var(--card, #f4f4f5));
+  }
+  :root[data-agpa-battery-power-save="true"].dark [data-agpa-right-launcher="enhanced"],
+  :root[data-agpa-battery-power-save="true"][data-theme="dark"] [data-agpa-right-launcher="enhanced"]{
+    --agpa-rl-card-bg: var(--card, var(--background, #1c1c20));
+    --agpa-rl-card-hover: var(--secondary, var(--card, #26262b));
+  }
+  :root[data-agpa-battery-power-save="true"] [data-agpa-rl-search="enhanced"],
+  :root[data-agpa-battery-power-save="true"] [data-agpa-rl-tile="enhanced"]{
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    transition: none !important;
   }
   `;
   document.head.append(style);

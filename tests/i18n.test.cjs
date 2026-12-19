@@ -116,7 +116,7 @@ test('native-i18n translates newly inserted tooltip popups synchronously without
  };
  vm.createContext(context);vm.runInContext(nativeScript,context);
  observerCb([{type:'childList',target:{nodeType:1,closest:()=>null},addedNodes:[tooltipEl]}]);
- assert.equal(tooltipText.nodeValue,'Agent运行时无法更改权限');
+ assert.equal(tooltipText.nodeValue,'智能体正在运行时无法更改权限');
  assert.equal(scheduledTimers,0);
  context.__AGPANativeI18n.destroy();
 });
@@ -213,19 +213,19 @@ test('native-i18n localizes main-pane step summaries, diff bar, timestamps, plac
  assert.equal(mainNodes[6].nodeValue,'Review');
  assert.equal(mainNodes[7].nodeValue,'3/4步 · 1项失败 · 1项跳过');
  assert.equal(mainNodes[8].nodeValue,'浏览产物、运行命令、编辑文件');
- assert.equal(composer.getAttribute('placeholder'),'随便问点什么，输入@引用内容，输入/执行命令');
+ assert.equal(composer.getAttribute('placeholder'),'随时提问，@ 可提及，/ 可执行操作');
 
  lang='zh-TW';listener();
  assert.equal(chromeNodes[1].nodeValue,'介面版面配置');
  assert.equal(mainNodes[0].nodeValue,'已變更5個檔案');
- assert.equal(mainNodes[1].nodeValue,'檢視變更');
+ assert.equal(mainNodes[1].nodeValue,'審查');
  assert.equal(mainNodes[2].nodeValue,'5分鐘前');
  assert.equal(mainNodes[3].nodeValue,'耗時6分鐘');
  assert.equal(mainNodes[4].nodeValue,'4/4步驟');
  assert.equal(mainNodes[5].nodeValue,'瀏覽檔案、執行指令、編輯檔案');
  assert.equal(mainNodes[7].nodeValue,'3/4步驟 · 1項失敗 · 1項略過');
  assert.equal(mainNodes[8].nodeValue,'瀏覽成品、執行指令、編輯檔案');
- assert.equal(composer.getAttribute('placeholder'),'輸入任何問題，輸入@提及內容，輸入/執行動作');
+ assert.equal(composer.getAttribute('placeholder'),'歡迎提問，輸入@ 可提及，輸入/ 可執行動作');
 
  lang='en';listener();
  assert.equal(mainNodes[0].nodeValue,'5 files changed');
@@ -310,25 +310,25 @@ test('native-i18n translates step actions, live thinking timers synchronously, B
  assert.equal(stepNodes[6].nodeValue,'处理中2分5秒');
  assert.equal(stepNodes[7].nodeValue,'Searched iOS 26 in prose');
  assert.equal(stepNodes[8].nodeValue,'选择模型');
- assert.equal(stepNodes[9].nodeValue,'未归属项目');
+ assert.equal(stepNodes[9].nodeValue,'不在项目中');
  assert.equal(stepNodes[10].nodeValue,'更新于20:37');
- assert.equal(stepNodes[11].nodeValue,'标为未读');
- assert.equal(stepNodes[12].nodeValue,'向右分屏');
+ assert.equal(stepNodes[11].nodeValue,'标记为未读');
+ assert.equal(stepNodes[12].nodeValue,'向右拆分');
  assert.equal(stepNodes[13].nodeValue,'模型');
  assert.equal(stepNodes[14].nodeValue,'升级');
  assert.equal(stepNodes[15].nodeValue,'Gemini 4 Neon');
  assert.equal(stepNodes[16].nodeValue,'专为高速高效的执行任务打造');
  assert.equal(stepNodes[17].nodeValue,'应对最复杂、长周期的深度任务');
  assert.equal(stepNodes[18].nodeValue,'引用');
- assert.equal(stepNodes[19].nodeValue,'侧边提问');
+ assert.equal(stepNodes[19].nodeValue,'支线提问');
  assert.equal(stepNodes[20].nodeValue,'排队消息');
- assert.equal(stepNodes[21].nodeValue,'将在Agent完成当前任务后发送');
+ assert.equal(stepNodes[21].nodeValue,'智能体完成工作后发送');
  assert.equal(stepNodes[22].nodeValue,'对话名称');
  assert.equal(stepNodes[23].nodeValue,'对话ID');
  assert.equal(stepNodes[24].nodeValue,'显示选项');
  assert.equal(stepNodes[25].nodeValue,'分组方式');
- assert.equal(stepNodes[26].nodeValue,'对话排序');
- assert.equal(stepNodes[27].nodeValue,'仅已归档');
+ assert.equal(stepNodes[26].nodeValue,'排序对话');
+ assert.equal(stepNodes[27].nodeValue,'仅限已归档');
  assert.equal(stepNodes[28].nodeValue,'管理Antigravity应用设置。');
  assert.equal(stepNodes[29].nodeValue,'高级设置');
  assert.equal(stepNodes[30].nodeValue,'核查商业收入表已完成');
@@ -440,23 +440,23 @@ test('native-i18n translates Appearance Seasonal touches and General Cloud/Open 
   },
  };
  vm.createContext(context);vm.runInContext(nativeScript,context);
- assert.equal(nodes[0].nodeValue,'节日点缀');
- assert.equal(nodes[1].nodeValue,'至1月1日的节日细节装饰');
- assert.equal(nodes[2].nodeValue,'至2月14日的节日细节装饰');
+ assert.equal(nodes[0].nodeValue,'季节性点缀');
+ assert.equal(nodes[1].nodeValue,'截至1月1日的节日小细节');
+ assert.equal(nodes[2].nodeValue,'截至2月14日的节日小细节');
  assert.equal(nodes[3].nodeValue,'配置Agent在本机与云端对话中可执行的操作。');
  assert.equal(nodes[4].nodeValue,'云端');
  assert.equal(nodes[5].nodeValue,'控制云端对话中的操作权限。');
- assert.equal(nodes[6].nodeValue,'修改文件、终端和MCP工具的操作权限。');
+ assert.equal(nodes[6].nodeValue,'修改文件、终端和MCP工具的权限。');
  assert.equal(nodes[7].nodeValue,'打开');
  assert.equal(nodes[8].nodeValue,'为云端环境配置全局网络密钥与环境变量。');
  assert.equal(nodes[9].nodeValue,'网络密钥');
  assert.equal(nodes[10].nodeValue,'+ 添加密钥');
- assert.equal(nodes[11].nodeValue,'绝不会暴露在环境内部，仅在访问允许的主机时由代理自动注入。');
- assert.equal(nodes[12].nodeValue,'尚未保存全局网络密钥。');
+ assert.equal(nodes[11].nodeValue,'绝不会在您的环境中暴露。仅在向允许的主机发送请求时由代理注入。');
+ assert.equal(nodes[12].nodeValue,'尚未保存任何全局网络密钥。');
  assert.equal(nodes[13].nodeValue,'环境变量');
  assert.equal(nodes[14].nodeValue,'+ 添加变量');
- assert.equal(nodes[15].nodeValue,'在环境内部直接可用，环境中运行的代码可直接读取这些值。');
- assert.equal(nodes[16].nodeValue,'尚未保存全局环境变量。');
+ assert.equal(nodes[15].nodeValue,'可直接在您的环境中使用。在环境中运行的代码可以读取这些值。');
+ assert.equal(nodes[16].nodeValue,'尚未保存任何全局环境变量。');
  assert.equal(nodes[17].nodeValue,'已用90%');
  assert.equal(nodes[18].nodeValue,'已使用460.6K/512K个Token');
  assert.equal(nodes[19].nodeValue,'指令和工具');
@@ -466,13 +466,13 @@ test('native-i18n translates Appearance Seasonal touches and General Cloud/Open 
 
  lang='zh-TW';
  onLangChange();
- assert.equal(nodes[0].nodeValue,'節日點綴');
- assert.equal(nodes[1].nodeValue,'至1月1日的節日細節裝飾');
- assert.equal(nodes[2].nodeValue,'至2月14日的節日細節裝飾');
+ assert.equal(nodes[0].nodeValue,'節慶點綴');
+ assert.equal(nodes[1].nodeValue,'節慶小裝飾 (至1月1日止)');
+ assert.equal(nodes[2].nodeValue,'節慶小裝飾 (至2月14日止)');
  assert.equal(nodes[4].nodeValue,'雲端');
  assert.equal(nodes[7].nodeValue,'開啟');
- assert.equal(nodes[9].nodeValue,'網路金鑰');
- assert.equal(nodes[10].nodeValue,'+ 新增金鑰');
+ assert.equal(nodes[9].nodeValue,'網路密鑰');
+ assert.equal(nodes[10].nodeValue,'+ 新增密鑰');
  assert.equal(nodes[13].nodeValue,'環境變數');
  assert.equal(nodes[14].nodeValue,'+ 新增變數');
  context.__AGPANativeI18n.destroy();
@@ -497,7 +497,8 @@ test('native-i18n translates 2.40.1 idle-status-text running counts, timers, jus
  assert.equal(nativeLocales.zh['Guided model selection'], '引导式模型选择');
  assert.equal(nativeLocales['zh-TW']['Guided model selection'], '引導式模型選擇');
  assert.equal(nativeLocales.zh['Cancel Task'], '取消任务');
- assert.equal(nativeLocales.zh['No background tasks'], '无后台任务');
+ assert.equal(nativeLocales.zh['No background tasks'], '暂无后台任务');
+ assert.equal(nativeLocales['zh-TW']['No background tasks'], '沒有背景工作');
  assert.equal(nativeLocales.zh['just now'], '刚刚');
  assert.equal(nativeLocales['zh-TW']['just now'], '剛剛');
 
@@ -582,4 +583,219 @@ test('native-i18n translates 2.40.1 idle-status-text running counts, timers, jus
  assert.equal(nodes[7].nodeValue, '剛剛');
 
  context.__AGPANativeI18n.destroy();
+});
+
+test('native-i18n yields when Antigravity 2.41.1 official enable-i18n already localizes the page and skips pet page', () => {
+ const nativeLocales = JSON.parse(fs.readFileSync(path.join(__dirname, '../common/native-locales.json'), 'utf8'));
+ const nativeScript = fs.readFileSync(path.join(__dirname, '../common/native-i18n.js'), 'utf8');
+ assert.ok(nativeScript.includes('[data-agpa-pet-page]'), 'pet settings page is protected by SKIP_SELECTOR');
+
+ const textNode = { nodeType: 3, nodeValue: 'Settings', parentElement: null };
+ const dialog = { nodeType: 1, closest: sel => (sel.includes('[role=dialog]') ? dialog : null) };
+ textNode.parentElement = dialog;
+ const docEl = { lang: 'zh-CN' };
+ let langObserverCb = null;
+ const context = {
+  document: {
+   documentElement: docEl,
+   body: { nodeType: 1 },
+   querySelectorAll: sel => (sel.includes('placeholder') ? [] : [dialog]),
+   createTreeWalker: () => {
+    let done = false;
+    return { nextNode: () => (done ? null : ((done = true), textNode)) };
+   }
+  },
+  NodeFilter: { SHOW_TEXT: 4 },
+  WeakRef,
+  setTimeout: () => 1,
+  clearTimeout: () => {},
+  MutationObserver: class {
+   constructor(cb) { this.cb = cb; }
+   observe(target) { if (target === docEl) langObserverCb = this.cb; }
+   disconnect() {}
+  },
+  __AGPA_NATIVE_TRANSLATIONS__: nativeLocales,
+  __AGPAI18n: { get language() { return 'zh'; }, subscribe: () => () => {} }
+ };
+ context.globalThis = context;
+ vm.createContext(context);
+ vm.runInContext(nativeScript, context);
+
+ // Official zh-CN active -> plugin native-i18n yields and leaves text untouched
+ assert.equal(textNode.nodeValue, 'Settings');
+
+ // If host switches back to English, native-i18n automatically resumes
+ docEl.lang = 'en';
+ langObserverCb?.();
+ assert.equal(textNode.nodeValue, '设置');
+
+ // Switching host back to zh-CN restores cleanly
+ docEl.lang = 'zh-CN';
+ langObserverCb?.();
+ assert.equal(textNode.nodeValue, 'Settings');
+
+ context.__AGPANativeI18n.destroy();
+});
+
+test('native-i18n covers merged official 2.41.1 static and dynamic UI strings across zh and zh-TW', () => {
+ const nativeLocales = JSON.parse(fs.readFileSync(path.join(__dirname, '../common/native-locales.json'), 'utf8'));
+ const nativeScript = fs.readFileSync(path.join(__dirname, '../common/native-i18n.js'), 'utf8');
+ assert.ok(Object.keys(nativeLocales.zh).length >= 4000, 'merged official static dictionary has 4000+ entries');
+ assert.equal(nativeLocales.zh['Subagents'], '子智能体');
+ assert.equal(nativeLocales.zh['Copied to clipboard'], '已复制到剪贴板');
+ assert.equal(nativeLocales['zh-TW']['Copied to clipboard'], '已複製到剪貼簿');
+
+ let lang = 'zh';
+ let onLangChange = () => {};
+ const samples = [
+  '+3 more',
+  'Show more (12)',
+  'Generation Steps (4)',
+  'Open Subagent: Codebase Researcher',
+  'Using browser (12s)',
+  'Voice speed, 1.2x',
+  'Side question failed: timeout',
+  'Allowed in antigravity-plugin',
+  'Copied to clipboard',
+  'Needs attention',
+ ];
+ const nodes = samples.map(text => {
+  const t = { nodeType: 3, nodeValue: text, parentElement: null };
+  t.parentElement = {
+   nodeType: 1,
+   closest: () => null,
+  };
+  return t;
+ });
+ const context = {
+  document: {
+   body: { nodeType: 1 },
+   querySelectorAll: () => [],
+   createTreeWalker: () => {
+    let i = 0;
+    return { nextNode: () => nodes[i++] || null };
+   },
+  },
+  NodeFilter: { SHOW_TEXT: 4 },
+  WeakRef,
+  setTimeout: () => 1,
+  clearTimeout: () => {},
+  MutationObserver: class { observe() {} disconnect() {} },
+  __AGPA_NATIVE_TRANSLATIONS__: nativeLocales,
+  __AGPAI18n: {
+   get language() { return lang; },
+   subscribe: fn => { onLangChange = fn; return () => {}; },
+  },
+ };
+ context.globalThis = context;
+ vm.createContext(context);
+ vm.runInContext(nativeScript, context);
+
+ assert.equal(nodes[0].nodeValue, '还有3项');
+ assert.equal(nodes[1].nodeValue, '显示更多（12项）');
+ assert.equal(nodes[2].nodeValue, '生成步骤（4步）');
+ assert.equal(nodes[3].nodeValue, '打开子智能体：Codebase Researcher');
+ assert.equal(nodes[4].nodeValue, '正在使用浏览器（12秒）');
+ assert.equal(nodes[5].nodeValue, '语速：1.2x');
+ assert.equal(nodes[6].nodeValue, '支线提问失败：timeout');
+ assert.equal(nodes[7].nodeValue, '在antigravity-plugin中允许');
+ assert.equal(nodes[8].nodeValue, '已复制到剪贴板');
+ assert.equal(nodes[9].nodeValue, '需要您处理');
+
+ lang = 'zh-TW';
+ onLangChange();
+ assert.equal(nodes[0].nodeValue, '還有3個');
+ assert.equal(nodes[2].nodeValue, '生成步驟(4)');
+ assert.equal(nodes[3].nodeValue, '開啟子代理：Codebase Researcher');
+ assert.equal(nodes[4].nodeValue, '正在使用瀏覽器(12秒)');
+ assert.equal(nodes[5].nodeValue, '語音速度：1.2x');
+ assert.equal(nodes[8].nodeValue, '已複製到剪貼簿');
+
+ context.__AGPANativeI18n.destroy();
+});
+
+test('native-i18n covers Antigravity 2.42.0 new static & dynamic UI strings across zh and zh-TW', () => {
+ const nativeLocales = JSON.parse(fs.readFileSync(path.join(__dirname, '../common/native-locales.json'), 'utf8'));
+ const nativeScript = fs.readFileSync(path.join(__dirname, '../common/native-i18n.js'), 'utf8');
+ assert.equal(nativeLocales.zh['Stop & send'], '停止并发送');
+ assert.equal(nativeLocales['zh-TW']['Stop & send'], '停止並傳送');
+ assert.equal(nativeLocales.zh['Models & Usage'], '模型与用量');
+ assert.equal(nativeLocales.zh['Native audio dictation'], '原生音频听写');
+
+ let lang = 'zh';
+ let onLangChange = () => {};
+ const samples = [
+  'Stop & send',
+  'Using computer (12s)',
+  'Using computer · Thinking (5s)…',
+  'Using computer · Safari · Thinking (8s)…',
+  'Updated 3 plugins',
+  '2 auto-updated',
+  'Zoom 125%, reset to fit',
+  'Expires in 5m',
+  'Zipping docs…',
+ ];
+ const nodes = samples.map(text => {
+  const t = { nodeType: 3, nodeValue: text, parentElement: null };
+  t.parentElement = { nodeType: 1, closest: () => null };
+  return t;
+ });
+ const context = {
+  document: {
+   body: { nodeType: 1 },
+   querySelectorAll: () => [],
+   createTreeWalker: () => {
+    let i = 0;
+    return { nextNode: () => nodes[i++] || null };
+   },
+  },
+  NodeFilter: { SHOW_TEXT: 4 },
+  WeakRef,
+  setTimeout: () => 1,
+  clearTimeout: () => {},
+  MutationObserver: class { observe() {} disconnect() {} },
+  __AGPA_NATIVE_TRANSLATIONS__: nativeLocales,
+  __AGPAI18n: {
+   get language() { return lang; },
+   subscribe: fn => { onLangChange = fn; return () => {}; },
+  },
+ };
+ context.globalThis = context;
+ vm.createContext(context);
+ vm.runInContext(nativeScript, context);
+
+ assert.equal(nodes[0].nodeValue, '停止并发送');
+ assert.equal(nodes[1].nodeValue, '正在使用电脑（12秒）');
+ assert.equal(nodes[2].nodeValue, '正在使用电脑 · 思考中（5秒）…');
+ assert.equal(nodes[3].nodeValue, '正在使用电脑 · Safari · 思考中（8秒）…');
+ assert.equal(nodes[4].nodeValue, '已更新3个插件');
+ assert.equal(nodes[5].nodeValue, '2个已自动更新');
+ assert.equal(nodes[6].nodeValue, '缩放125%，重置为适合窗口');
+ assert.equal(nodes[7].nodeValue, '5m后过期');
+ assert.equal(nodes[8].nodeValue, '正在压缩docs…');
+
+ lang = 'zh-TW';
+ onLangChange();
+ assert.equal(nodes[0].nodeValue, '停止並傳送');
+ assert.equal(nodes[1].nodeValue, '正在使用電腦(12秒)');
+ assert.equal(nodes[4].nodeValue, '已更新3個外掛程式');
+
+ context.__AGPANativeI18n.destroy();
+});
+
+test('Helium tooltips and multi-language planning/pet localization cover all 8 languages', () => {
+ const nativeLocales = JSON.parse(fs.readFileSync(path.join(__dirname, '../common/native-locales.json'), 'utf8'));
+ assert.equal(nativeLocales.zh['The precursor to Helium for speed and efficiency'], 'Helium的前代高速高效模型');
+ assert.equal(nativeLocales['zh-TW']['The precursor to Helium for speed and efficiency'], 'Helium的前代高速高效模型');
+ assert.ok(nativeLocales.zh['Carbon that may offload routine steps to Helium. Same Carbon-level quality, fewer tokens used.']);
+ assert.ok(nativeLocales.zh['Neon that may offload routine steps to Helium. Same Neon-level quality, fewer tokens used.']);
+
+ const planning = require('../common/planning-language-rule.cjs');
+ const petBridge = require('../common/pet-bridge.cjs');
+ for (const lang of ['zh', 'zh-TW', 'en', 'ja', 'fr', 'de', 'es', 'it']) {
+  assert.ok(planning.INSTRUCTIONS[lang], `missing planning rule for ${lang}`);
+  assert.ok(planning.TITLE_INSTRUCTIONS[lang], `missing title rule for ${lang}`);
+  assert.equal(petBridge.normalizePetLocale(lang), lang);
+  assert.ok(petBridge.formatMultiWindowBubble('celebrate', 'Demo', '', lang).includes('Demo'));
+ }
 });

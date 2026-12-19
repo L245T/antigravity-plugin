@@ -1,36 +1,50 @@
 <p align="center">
-  <a href="../CONTEXT_BUDGET.md">简体中文</a> · <strong>English</strong> · <a href="../zh-TW/CONTEXT_BUDGET.md">繁體中文</a>
+  <a href="../CONTEXT_BUDGET.md">简体中文</a> · <strong>English</strong> · <a href="../zh-TW/CONTEXT_BUDGET.md">繁體中文</a> · <a href="../ja/CONTEXT_BUDGET.md">日本語</a> · <a href="../ko/CONTEXT_BUDGET.md">한국어</a> · <a href="../es/CONTEXT_BUDGET.md">Español</a> · <a href="../fr/CONTEXT_BUDGET.md">Français</a> · <a href="../de/CONTEXT_BUDGET.md">Deutsch</a>
 </p>
 
-# 🧭 Context window
+# Context Window & Token Budget
 
-The ring-only Context Window indicator (neutral gray `< 70%`, yellow/amber warning `70%–89%`, red saturation `≥ 90%`) and adjacent neutral `0–110 tok/s` dynamic speedometer sit in the composer's left status group. Both stay hidden in new chats until conversation data is available. Hover the ring for a quick utilization preview, or click it for the flat breakdown of instructions, tools, conversation, cache hit bar, input/output counters, inline compaction markers (`#turn` jump chips), and one-click `/compact` insertion. Click the speed pill (which anchors 3-second live sampling to the active tail turn while ignoring virtualized scroll-up mounts and thinking-timer ticks, and auto-refreshes local transcripts mid-turn) to open the **Session stats** popover with a **full-history horizontally scrollable per-turn throughput sparkline** (`#1..#N` matching exact conversation turns, with a 2×2 header displaying `#turn`, `tok/s`, the real backend routed model ID such as `gemini-4-neon-r`, and full timestamp). In addition, an exact 1-based conversation turn badge (such as `#75`) is shown next to the timestamp in every assistant response toolbar, including virtualized long chats (visible regardless of the override toggle).
+Two live readouts sit in the bottom-left area of the composer bar: a context usage ring (gray `<70%`, yellow `70%–89%`, red `≥90%`) and a `tok/s` live throughput meter beside it. Both stay hidden on empty new chats and appear once data is available.
 
-## 🔎 Native context integration & per-model limit auto-calibration
+- **Hover the ring**: Quick readout of the current percentage and token count.
+- **Click the ring**: Opens the breakdown popover showing system prompt/tool overhead, conversation usage, remaining budget, cache hit rate, jump chips for compaction turns (`#N`), and a one-click button that inserts `/compact` into the composer draft (without auto-sending).
+- **Click the throughput meter**: Computes live output speed over a 3-second rolling window for the active tail turn (filtering out scroll-back noise and timer jitter). Clicking opens a horizontally scrollable per-turn throughput chart for the whole session, along with the actual backend routed model ID (such as `gemini-4-neon-r`) and timestamps.
+- **Per-reply turn numbers**: Displays the exact turn index (e.g., `#75`) next to each assistant reply timestamp. Works with virtualized long threads and stays visible regardless of the native context takeover toggle.
 
-Under **Settings → Appearance → Conversation layout**, an **Override native context indicator** toggle sits directly below Antigravity's native **Context and quota indicator** (enabled by default):
+<table width="100%">
+  <tr>
+    <td width="50%" align="center" valign="top"><img src="../images/context-window.png" width="290" alt="Context window breakdown popover" /><br /><sub>Context window breakdown</sub></td>
+    <td width="50%" align="center" valign="top"><img src="../images/session-stats.png" width="290" alt="Session stats and live throughput chart" /><br /><sub>Session stats and live throughput</sub></td>
+  </tr>
+</table>
 
-- **When enabled**: Reads Antigravity's live `ContextWindowUsage`, `TrajectoriesContextProvider`, and Redux `clientModelConfigs` (`contextWindowOptions`) data, auto-calibrating per-model and per-effort context ceilings (including `Gemini 4 Neon High = 512K`, `Argon / Carbon / Hydrogen = 512K`, etc.) on startup, conversation switch, and model/effort switch, while hiding the duplicate native icon.
-- **When disabled**: Yields immediately to Antigravity's native `context-usage-indicator` and popup while keeping the response toolbar `#N` turn badges visible.
-- No rollout flags or account preferences are changed.
+## Native Telemetry Takeover & Limit Calibration
 
-The fallback uses the latest available transcript API counters and local estimates. Model capacities inferred from labels and locally estimated system/tool/rule components are approximate; they are not a guarantee of the host's active context. Cache counters are not counted twice. Unknown breakdown categories remain unavailable instead of being invented.
+Under **Settings → Appearance → Advanced → Conversation layout**, directly below the stock "Context and quota indicator", the plugin adds **Take over native context indicator** (enabled by default):
 
-For models with a documented or observed compaction limit, the fallback ring shows progress toward that limit. The click panel shows the tokens remaining before compaction and the estimated model capacity. For other models, the ring uses the estimated model capacity. The threshold is an estimate and can vary with the host version or configuration.
+- **When enabled**: Reads Antigravity's native `ContextWindowUsage`, `TrajectoriesContextProvider`, and Redux `clientModelConfigs` live telemetry directly, calibrates limits per model and thinking tier (supporting both legacy names and newer names like `Gemini Neon`, `Gemini Helium`, `Carbon`, and `Hydrogen`), and hides the duplicate stock icon. The **Model health timeline** in the 53-week usage dashboard also tracks newly available models automatically.
+- **When disabled**: Hides the plugin ring immediately and hands the slot back to the stock `context-usage-indicator` (per-reply `#N` turn indices remain active).
+- Never modifies official feature flags or account settings.
 
-The estimated compaction threshold is **512,000 tokens** for Gemini 4 Argon, Carbon and Hydrogen, following the [November 16 Antigravity announcement](https://x.com/_mohansolo/status/2122119826575646918). The fallback estimates **256,000 tokens** for Gemini 3.8 Flash, [Claude Opus and Sonnet 5.5](https://github.com/AGI-is-going-to-arrive/Antigravity-Context-Window-Monitor/releases/tag/v1.16.18) and the [named Orchestrator variants](https://github.com/AGI-is-going-to-arrive/Antigravity-Context-Window-Monitor/releases/tag/v1.17.1), based on earlier IDE catalog observations.
+When live native telemetry is unavailable, fallback estimation follows these rules:
 
-Google documents a [1 million-token model capacity for Gemini 4 Neon](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/). The fallback uses that capacity until an Antigravity compaction threshold for Neon is verified.
+- Model capacities and system-prompt/tool overheads inferred from model names are approximations;
+- Cached tokens are never double-counted;
+- Missing instruction stats are labeled unavailable instead of fabricated as `0`.
 
-## ⚙️ Implementation
+For models with a known compaction threshold, the ring tracks progress toward compaction while the popover shows both remaining headroom before compaction and the estimated total model context; other models measure against total capacity:
 
-- `common/transcript-reader.cjs` reads bounded, regular local transcript files and decodes per-step routed backend model IDs plus official `time_to_first_token` / `streaming_duration` timing read-only via built-in `node:sqlite` from `~/.gemini/antigravity/conversations/<uuid>.db` (`gen_metadata`). It keeps the latest input/cache/output counters, accurate pure-text and final-reply throughput, full-history per-turn throughput series, and aggregate text/image totals, caches unchanged files, and never scrolls the conversation.
-- `common/context-budget.cjs` maintains global conversation statistics and calibration. It ignores legacy per-turn telemetry when hydrating or restoring state.
-- `common/context-budget.js` renders the compact global ring and its popup, including keyboard dismissal, accessible labeling and viewport clamping. It does not decorate individual responses.
-- The daemon rejects transcript requests while the plugin is disabled or busy. Controller teardown removes injected elements and listeners without changing native controls.
+- **Gemini Argon / Carbon / Hydrogen**: Estimated compaction threshold of **512,000 tokens** (see [official Antigravity post](https://x.com/_mohansolo/status/2122119826575646918)).
+- **Gemini 3.8 Flash, Claude Opus / Sonnet 5.5, and select Orchestrator models**: Estimated at **256,000 tokens** based on historical catalog observations.
+- **Gemini Neon**: Officially published capacity is **[1M tokens](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/)**; fallback views display 1M until a dedicated compaction threshold is documented.
 
-An optional **Compact context** action prepares `/compact` in the native editor; it does not send the command automatically. Local estimates and cached statistics remain local. Original transcripts are read-only.
+## Implementation
 
-## ✅ Verification
+- `common/transcript-reader.cjs`: Read-only, bounded reader for local conversation transcripts (falls back gracefully on 32MB+ threads so long sessions don't lose throughput metrics) and read-only SQLite access via built-in `node:sqlite` to `gen_metadata` in `~/.gemini/antigravity/conversations/<uuid>.db` (actual routed model ID, `time_to_first_token`, `streaming_duration`). Unchanged files hit cache; the reader never scrolls the UI.
+- `common/context-budget.cjs`: Maintains global conversation counters and dual-anchor calibration while discarding legacy per-turn telemetry.
+- `common/context-budget.js`: Renders the ring and breakdown popover with `Esc` dismissal and viewport boundary clamping.
+- The helper daemon refuses transcript reads while disabled or busy, and teardown removes all injected DOM nodes and listeners cleanly.
 
-Regression checks cover global counter preservation, legacy per-turn data removal, empty-chat visibility, native context handoff, the position before the model selector, popup breakdowns and responsive placement. Linux is verified interactively; browser fixtures do not constitute a Windows OS test.
+## Test Coverage
+
+Regression tests cover global counter retention, legacy telemetry discard, hiding on empty chats, yielding to the stock indicator, composer placement, breakdown rendering, compaction turn chips, and viewport-aware popover positioning.

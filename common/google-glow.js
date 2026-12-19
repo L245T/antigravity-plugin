@@ -1,7 +1,7 @@
 /* Precision hover & active-state outward-radiance SVG comet glow engine (zero MutationObserver). */
 (() => {
   "use strict";
-  const VERSION = "1.0.4";
+  const VERSION = "1.0.7";
   let powerSaveEnabled = globalThis.__AGPA_BATTERY_POWER_SAVE__ !== false;
   let powerOnBattery = globalThis.__AGPA_POWER_STATE__?.onBattery === true;
   delete globalThis.__AGPA_BATTERY_POWER_SAVE__;
@@ -19,7 +19,9 @@
   const SVG_NS = "http://www.w3.org/2000/svg";
   const HOVER_DELAY_MS = 300;
   const BURST_MS = 1050;
-  const FADE_MS = 260;
+  const FADE_MS = 320;
+  const POWER_SAVE_FADE_MS = 550;
+  const POWER_SAVE_TOTAL_MS = BURST_MS + POWER_SAVE_FADE_MS;
   const TARGETS = [
     {
       selector: ".agpa-app-switch",
@@ -36,6 +38,8 @@
   let stopped = false;
   let maskSeq = 0;
   let syncRaf = 0;
+  let trackRaf = 0;
+  const lastPointer = { x: 0, y: 0, tracked: false };
   const active = new Map();
   const persistentHosts = new Map();
   const pendingHoverTimers = new Map();
@@ -49,17 +53,8 @@
             const host = item.target;
             const entry = active.get(host);
             if (!entry) continue;
-            const prevW = entry.lastW;
-            const prevH = entry.lastH;
-            if (!syncGeometry(host, entry)) continue;
-            if (
-              prevW > 0 &&
-              prevH > 0 &&
-              (Math.abs(entry.lastW - prevW) > 0.5 ||
-                Math.abs(entry.lastH - prevH) > 0.5)
-            ) {
-              restartSweep(host, entry);
-            }
+            // pathLength="100" scales stroke-dashoffset smoothly across size changes without restarting animation
+            syncGeometry(host, entry);
           }
         })
       : null;
@@ -68,7 +63,7 @@
   style.id = "agpa-google-glow-styles";
   style.textContent = `
     :root {
-      --agpa-comet-accent: var(--primary, #2563eb);
+      --agpa-comet-accent: var(--primary, #2f75c3);
       --agpa-comet-line-op: 0.94;
       --agpa-comet-halo-op: 0.62;
       --agpa-comet-plume-op: 0.44;
@@ -78,10 +73,11 @@
       --agpa-comet-halo-blur: 6px;
       --agpa-comet-plume-blur: 15px;
       --agpa-comet-burst-dur: 1050ms;
+      --agpa-comet-powersave-dur: ${POWER_SAVE_TOTAL_MS}ms;
       --agpa-comet-cruise-dur: 3800ms;
     }
     :is(:root.dark, :root[data-theme="dark"], body.theme-dark) {
-      --agpa-comet-accent: var(--primary, #60a5fa);
+      --agpa-comet-accent: var(--primary, #2f71e3);
       --agpa-comet-line-op: 1;
       --agpa-comet-halo-op: 0.78;
       --agpa-comet-plume-op: 0.56;
@@ -92,19 +88,19 @@
       --agpa-comet-plume-blur: 17px;
     }
     .agpa-comet-stop-accent-start {
-      stop-color: color-mix(in srgb, var(--agpa-comet-accent) 78%, #ffffff);
+      stop-color: color-mix(in srgb, var(--primary, var(--agpa-comet-accent, #2f75c3)) 78%, #ffffff);
     }
     .agpa-comet-stop-accent-mid {
-      stop-color: var(--agpa-comet-accent);
+      stop-color: var(--primary, var(--agpa-comet-accent, #2f75c3));
     }
     .agpa-comet-stop-accent-end {
-      stop-color: color-mix(in srgb, var(--agpa-comet-accent) 60%, #ffffff);
+      stop-color: color-mix(in srgb, var(--primary, var(--agpa-comet-accent, #2f75c3)) 60%, #ffffff);
     }
     :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-comet-stop-accent-start {
-      stop-color: color-mix(in srgb, var(--agpa-comet-accent) 86%, #ffffff);
+      stop-color: color-mix(in srgb, var(--primary, var(--agpa-comet-accent, #2f71e3)) 86%, #ffffff);
     }
     :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-comet-stop-accent-end {
-      stop-color: color-mix(in srgb, var(--agpa-comet-accent) 70%, #ffffff);
+      stop-color: color-mix(in srgb, var(--primary, var(--agpa-comet-accent, #2f71e3)) 70%, #ffffff);
     }
     #agpa-google-glow-layer {
       position: fixed;
@@ -125,7 +121,10 @@
       pointer-events: none;
       overflow: visible;
       opacity: 0;
-      transition: opacity 240ms ease;
+      transition: opacity ${FADE_MS}ms ease-out;
+    }
+    :root[data-agpa-glow-power-save="true"] .agpa-comet-svg {
+      transition: opacity ${POWER_SAVE_FADE_MS}ms ease-out;
     }
     .agpa-comet-svg.is-active {
       opacity: 1;
@@ -158,6 +157,10 @@
       from { stroke-dashoffset: 28; }
       to { stroke-dashoffset: -72; }
     }
+    @keyframes agpa-svg-comet-power-save {
+      from { stroke-dashoffset: 28; }
+      to { stroke-dashoffset: -106; }
+    }
     @keyframes agpa-svg-comet-cruise {
       from { stroke-dashoffset: -72; }
       to { stroke-dashoffset: -172; }
@@ -172,11 +175,11 @@
     :root[data-agpa-glow-power-save="true"] .agpa-comet-svg.is-running .agpa-comet-line,
     :root[data-agpa-glow-power-save="true"] .agpa-comet-svg.is-running .agpa-comet-halo,
     :root[data-agpa-glow-power-save="true"] .agpa-comet-svg.is-running .agpa-comet-plume {
-      animation: agpa-svg-comet-burst var(--agpa-comet-burst-dur) cubic-bezier(0.22, 0.82, 0.44, 0.845) 1 forwards;
+      animation: agpa-svg-comet-power-save var(--agpa-comet-powersave-dur) cubic-bezier(0.18, 0.74, 0.46, 0.91) 1 forwards;
     }
     @keyframes agpa-click-ring-pulse {
-      0% { box-shadow: 0 0 0 0 rgba(66, 133, 244, 0.45); }
-      45% { box-shadow: 0 0 0 4px rgba(66, 133, 244, 0.22), 0 0 14px 1px rgba(56, 189, 248, 0.18); }
+      0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary, #2f75c3) 45%, transparent); }
+      45% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary, #2f75c3) 22%, transparent), 0 0 14px 1px color-mix(in srgb, var(--primary, #2f75c3) 18%, transparent); }
       100% { box-shadow: 0 0 0 9px transparent, 0 0 18px 4px transparent; }
     }
     .agpa-glow-pulsing {
@@ -263,6 +266,109 @@
     if (id && typeof clearTimeout === "function") clearTimeout(id);
   }
 
+  function stopTrackLoop() {
+    if (trackRaf && typeof globalThis.cancelAnimationFrame === "function") {
+      globalThis.cancelAnimationFrame(trackRaf);
+    }
+    trackRaf = 0;
+  }
+
+  function isRealDomElement(node) {
+    return (
+      typeof globalThis.Element === "function" &&
+      node instanceof globalThis.Element
+    );
+  }
+
+  function recordPointer(event) {
+    if (
+      event &&
+      typeof event.clientX === "number" &&
+      typeof event.clientY === "number" &&
+      Number.isFinite(event.clientX) &&
+      Number.isFinite(event.clientY)
+    ) {
+      lastPointer.x = event.clientX;
+      lastPointer.y = event.clientY;
+      lastPointer.tracked = true;
+    }
+  }
+
+  function isHostStillHovered(host, rect) {
+    if (!host?.isConnected) return false;
+    if (lastPointer.tracked) {
+      const r = rect || host.getBoundingClientRect?.();
+      if (r && r.width > 0 && r.height > 0) {
+        const right = typeof r.right === "number" ? r.right : r.left + r.width;
+        const bottom = typeof r.bottom === "number" ? r.bottom : r.top + r.height;
+        return (
+          lastPointer.x >= r.left - 1 &&
+          lastPointer.x <= right + 1 &&
+          lastPointer.y >= r.top - 1 &&
+          lastPointer.y <= bottom + 1
+        );
+      }
+    }
+    if (isRealDomElement(host)) {
+      return Boolean(host.matches?.(":hover"));
+    }
+    return true;
+  }
+
+  function syncActivePositions() {
+    if (stopped || !active.size) return;
+    for (const [host, entry] of [...active.entries()]) {
+      if (!host?.isConnected) {
+        removeEntry(host, entry);
+        continue;
+      }
+      const rect = host.getBoundingClientRect?.();
+      if (!rect || rect.width < 8 || rect.height < 8) {
+        removeEntry(host, entry);
+        continue;
+      }
+      const dw = Math.abs(rect.width - entry.lastW);
+      const dh = Math.abs(rect.height - entry.lastH);
+      if (dw > 0.5 || dh > 0.5) {
+        // Keep running sweep uninterrupted when button scales (:active) or resizes
+        syncGeometry(host, entry);
+        continue;
+      }
+      const dx = rect.left - entry.lastLeft;
+      const dy = rect.top - entry.lastTop;
+      if (Math.abs(dx) > 0.25 || Math.abs(dy) > 0.25) {
+        entry.svg.style.left = `${rect.left}px`;
+        entry.svg.style.top = `${rect.top}px`;
+        entry.lastLeft = rect.left;
+        entry.lastTop = rect.top;
+        const moved = Math.hypot(dx, dy);
+        if (moved > 4 && entry.hovered) {
+          if (!isHostStillHovered(host, rect)) {
+            entry.hovered = false;
+            if (!entry.persistent || isBatteryPowerSave()) {
+              scheduleFadeOut(host, entry, 0, true);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function startTrackLoop() {
+    if (stopped || isStatic() || !active.size || trackRaf) return;
+    const raf = globalThis.requestAnimationFrame;
+    if (typeof raf !== "function") return;
+    const tick = () => {
+      trackRaf = 0;
+      if (stopped || isStatic() || !active.size) return;
+      syncActivePositions();
+      if (!stopped && !isStatic() && active.size) {
+        trackRaf = raf(tick);
+      }
+    };
+    trackRaf = raf(tick);
+  }
+
   function removeEntry(host, entry) {
     safeClearTimeout(entry.fadeTimer);
     safeClearTimeout(entry.stopTimer);
@@ -273,6 +379,7 @@
     } catch {}
     entry.svg?.remove();
     active.delete(host);
+    if (!active.size) stopTrackLoop();
   }
 
   function cancelPendingHover(host) {
@@ -482,6 +589,7 @@
     try {
       resizeObserver?.observe(host);
     } catch {}
+    startTrackLoop();
     return entry;
   }
 
@@ -490,11 +598,17 @@
     return entry.hovered || (entry.persistent && !isBatteryPowerSave());
   }
 
-  function scheduleFadeOut(host, entry, waitMs, onlyWhenUnhovered) {
+  function scheduleFadeOut(host, entry, waitMs, onlyWhenUnhovered, fadeMs) {
     safeClearTimeout(entry.fadeTimer);
     safeClearTimeout(entry.stopTimer);
     entry.fadeTimer = null;
     entry.stopTimer = null;
+    const resolvedFadeMs =
+      typeof fadeMs === "number"
+        ? fadeMs
+        : isBatteryPowerSave()
+          ? POWER_SAVE_FADE_MS
+          : FADE_MS;
     entry.fadeTimer = setTimeout(() => {
       entry.fadeTimer = null;
       if (stopped || shouldKeepAlive(entry, onlyWhenUnhovered)) return;
@@ -503,7 +617,7 @@
         entry.stopTimer = null;
         if (shouldKeepAlive(entry, onlyWhenUnhovered)) return;
         removeEntry(host, entry);
-      }, FADE_MS);
+      }, resolvedFadeMs);
     }, waitMs);
   }
 
@@ -522,6 +636,14 @@
     } else if (!entry.hovered && !entry.persistent) {
       scheduleFadeOut(host, entry, BURST_MS, true);
     }
+  }
+
+  function isSweepRunning(entry) {
+    return Boolean(
+      entry?.svg?.classList?.contains("is-running") &&
+      entry.svg.classList.contains("is-active") &&
+      !entry.stopTimer,
+    );
   }
 
   function activatePersistent(host, meta) {
@@ -544,8 +666,6 @@
     if (!entry) entry = createEntry(host, meta.palette);
     entry.persistent = true;
 
-    const prevW = entry.lastW;
-    const prevH = entry.lastH;
     if (!syncGeometry(host, entry)) {
       const raf = globalThis.requestAnimationFrame;
       if (typeof raf === "function") {
@@ -562,16 +682,13 @@
 
     if (onBatterySave) {
       meta.playedOnceOnBattery = true;
-      restartSweep(host, entry);
+      if (!isSweepRunning(entry)) {
+        restartSweep(host, entry);
+      }
       return;
     }
 
-    const resized =
-      prevW > 0 &&
-      prevH > 0 &&
-      (Math.abs(entry.lastW - prevW) > 0.5 ||
-        Math.abs(entry.lastH - prevH) > 0.5);
-    if (!alreadyPersistentActive || resized) {
+    if (!alreadyPersistentActive) {
       restartSweep(host, entry);
     }
   }
@@ -605,6 +722,14 @@
     entry.hovered = true;
     entry.persistent = persistentHosts.has(host);
     if (!syncGeometry(host, entry)) return;
+    // Never interrupt an already-active sweep (e.g. hovering/clicking a persistent badge or re-entering mid-lap)
+    if (isSweepRunning(entry)) {
+      if (!isBatteryPowerSave()) {
+        safeClearTimeout(entry.fadeTimer);
+        entry.fadeTimer = null;
+      }
+      return;
+    }
     restartSweep(host, entry);
   }
 
@@ -632,6 +757,7 @@
   }
 
   function onPointerOver(event) {
+    recordPointer(event);
     if (!canSvg || isStatic()) return;
     const hit = matchSpec(event.target);
     if (!hit) return;
@@ -640,12 +766,18 @@
     const timer = setTimeout(() => {
       pendingHoverTimers.delete(hit.host);
       if (stopped || isStatic() || !hit.host?.isConnected) return;
+      if (!isHostStillHovered(hit.host)) return;
       startHover(hit.host, hit.spec);
     }, HOVER_DELAY_MS);
     pendingHoverTimers.set(hit.host, timer);
   }
 
+  function onPointerMove(event) {
+    recordPointer(event);
+  }
+
   function onPointerOut(event) {
+    recordPointer(event);
     const hit = matchSpec(event.target);
     if (!hit) return;
     if (event.relatedTarget && hit.host.contains(event.relatedTarget)) return;
@@ -654,6 +786,7 @@
   }
 
   function onPointerDown(event) {
+    recordPointer(event);
     if (isStatic()) return;
     const hit = matchSpec(event.target);
     if (!hit?.spec.pulse) return;
@@ -668,8 +801,22 @@
     cancelPendingHover(host);
     const syncAfterClick = () => {
       if (stopped || isStatic() || !host?.isConnected) return;
+      const existing = active.get(host);
       const isHovered =
-        Boolean(active.get(host)?.hovered) || Boolean(host.matches?.(":hover"));
+        Boolean(existing?.hovered) || Boolean(host.matches?.(":hover"));
+      if (existing && isSweepRunning(existing)) {
+        syncGeometry(host, existing);
+        if (!isHovered && !isBatteryPowerSave()) {
+          existing.hovered = false;
+          const now =
+            typeof performance?.now === "function"
+              ? performance.now()
+              : Date.now();
+          const waitMs = Math.max(0, BURST_MS - (now - existing.startedAt));
+          scheduleFadeOut(host, existing, waitMs, true);
+        }
+        return;
+      }
       startHover(host, spec);
       const entry = active.get(host);
       if (entry && !isHovered) {
@@ -685,15 +832,7 @@
         if (stopped || isStatic() || !host?.isConnected) return;
         const entry = active.get(host);
         if (!entry) return;
-        const prevW = entry.lastW;
-        const prevH = entry.lastH;
-        if (!syncGeometry(host, entry)) return;
-        if (
-          Math.abs(entry.lastW - prevW) > 0.5 ||
-          Math.abs(entry.lastH - prevH) > 0.5
-        ) {
-          restartSweep(host, entry);
-        }
+        syncGeometry(host, entry);
       });
       clickRafs.add(id);
     }
@@ -718,6 +857,7 @@
   }
 
   document.addEventListener("pointerover", onPointerOver, { passive: true });
+  document.addEventListener("pointermove", onPointerMove, { passive: true });
   document.addEventListener("pointerout", onPointerOut, { passive: true });
   document.addEventListener("pointerdown", onPointerDown, { passive: true });
   document.addEventListener("click", onClick, { passive: true });
@@ -736,6 +876,7 @@
   globalThis.__AGGoogleGlow = {
     version: VERSION,
     setPersistentGlow,
+    syncNow: syncActivePositions,
     setPowerSaveEnabled(enabled) {
       powerSaveEnabled = enabled !== false;
       syncStaticState();
@@ -757,6 +898,7 @@
     },
     destroy() {
       stopped = true;
+      stopTrackLoop();
       if (syncRaf && typeof globalThis.cancelAnimationFrame === "function") {
         globalThis.cancelAnimationFrame(syncRaf);
         syncRaf = 0;
@@ -773,6 +915,7 @@
       for (const timer of pulseTimers) safeClearTimeout(timer);
       pulseTimers.clear();
       document.removeEventListener("pointerover", onPointerOver);
+      document.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("pointerout", onPointerOut);
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("click", onClick);

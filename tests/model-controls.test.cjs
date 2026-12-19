@@ -64,4 +64,35 @@ test('toolbar flattening is limited to the shared native composer footer', () =>
   assert.equal(modern.footer, modernFooter);
   assert.deepEqual(modern.flatten, [rightGroup]);
   assert.deepEqual(modern.tail, [voiceBtn, sendBtn]);
+
+  // Antigravity 2.41.1 layout where context-usage-indicator shares the right wrapper with mic & send
+  const ctxIndicator = { hasAttribute: () => false };
+  const micBtn = { hasAttribute: () => false };
+  const sendBtn2 = { hasAttribute: () => false };
+  const sharedRight = {
+    parentElement: null,
+    classList: { contains: () => false },
+    children: [ctxIndicator, micBtn, sendBtn2],
+    contains: (node) => node === ctxIndicator || node === micBtn || node === sendBtn2,
+  };
+  const leftMain = {
+    parentElement: null,
+    classList: { contains: () => false },
+    children: [],
+  };
+  const model2 = { parentElement: leftMain };
+  leftMain.children = [model2];
+  const footer2 = {
+    classList: { contains: (name) => name === '@container/input-footer' },
+    children: [leftMain, sharedRight],
+    querySelector: (sel) => (sel === '[data-testid=context-usage-indicator]' ? ctxIndicator : null),
+    contains: () => false,
+  };
+  leftMain.parentElement = footer2;
+  sharedRight.parentElement = footer2;
+  ctxIndicator.parentElement = sharedRight;
+  const withCtx = layoutFor(model2, null);
+  assert.equal(withCtx.footer, footer2);
+  assert.ok(withCtx.flatten.includes(sharedRight));
+  assert.deepEqual(withCtx.tail, [micBtn, sendBtn2]);
 });

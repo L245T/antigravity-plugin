@@ -28,7 +28,7 @@ jobs:
           git diff --exit-code -- assets/viewers
           node --test tests/*.test.cjs
           for file in common/*.cjs common/*.js linux/*.cjs windows/*.cjs macos/*.cjs scripts/*.cjs; do node --check "$file"; done
-          bash -n linux/install.sh linux/disable.sh linux/start.sh macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
+          bash -n linux/install.sh linux/disable.sh linux/start.sh macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh windows/build-launcher.sh scripts/build-pet-all-local.sh scripts/sign-windows-simplysign.sh scripts/test-pet-linux.sh scripts/test-pet-macos.sh
       - name: Verify sandboxed browser behavior
         run: |
           npx playwright install --with-deps --only-shell chromium
@@ -43,4 +43,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: gh release create "$RELEASE_TAG" output/update/* --verify-tag --title "Antigravity Plugin $RELEASE_TAG" --notes-file output/release-notes.md
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" output/update/* --clobber
+            gh release edit "$RELEASE_TAG" --title "Antigravity Plugin $RELEASE_TAG" --notes-file output/release-notes.md
+          else
+            gh release create "$RELEASE_TAG" output/update/* --verify-tag --title "Antigravity Plugin $RELEASE_TAG" --notes-file output/release-notes.md
+          fi

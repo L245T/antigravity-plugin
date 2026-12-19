@@ -1,7 +1,7 @@
 /* Guided desktop access in a dedicated native Settings page. */
 (() => {
  'use strict';
- const VERSION = '1.5.10';
+ const VERSION = '1.5.13';
  if (globalThis.__AGComputerUse?.version === VERSION) return;
  globalThis.__AGComputerUse?.destroy();
  const i18n = globalThis.__AGPAI18n;
@@ -9,7 +9,7 @@
  delete globalThis.__AGPA_CU_DRAFT__;
  const pending = new Map();
  let section, toggle, state = {}, busy = false, draft = typeof savedDraft === 'string' ? savedDraft : savedDraft?.apps;
- let scopeDraft = savedDraft?.scope, scheduled = false, destroyed = false, refreshing = false;
+ let scopeDraft = savedDraft?.scope, scheduled = false, scheduleTimer = null, scheduleBurst = 0, scheduleBurstAt = 0, destroyed = false, refreshing = false;
  let checksSignature = '', autoQueued = false, pendingAction = null, actionEpoch = 0, stopRequested = false;
  const errors = {
   selectApps: 'Choose at least one application executable.', invalidApp: 'Use an existing absolute executable path for each application.',
@@ -23,6 +23,16 @@
   skillConflict: 'The computer-use skill was edited locally. Resolve the conflict before connecting.',
   unownedDriver: 'The driver folder is not a verified plugin installation. It was left untouched.',
  };
+ function setHidden(el, hidden) {
+  if (!el) return;
+  const next = Boolean(hidden);
+  if (el.hidden !== next) el.hidden = next;
+ }
+ function setAttr(el, name, value) {
+  if (!el) return;
+  const str = String(value);
+  if (el.getAttribute(name) !== str) el.setAttribute(name, str);
+ }
  function node(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
   for (const [key, value] of Object.entries(attributes)) if (key === 'text') element.textContent = value; else element.setAttribute(key, value);
@@ -95,12 +105,12 @@
    else if (pending) action = ['Check connection', '[data-cu-check]'];
   }
   i18n.set(notice, message);
-  notice.hidden = !message;
-  recovery.hidden = !switchOn || !action;
+  setHidden(notice, !message);
+  setHidden(recovery, !switchOn || !action);
   if (action) {
    const [label, target] = action;
    i18n.set(recovery, label);
-   recovery.dataset.target = target;
+   if (recovery.dataset.target !== target) recovery.dataset.target = target;
   }
  }
  function paint() {
@@ -109,20 +119,20 @@
   const controls = globalThis.__AGPAComputerUseControlState(state, {busy, pendingAction, stopRequested});
   const {working, switchOn} = controls;
   const details = section.querySelector('.agpa-cu-advanced');
-  section.querySelector('[data-cu-content]').hidden = !switchOn;
+  setHidden(section.querySelector('[data-cu-content]'), !switchOn);
   if (!switchOn) {
-   details.open = false;
+   if (details.open) details.open = false;
    for (const dialog of section.querySelectorAll('[data-cu-update-dialog][open], [data-cu-confirm-removal][open]')) dialog.close();
   }
-  toggle.setAttribute('aria-checked', String(switchOn));
+  setAttr(toggle, 'aria-checked', String(switchOn));
   const disabling = pendingAction === 'disconnect' || (stopRequested && !!state.operation);
-  toggle.setAttribute('aria-busy', String(disabling || !state.platform));
+  setAttr(toggle, 'aria-busy', String(disabling || !state.platform));
   i18n.set(toggle, switchOn ? 'Disconnect the agent and keep setup.' : 'Enable computer use with your saved access settings.', {}, 'title');
   t('[data-cu-scope-summary]', scope() === 'desktop'
    ? 'Antigravity can see and interact with your entire desktop.'
    : 'Limit desktop access to applications you choose.');
   t('[data-cu-removal]', state.removal?.skillRetained ? 'Computer use removed. Your locally edited skill was kept; rename or remove it before setting up again.' : 'Computer use removed. Select Enable computer use for a fresh setup.');
-  section.querySelector('[data-cu-removal]').hidden = !state.removal;
+  setHidden(section.querySelector('[data-cu-removal]'), !state.removal);
   const checks = globalThis.__AGPAComputerUseChecks(state, globalThis.__AGNativeMcp?.status());
   paintConnection(controls, checks);
   const step = state.progress?.step || (refreshing ? 'native' : null);
@@ -138,20 +148,20 @@
   const indicator=section.querySelector('[data-cu-progress-indicator]');indicator.classList.toggle('agpa-cu-spinner',inProgress);
   const symbol=inProgress?'':state.error||state.needsHelper||!state.enabled?'●':'✓';if(indicator.textContent!==symbol)indicator.textContent=symbol;
   const download=state.progress?.download;
-  section.querySelector('[data-cu-download]').hidden=!download?.received;
+  setHidden(section.querySelector('[data-cu-download]'), !download?.received);
   t('[data-cu-download]',download?.total?'Downloaded {received} of {total} MB':'Downloaded {received} MB',{received:((download?.received||0)/1048576).toFixed(1),total:((download?.total||0)/1048576).toFixed(1)});
   t('[data-cu-progress-close]',inProgress?'Continue in background':'Done');
-  section.querySelector('[data-cu-progress-stop]').hidden =
-   !inProgress || (pendingAction !== 'setup' && state.operation !== 'setup');
+  setHidden(section.querySelector('[data-cu-progress-stop]'),
+   !inProgress || (pendingAction !== 'setup' && state.operation !== 'setup'));
   const update=state.updates;
   t('[data-cu-update-title]',!update||update.checking?'Checking Cua Driver updates…':update.error?'Could not check for updates':update.available?'Cua Driver {version} is available':'Cua Driver is up to date',{version:update?.version||'—'});
   t('[data-cu-update-description]',update?.error?'Check your connection and try again.':!update||update.checking?'Checking official Cua Driver releases…':'Reviewed version: {reviewed}. Latest upstream version: {latest}.',{reviewed:update?.reviewedVersion||'—',latest:update?.version||'—'});
-  section.querySelector('[data-cu-update-spinner]').hidden=!update?.checking;
-  section.querySelector('[data-cu-update-preview]').hidden=!update?.prerelease;
-  section.querySelector('[data-cu-release-link]').hidden=!update?.url;
+  setHidden(section.querySelector('[data-cu-update-spinner]'), !update?.checking);
+  setHidden(section.querySelector('[data-cu-update-preview]'), !update?.prerelease);
+  setHidden(section.querySelector('[data-cu-release-link]'), !update?.url);
   if(update?.url)section.querySelector('[data-cu-release-link]').href=update.url;
   for (const input of section.querySelectorAll('[name=agpa-cu-scope]')) {input.checked = input.value === scope();input.disabled = working;}
-  section.querySelector('[data-cu-app-scope]').hidden = scope() !== 'apps';
+  setHidden(section.querySelector('[data-cu-app-scope]'), scope() !== 'apps');
   const textarea = section.querySelector('textarea');
   if (draft === undefined) textarea.value = (state.apps?.length ? state.apps : state.suggestedApps || []).join('\n');
   const select = section.querySelector('select'); const signature = JSON.stringify(state.availableApps || []);
@@ -162,17 +172,17 @@
   for (const button of section.querySelectorAll('button')) button.disabled = working;
   const changed=globalThis.__AGPAComputerUseAccessChanged(state,{scope:scope(),apps:selectedApps()});
   const apply=section.querySelector('[data-cu-connect]');
-  apply.hidden = !state.enabled || !changed;
+  setHidden(apply, !state.enabled || !changed);
   apply.disabled = working || apply.hidden;
   apply.classList.toggle('agpa-cu-primary',!apply.disabled);
-  section.querySelector('[data-cu-driver-upgrade]').hidden = !state.driverUpgrade;
+  setHidden(section.querySelector('[data-cu-driver-upgrade]'), !state.driverUpgrade);
   section.querySelector('[data-cu-check]').disabled ||= !state.enabled;
-  section.querySelector('[data-cu-capture]').hidden = scope() !== 'desktop';
+  setHidden(section.querySelector('[data-cu-capture]'), scope() !== 'desktop');
   section.querySelector('[data-cu-capture]').disabled ||= !state.enabled || !!state.needsHelper || state.scope !== 'desktop';
-  section.querySelector('[data-cu-helper]').hidden = !state.needsHelper || !state.installed || ['signInRequired', 'unknown'].includes(state.helperState);
+  setHidden(section.querySelector('[data-cu-helper]'), !state.needsHelper || !state.installed || ['signInRequired', 'unknown'].includes(state.helperState));
   const macosPerms = section.querySelector('[data-cu-macos-permissions]');
   if (macosPerms) {
-   macosPerms.hidden = state.platform !== 'darwin';
+   setHidden(macosPerms, state.platform !== 'darwin');
    for (const btn of macosPerms.querySelectorAll('button')) btn.disabled = false;
   }
   section.querySelector('[data-cu-remove]').disabled ||= !state.installed && !state.registered && !state.skillReady;
@@ -345,6 +355,7 @@
   else if (!header && toggle.parentElement !== section) section.prepend(toggle);
   if (section.parentElement !== parent) parent.append(section);
   paint();
+  observer?.takeRecords?.();
  }
  const style = node('style', {id: 'agpa-computer-use-styles', text: `
   .agpa-cu-panel,.agpa-cu-content{display:flex;flex-direction:column;gap:18px;color:var(--foreground,#0a0a0c);font-family:var(--agpa-settings-font,inherit)}
@@ -365,7 +376,7 @@
   .agpa-cu-enable-switch:disabled{opacity:.5;cursor:wait}
   .agpa-cu-switch-track{display:block;position:relative;width:var(--agpa-switch-w,calc(var(--spacing,.25rem) * 11));height:var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6));background:var(--agpa-switch-off-bg,color-mix(in srgb,var(--foreground,#0a0a0c) 16%,var(--card,var(--background,#fff))));border-radius:9999px;transition:background-color .2s ease-in-out}
   .agpa-cu-switch-thumb{position:absolute;top:50%;left:0;width:var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4));height:var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4));border-radius:9999px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.04);transform:translate(var(--agpa-switch-off-x,calc((var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4))) / 2)),-50%);transition:transform .2s ease-in-out}
-  .agpa-cu-enable-switch[aria-checked=true] .agpa-cu-switch-track{background:var(--agpa-switch-on-bg,var(--color-primary,var(--primary,#2f71e3)))}
+  .agpa-cu-enable-switch[aria-checked=true] .agpa-cu-switch-track{background:var(--primary,var(--color-primary,var(--agpa-switch-on-bg,#2f71e3)))}
   .agpa-cu-enable-switch[aria-checked=true] .agpa-cu-switch-thumb{transform:translate(var(--agpa-switch-on-x,calc(var(--agpa-switch-w,calc(var(--spacing,.25rem) * 11)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4)) - (var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4))) / 2)),-50%)}
   .agpa-cu-controls{display:flex}.agpa-cu-controls:not(:has(button:not([hidden]))){display:none}
   .agpa-cu-scopes{border:0;padding:0;margin:0;min-width:0;display:flex;flex-direction:column;gap:8px}
@@ -413,7 +424,18 @@
   @keyframes agpa-cu-spin{to{transform:rotate(360deg)}}
  `});
  document.head.append(style);
- function schedule() {if (scheduled || destroyed) return;scheduled = true;queueMicrotask(() => {scheduled = false;apply();});}
+ function runApply() {scheduled = false;scheduleTimer = null;if (!destroyed) apply();}
+ function schedule() {
+  if (scheduled || scheduleTimer || destroyed) return;
+  const now = Date.now();
+  if (now - scheduleBurstAt > 16) {scheduleBurst = 0;scheduleBurstAt = now;}
+  scheduleBurst++;
+  if (scheduleBurst <= 4 && typeof queueMicrotask === 'function') {
+   scheduled = true;queueMicrotask(runApply);
+  } else {
+   scheduleTimer = setTimeout(runApply, scheduleBurst > 24 ? 120 : 16);
+  }
+ }
  const observer = new MutationObserver((records) => {
   if (globalThis.__AGPAAffectsRegion?.(records, '[data-agpa-plugin-page=computer]') !== false) schedule();
  });observer.observe(document.body, {subtree: true, childList: true});
@@ -432,7 +454,10 @@
    }
   } finally {polling = false;}
  }
+ let pollTick = 0;
  const interval = setInterval(() => {
+  pollTick++;
+  if (document.documentElement?.getAttribute?.('data-agpa-battery-power-save') === 'true' && pollTick % 2 === 1) return;
   if (!document.hidden && section?.isConnected && globalThis.__AGSettingsNavigation?.isOpen()) void pollStatus();
  }, 1500);
  function dismissRemoval(event) {
@@ -446,6 +471,6 @@
  const untranslate = i18n.subscribe(paint);
  globalThis.__AGComputerUse = {version: VERSION, status: () => ({...state, mounted: !!section?.isConnected}),
   onResult(id, ok, next) {const item = pending.get(id);if (!item) return;clearTimeout(item.timer);pending.delete(id);ok ? item.resolve(next) : item.reject(Error('operationFailed'));},
-  destroy() {toggle?.remove();for(const dialog of section?.querySelectorAll('dialog[open]')||[])dialog.close();globalThis.__AGPA_CU_DRAFT__ = {apps: draft, scope: scopeDraft};destroyed = true;observer.disconnect();clearInterval(interval);window.removeEventListener('keydown', dismissRemoval, true);window.removeEventListener('agpa:settings-page', schedule);untranslate();for (const item of pending.values()) {clearTimeout(item.timer);item.reject(Error('stopped'));}pending.clear();section?.remove();style.remove();delete globalThis.__AGComputerUse;}};
+  destroy() {if (scheduleTimer) {clearTimeout(scheduleTimer);scheduleTimer = null;}toggle?.remove();for(const dialog of section?.querySelectorAll('dialog[open]')||[])dialog.close();globalThis.__AGPA_CU_DRAFT__ = {apps: draft, scope: scopeDraft};destroyed = true;observer.disconnect();clearInterval(interval);window.removeEventListener('keydown', dismissRemoval, true);window.removeEventListener('agpa:settings-page', schedule);untranslate();for (const item of pending.values()) {clearTimeout(item.timer);item.reject(Error('stopped'));}pending.clear();section?.remove();style.remove();delete globalThis.__AGComputerUse;}};
  schedule();
 })();

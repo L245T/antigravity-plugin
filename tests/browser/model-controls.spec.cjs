@@ -1149,7 +1149,7 @@ test("Orchestrator dual panel separates Orchestrator/Executor models & efforts a
   // Change ONLY Executor effort and dismiss via outside click -> waits for panel close then syncs!
   await execBlock
     .locator(".agpa-effort-stop")
-    .filter({ hasText: /^Extra High$/ })
+    .filter({ hasText: /^Extra$/ })
     .click({ force: true });
   await page.mouse.click(640, 320);
   await expect
@@ -1431,7 +1431,7 @@ test("parenthesized Orchestrator (Neon) shows dual Orchestrator and Executor pan
   // Switch Orchestrator effort to Extra High and Executor model to Claude Sonnet 5.5 -> Medium
   await orchBlock
     .locator(".agpa-effort-stop")
-    .filter({ hasText: /^Extra High$/ })
+    .filter({ hasText: /^Extra$/ })
     .click({ force: true });
   await execBlock.locator(".agpa-role-model-btn").click();
   await execBlock
@@ -1666,14 +1666,22 @@ test("narrow composer footer uses a natural two-row flow without jumping model a
   await expect(page.locator(".agpa-compact-name")).toHaveText("Neon");
   await expect(page.locator(".agpa-compact-effort")).toHaveText("High");
 
-  // Verify Orchestrator, Carbon, Hydrogen, Opus, Sonnet shortening rules
+  // Verify Orchestrator, Gemini (versioned & unversioned), Claude, and third-party vendor stripping rules
   for (const [base, effort, expectedName, expectedEffort] of [
+    ["Gemini Neon", "High", "Neon", "High"],
+    ["Gemini Carbon", "Medium", "Carbon", "Medium"],
+    ["Gemini Helium", "High", "Helium", "High"],
+    ["Gemini Hydrogen", "Extra High", "Hydrogen", "ExHigh"],
     ["Gemini 4 Carbon", "Medium", "Carbon", "Medium"],
     ["Gemini 4 Hydrogen", "Extra High", "Hydrogen", "ExHigh"],
+    ["Orchestrator", "Gemini Neon High", "Orc Neon", "High"],
     ["Orchestrator", "Gemini 4 Neon High", "Orc Neon", "High"],
     ["Orchestrator", "Gemini 4 Hydrogen High", "Orc Hydrogen", "High"],
     ["Claude Opus 5.5", "High", "Opus", "High"],
     ["Claude Sonnet 5.5", "Medium", "Sonnet", "Medium"],
+    ["Anthropic Claude Opus 5.5", "High", "Opus", "High"],
+    ["OpenAI GPT-5.2", "High", "GPT-5.2", "High"],
+    ["DeepSeek R1", "High", "R1", "High"],
   ]) {
     await page.evaluate(
       ([b, e]) => window.__setNarrowModel(b, e),

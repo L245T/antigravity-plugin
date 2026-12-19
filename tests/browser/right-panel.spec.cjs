@@ -141,7 +141,7 @@ test("native Overview panel stays 100% untouched while retaining Chinese native-
 
   // Native i18n still localizes Overview, Subagents & Background Tasks cleanly
   await expect(card).toContainText("概览");
-  await expect(card).toContainText("子代理");
+  await expect(card).toContainText("子智能体");
   await expect(card).toContainText("后台任务");
 });
 
@@ -175,7 +175,7 @@ test("expanded right workspace transforms 6 native actions into a single-row hor
 
   await expect(page.locator("#native-search input")).toHaveAttribute(
     "placeholder",
-    "搜索或输入网址",
+    "搜索或输入URL",
   );
   await expect(page.locator("#sec-artifacts")).toContainText("产物");
   await expect(page.locator("#sec-artifacts")).toHaveCSS(
@@ -183,16 +183,16 @@ test("expanded right workspace transforms 6 native actions into a single-row hor
     "0px",
   );
   await expect(page.locator("#sec-artifacts")).toHaveCSS("font-size", "13.5px");
-  await expect(page.locator("#sec-subagents")).toContainText("子代理");
+  await expect(page.locator("#sec-subagents")).toContainText("子智能体");
   await expect(page.locator("#sec-tasks")).toContainText("后台任务");
   await expect(page.locator("#btn-see-all")).toHaveText("查看全部");
-  await expect(page.locator("#proceeded-banner")).toContainText("已继续执行");
+  await expect(page.locator("#proceeded-banner")).toContainText("已继续处理");
   await expect(page.locator("#customize-menu")).toContainText("自定义分区");
   await expect(page.locator("#customize-menu")).toContainText("目标");
   await expect(page.locator("#customize-menu")).toContainText("文档");
   await expect(page.locator("#customize-menu")).toContainText("链接");
-  await expect(page.locator("#customize-menu")).toContainText("已修改文件");
-  await expect(page.locator("#customize-menu")).toContainText("上传文件");
+  await expect(page.locator("#customize-menu")).toContainText("已修改的文件");
+  await expect(page.locator("#customize-menu")).toContainText("已上传的文件");
   await expect(page.locator("#customize-menu")).toContainText("已用技能");
   await expect(page.locator("#native-search")).toHaveCSS(
     "border-radius",

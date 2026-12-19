@@ -54,6 +54,10 @@ function renderHelperPlist({ appExe, runtimeDir }) {
     <key>ELECTRON_RUN_AS_NODE</key>
     <string>1</string>
   </dict>
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+  <key>ProcessType</key>
+  <string>Interactive</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
@@ -95,7 +99,12 @@ function syncRuntime({
   fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
 
+  const uid =
+    manageLaunchd && typeof process.getuid === "function"
+      ? String(process.getuid())
+      : "";
   let reloadPrepared = false;
+  let launchdBootedOut = false;
   if (decision.sync) {
     const existingLauncher = path.join(runtimeDir, "macos", "launcher.cjs");
     const prepareReload = path.join(runtimeDir, "common", "prepare-reload.cjs");
@@ -107,6 +116,15 @@ function syncRuntime({
           timeout: 8000,
         });
         reloadPrepared = true;
+      }
+      // Unload launchd KeepAlive BEFORE stopping the old daemon so launchd cannot
+      // respawn an intermediate daemon that would destroy the preserved Gemini webview.
+      if (uid && fs.existsSync(plistFile)) {
+        execRunner("launchctl", ["bootout", `gui/${uid}`, plistFile], {
+          stdio: "ignore",
+          timeout: 5000,
+        });
+        launchdBootedOut = true;
       }
       execRunner(appExe, [existingLauncher, "--stop"], {
         env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
@@ -158,9 +176,7 @@ function syncRuntime({
   }
 
   if (manageLaunchd) {
-    const uid =
-      typeof process.getuid === "function" ? String(process.getuid()) : "";
-    if (uid) {
+    if (uid && !launchdBootedOut) {
       execRunner("launchctl", ["bootout", `gui/${uid}`, plistFile], {
         stdio: "ignore",
         timeout: 5000,

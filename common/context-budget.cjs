@@ -229,8 +229,8 @@ function estimateImageTokens(width, height, modelFamilyOrName = '') {
   if (w <= 40 && h <= 40) return 0;
 
   const model = String(modelFamilyOrName || '').toLowerCase();
-  // 1. Google Gemini (Flash, Carbon, Argon, Pro): 258 tokens per image/tile
-  if (model.includes('gemini') || model.includes('carbon') || model.includes('argon')) {
+  // 1. Google Gemini (Flash, Carbon, Argon, Neon, Hydrogen, Helium, Pro): 258 tokens per image/tile
+  if (model.includes('gemini') || model.includes('carbon') || model.includes('argon') || model.includes('neon') || model.includes('hydrogen') || model.includes('helium')) {
     return 258;
   }
 
@@ -1601,8 +1601,8 @@ function detectActiveModel(doc = document) {
     return { ...identity, name: cleanName || 'Claude 5.5', ceiling: 1000000, hasExplicitLabelCeiling: false };
   }
 
-  // 3. Google Gemini: Gemini 4 Neon / Argon / Carbon / Hydrogen, Gemini 3.8 Flash, Gemini 3.1 Pro (1M)
-  if (lower.includes('gemini') || lower.includes('neon') || lower.includes('carbon') || lower.includes('argon') || lower.includes('hydrogen')) {
+  // 3. Google Gemini: Gemini 4 Neon / Argon / Carbon / Hydrogen / Helium, Gemini 3.8 Flash, Gemini 3.1 Pro (1M)
+  if (lower.includes('gemini') || lower.includes('neon') || lower.includes('carbon') || lower.includes('argon') || lower.includes('hydrogen') || lower.includes('helium')) {
     return { ...identity, name: cleanName || 'Gemini', ceiling: 1000000, hasExplicitLabelCeiling: false };
   }
 
@@ -1622,8 +1622,8 @@ function compactionThresholdFor(modelName, capacity) {
       '',
     )
     .trim();
-  const gemini4 = /^gemini 4 (?:neon|argon|carbon|hydrogen)$/i;
-  const earlierLimit = /^(?:gemini 3\.8(?:\s+flash)?|claude (?:opus|sonnet) 5\.5|orchestrator \((?:neon|argon|carbon|hydrogen)\))$/i;
+  const gemini4 = /^gemini (?:4 )?(?:neon|argon|carbon|hydrogen|helium)$/i;
+  const earlierLimit = /^(?:gemini 3\.8(?:\s+flash)?|claude (?:opus|sonnet) 5\.5|orchestrator \((?:neon|argon|carbon|hydrogen|helium)\))$/i;
   const threshold = gemini4.test(name) ? 512000 : earlierLimit.test(name) ? 256000 : null;
   return threshold !== null && capacity > threshold ? threshold : null;
 }
@@ -1648,7 +1648,7 @@ function estimateTokensPrecise(text, modelFamilyOrName = 'gemini') {
 
   const model = String(modelFamilyOrName || '').toLowerCase();
   const isClaude = /claude|sonnet|opus/i.test(model);
-  const isGemini = /gemini|carbon|argon/i.test(model);
+  const isGemini = /gemini|carbon|argon|neon|hydrogen|helium/i.test(model);
 
   // Model-specific calibrated token ratios
   const proseR = isClaude ? 3.6 : (isGemini ? 4.2 : 4.1);

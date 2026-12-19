@@ -4,22 +4,22 @@
 
 # Changelog
 
-## 1.29.0 - Upcoming
+## 2.0.0
 
-> Pre-announced release: full source code is live on `main`. Formal release binaries will be published once Windows open-source Authenticode code signing for the standalone native desktop pet executables is completed.
-
-- **Standalone native 3D/2D Desktop Pet system (`native/pet/`, `common/pet-release.cjs`, `common/pet-bridge.cjs`, `common/app-settings.js` `1.1.31`, `common/settings-navigation.js` `1.3.12`)**:
-  - Add zero-dependency native desktop pet sources and 6-architecture CI matrix (`.github/workflows/pet-release.yml`) across macOS (Swift + Metal 4×MSAA, signed & Apple-notarized), Windows (C++20 + Win32 + D3D11 + DirectComposition), and Linux (C++20 + X11/EGL/GLES3), driven by the daemon over NDJSON `stdin/stdout`.
-  - Include 3 original Google four-color 3D pets (**Prism / Ferro / Mobius**), side ↔ Gemini dual-angle switching (auto-locking to side angle on waiting/celebrate states), up to 10 clockwise subagent orbiters, flicker-free continuous angular/spring animation, AC high-refresh 3D ↔ Battery 2D pixel 0.72s morph with `0 Draw/s` idle sleep.
-  - Implement multi-window priority orchestration (`>60 tok/s` high-speed streaming with `<45 tok/s` hysteresis, full-turn completion detection, persistent single-window completion/attention/error bubbles cleared on window activation, 10s multi-window announcements, conversation-switch settling guards) and fix mid-turn hot-reload pet state synchronization (`pendingSync` buffering until `ready`, immediate probe on `ready`/client attach, and cold-start `tickInstantSpeed()` priming).
-  - Add a standalone native **Settings → Desktop pet** tab (enabled by default, with real Metal 4×MSAA rendered pet icons) localized across all 8 languages.
-- **Google Glow animations & theme-accented Subagent / Background Task badges (`common/google-glow.js` `1.0.4`, `common/teamwork-badge.cjs`, `common/teamwork-badge.js` `1.0.10`, `common/flow-image.js` `1.0.10`)**:
-  - Integrate transparent Gemini glow pill (no default fill, 0.3s sustained hover trigger, dynamic animation continuity across view toggles), lightweight multi-agent motion, and clean Google Flow image generation status banner.
-  - Add a theme-accented **Background Tasks** titlebar badge matching **Subagents** with power-aware accent glow (single sweep on battery, continuous gentle flow on AC); subscribe directly to Antigravity `2.40.1+` `agentStateProvider` to detect running background tasks without opening popovers, and suppress premature end-of-turn action toolbars while background tasks are still active.
-- **Right panel polish, 100% native Settings scrollbar, Google Flow reliability & `2.40.1+` compatibility (`common/right-panel-ui.js` `1.0.11`, `common/flow-dom.cjs`, `common/flow-window-cdp.cjs`, `common/usage-dashboard.js` `1.0.11`, `common/context-budget.js` `1.5.19`, `common/native-workarounds.js` `1.1.9`)**:
-  - Refine floating right-panel styling, left-aligned search input, and `Artifacts`/`Subagents` i18n; remove duplicate model quota section in Usage Dashboard and align external model icons with upstream assets.
-  - Mount plugin settings pages directly inside Antigravity's native `[data-testid="settings-main-scroller"]` container for pixel-identical overlay scrollbars and rounded-corner clipping.
-  - Harden Google Flow `flow_generate_image` preset execution: constrain prompts to invoke image generation without text-only confirmation, auto-send one follow-up execution prompt if Flow replies with text without starting generation, and align image-count detection with page snapshots.
+- **Standalone native 3D/2D Desktop Pet (6-architecture signed & ready)**:
+  - Zero-dependency native processes across macOS (Swift + Metal 4×MSAA, Apple Developer ID signed & notarized), Windows (C++20 + D3D11 + DirectComposition + WARP fallback; `x64`/`arm64` pets, launchers, and PowerShell scripts signed with Certum open-source code signing), and Linux (C++20 + X11/EGL/GLES3 + native Cairo/Pango menu for `x64`/`arm64`).
+  - Four unified forms (**Prism / Gemini Spark / Ferro / Mobius**) with unified 8fps battery 2D pixel art, up to 10 four-point subagent orbiters with launch/deorbit trajectories, `>60 tok/s` speed-driven motion, single-click persistent attention/completion/error bubbles that focus the matching window, and default-on setup guidance when not yet installed.
+  - Standalone **Settings → Desktop Pet** tab with icon dropdown selectors for pet appearance and power mode.
+- **Global battery power-save mode with 2.2Hz stepped liveness indicators**:
+  - Dedicated **Settings → Plugin → Power saving** toggle (enabled by default) that degrades heavy `backdrop-filter` glass to native card fills on battery, silences 60fps shimmer/pulse repaints, reuses 30fps/unfocused snow throttling and battery glow fade-out, and adapts background polling intervals.
+  - Replaces frozen 60fps loading indicators with ultra-low-power 2.2Hz CSS stepped dot spinners (`status-loading-spinner`) and stepped `...` ellipsis on `.animate-shimmer-text` so active turns never look stuck.
+- **8-locale UI & full documentation + rate-limit-resilient thought translation**:
+  - Full 8-locale support across UI and user docs (`zh-CN`, `en`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`) with automatic backoff alongside Antigravity's built-in i18n.
+  - Main-process concurrency-limited Google Translate queue with paragraph batching and 429/403 cooldown backoff, consuming zero Gemini quota.
+- **Model UX, live usage dashboard, blocking vs. daemon background tasks & upstream compatibility**:
+  - Keep native model ordering and refresh button placement while improving universal narrow-composer vendor stripping (`Gemini Neon`, `Gemini Helium`, etc.) and auto-following new models in the Usage Dashboard health timeline.
+  - Distinguish blocking verification background tasks from long-lived daemon services (`isDaemon: true`) so daemon-only sessions complete turns cleanly (showing bottom actions and pet completion) while blocking tasks still suppress premature turn completion.
+  - Mark Gemini Integration as experimental with risk guidance, bind accent colors and glow sweeps to native light/dark `var(--primary)` without interrupting active sweeps on click/scale, and update Computer Use pin to **Cua Driver `0.77.0`**.
 
 ## 1.28.14
 

@@ -1,11 +1,17 @@
 /* Safe, reversible zh/zh-TW localization for native Antigravity UI chrome. */
 (() => {
   "use strict";
-  const VERSION = "1.2.17";
+  const VERSION = "1.2.27";
   let catalogs = globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   delete globalThis.__AGPA_NATIVE_TRANSLATIONS__;
+  const initialAutoTranslateThinking =
+    globalThis.__AGPA_AUTO_TRANSLATE_THINKING__ === true;
+  delete globalThis.__AGPA_AUTO_TRANSLATE_THINKING__;
   if (globalThis.__AGPANativeI18n?.version === VERSION) {
     globalThis.__AGPANativeI18n.setCatalogs(catalogs);
+    globalThis.__AGPANativeI18n.setAutoTranslateThinking?.(
+      initialAutoTranslateThinking,
+    );
     return;
   }
   globalThis.__AGPANativeI18n?.destroy();
@@ -58,11 +64,15 @@
     "[data-agpa-computer-use-setting]",
     "[data-agpa-external-browser]",
     "[data-agpa-plugin-page]",
+    "[data-agpa-pet-page]",
+    "[data-agpa-pet-setting]",
     "[data-agpa-library-view]",
     "[data-agpa-effort-ui]",
     "[data-agpa-context-ui]",
     "[data-agpa-usage-ui]",
     "[data-agpa-model-ui]",
+    "[data-agpa-thinking-translate-btn]",
+    "[data-agpa-thinking-translation]",
     "[data-testid=conversation-row-sidebar]",
     "[data-testid=project-header]",
     "[data-testid=model-selector-trigger]",
@@ -86,13 +96,20 @@
   ]);
 
   const PROSE_SKIP_SELECTOR =
-    ".prose,[class*=markdown],[class*=Markdown],[data-testid*=user-input],[data-testid*=message-content]";
+    ".prose,[class*=markdown],[class*=Markdown],[data-testid*=user-input],[data-testid*=message-content],[data-testid=thinking-collapsible-content]";
 
   const MAIN_EXACT_ALLOWED = new Set([
     "Ask anything, @ to mention, / for actions",
     "Ask anything, @ to mention",
     "Message subagent, @ to mention, / for actions",
     "Message subagent, @ to mention",
+    "Stop & send",
+    "Stop current turn and send now",
+    "Environment paused",
+    "Resuming…",
+    "Resume environment to load media",
+    "Using computer · Thinking…",
+    "Open automation",
     "Just now",
     "just now",
     "No automations yet",
@@ -144,6 +161,45 @@
     "Sends after agent finishes working",
     "Quote",
     "Side Question",
+    "Ask anything",
+    "Ask a follow-up",
+    "Message subagent",
+    "Needs attention",
+    "Action required",
+    "Review required",
+    "Permission required",
+    "No tasks yet",
+    "No active tasks",
+    "No plugins installed",
+    "No skills installed",
+    "No rules yet",
+    "No hooks configured",
+    "No MCP servers configured",
+    "No workflows yet",
+    "No changes",
+    "All changes",
+    "Staged changes",
+    "Unstaged changes",
+    "Untracked files",
+    "Changes",
+    "Files",
+    "Diff",
+    "Terminal",
+    "Browser",
+    "Voice mode",
+    "Listening...",
+    "Connecting...",
+    "Disconnected",
+    "Reconnecting...",
+    "Starting...",
+    "Stopping...",
+    "Paused",
+    "Blocked",
+    "Queued",
+    "Running",
+    "Done",
+    "Copied to clipboard",
+    "Comment on plan",
   ]);
 
   const STEP_ACTION_VERBS = {
@@ -244,6 +300,9 @@
   );
 
   const MAIN_BUTTON_ALLOWED = new Set([
+    "Stop & send",
+    "Open automation",
+    "Open Plugins",
     "Review",
     "Review changes",
     "View diff",
@@ -304,6 +363,97 @@
     "Advanced Settings",
     "Send now",
     "Send Now",
+    "Accept",
+    "Discard",
+    "Revert",
+    "Apply",
+    "Commit",
+    "Push",
+    "Pull",
+    "Merge",
+    "Amend",
+    "Rewind",
+    "Pause",
+    "Resume",
+    "Restart",
+    "Reconnect",
+    "Disconnect",
+    "Connect",
+    "Install",
+    "Uninstall",
+    "Update",
+    "Enable",
+    "Disable",
+    "Configure",
+    "Manage",
+    "Edit",
+    "Delete",
+    "Remove",
+    "Duplicate",
+    "Rename",
+    "Share",
+    "Export",
+    "Import",
+    "Download",
+    "Upload",
+    "Preview",
+    "Inspect",
+    "Hide plan",
+    "Show plan",
+    "View plan",
+    "Approve plan",
+    "Open folder",
+    "Open terminal",
+    "Copy link",
+    "Copy ID",
+    "Copy as Markdown",
+    "Run now",
+    "Got it",
+    "Dismiss",
+    "Learn more",
+    "View all",
+    "Show all",
+    "Hide",
+    "Show",
+    "Undo",
+    "Redo",
+    "Reset",
+    "Clear",
+    "Close",
+    "Done",
+    "Save",
+    "Back",
+    "Next",
+    "Finish",
+    "Upgrade",
+    "Sign in",
+    "Sign out",
+    "Log in",
+    "Allow for this project",
+    "Allow for this session",
+    "Always allow in this project",
+    "Ask again",
+    "Add",
+    "Create",
+    "Search",
+    "Filter",
+    "Sort",
+    "All",
+    "Active",
+    "Archived",
+    "Pinned",
+    "Unread",
+    "Draft",
+    "Tasks",
+    "Runs",
+    "Logs",
+    "Output",
+    "Details",
+    "Settings",
+    "Automations",
+    "Overview",
+    "Timeline",
+    "Board",
   ]);
 
   const ACTIVITY_CLAUSES = {
@@ -687,8 +837,8 @@
       const day = seasonalThrough[2];
       if (month) {
         return isTw
-          ? `至${month}月${day}日的節日細節裝飾`
-          : `至${month}月${day}日的节日细节装饰`;
+          ? `節慶小裝飾 (至${month}月${day}日止)`
+          : `截至${month}月${day}日的节日小细节`;
       }
     }
 
@@ -747,7 +897,233 @@
     }
     const pluginPill = /^Plugin:\s*(.+)$/.exec(trimmed);
     if (pluginPill) {
-      return `${isTw ? "外掛" : "插件"}：${pluginPill[1]}`;
+      return `${isTw ? "外掛程式" : "插件"}：${pluginPill[1]}`;
+    }
+
+    const plusMore = /^\+(\d+)\s+more$/i.exec(trimmed);
+    if (plusMore) {
+      return isTw ? `還有${plusMore[1]}個` : `还有${plusMore[1]}项`;
+    }
+    const showNMore = /^Show\s+(\d+)\s+More$/i.exec(trimmed);
+    if (showNMore) {
+      return isTw ? `再顯示${showNMore[1]}個` : `再显示${showNMore[1]}项`;
+    }
+    const showMoreCount = /^Show more\s*\((\d+)\)$/i.exec(trimmed);
+    if (showMoreCount) {
+      return isTw
+        ? `顯示更多(${showMoreCount[1]})`
+        : `显示更多（${showMoreCount[1]}项）`;
+    }
+    const nItems = /^(\d+)\s+items?$/i.exec(trimmed);
+    if (nItems) {
+      return isTw ? `${nItems[1]}個項目` : `${nItems[1]}项`;
+    }
+    const addCount = /^Add\s*\((\d+)\)$/i.exec(trimmed);
+    if (addCount) {
+      return isTw ? `新增（${addCount[1]}）` : `添加（${addCount[1]}）`;
+    }
+    const genSteps = /^Generation Steps\s*\((\d+)\)$/i.exec(trimmed);
+    if (genSteps) {
+      return isTw
+        ? `生成步驟(${genSteps[1]})`
+        : `生成步骤（${genSteps[1]}步）`;
+    }
+    const upDur = /^Up\s+(.+)$/.exec(trimmed);
+    if (upDur) {
+      const dur = formatDuration(upDur[1], isTw);
+      if (dur) return `${isTw ? "已執行" : "已运行"}${dur}`;
+    }
+    const usingBrowserSec = /^Using browser\s*\((\d+)s\)$/i.exec(trimmed);
+    if (usingBrowserSec) {
+      return isTw
+        ? `正在使用瀏覽器(${usingBrowserSec[1]}秒)`
+        : `正在使用浏览器（${usingBrowserSec[1]}秒）`;
+    }
+    const usingBrowserIntent = /^Using browser\s*·\s*(.+)$/i.exec(trimmed);
+    if (usingBrowserIntent) {
+      return `${isTw ? "正在使用瀏覽器" : "正在使用浏览器"} · ${usingBrowserIntent[1]}`;
+    }
+    const usingComputerSec = /^Using computer\s*\((\d+)s\)$/i.exec(trimmed);
+    if (usingComputerSec) {
+      return isTw
+        ? `正在使用電腦(${usingComputerSec[1]}秒)`
+        : `正在使用电脑（${usingComputerSec[1]}秒）`;
+    }
+    const usingComputerThinkSec = /^Using computer\s*·\s*(?:(.+?)\s*·\s*)?Thinking\s*\((\d+)s\)(?:…|\.\.\.)?$/i.exec(trimmed);
+    if (usingComputerThinkSec) {
+      const appPart = usingComputerThinkSec[1] ? ` · ${usingComputerThinkSec[1]}` : "";
+      return isTw
+        ? `正在使用電腦${appPart} · 思考中(${usingComputerThinkSec[2]}秒)…`
+        : `正在使用电脑${appPart} · 思考中（${usingComputerThinkSec[2]}秒）…`;
+    }
+    const usingComputerIntent = /^Using computer\s*·\s*(.+)$/i.exec(trimmed);
+    if (usingComputerIntent) {
+      return `${isTw ? "正在使用電腦" : "正在使用电脑"} · ${usingComputerIntent[1]}`;
+    }
+    const updatedPlugins = /^Updated\s+(\d+)\s+plugins?$/i.exec(trimmed);
+    if (updatedPlugins) {
+      return isTw
+        ? `已更新${updatedPlugins[1]}個外掛程式`
+        : `已更新${updatedPlugins[1]}个插件`;
+    }
+    const autoUpdated = /^(\d+)\s+auto-updated$/i.exec(trimmed);
+    if (autoUpdated) {
+      return isTw
+        ? `${autoUpdated[1]}個已自動更新`
+        : `${autoUpdated[1]}个已自动更新`;
+    }
+    const zoomReset = /^Zoom\s+(\d+%),\s*reset to fit$/i.exec(trimmed);
+    if (zoomReset) {
+      return isTw
+        ? `縮放${zoomReset[1]}，重設為符合視窗`
+        : `缩放${zoomReset[1]}，重置为适合窗口`;
+    }
+    const expiresIn = /^Expires in\s+(.+)$/i.exec(trimmed);
+    if (expiresIn) {
+      return isTw ? `${expiresIn[1]}後過期` : `${expiresIn[1]}后过期`;
+    }
+    const zippingFolder = /^Zipping\s+(.+?)(?:…|\.\.\.)$/i.exec(trimmed);
+    if (zippingFolder) {
+      return isTw ? `正在壓縮${zippingFolder[1]}…` : `正在压缩${zippingFolder[1]}…`;
+    }
+    const voiceSpeed = /^Voice [Ss]peed,\s*(.+)$/.exec(trimmed);
+    if (voiceSpeed) {
+      return `${isTw ? "語音速度" : "语速"}：${voiceSpeed[1]}`;
+    }
+    const voiceModeElapsed = /^Voice mode,\s*(.+)$/i.exec(trimmed);
+    if (voiceModeElapsed) {
+      return isTw
+        ? `語音模式：${voiceModeElapsed[1]}`
+        : `语音模式，${voiceModeElapsed[1]}`;
+    }
+    const startedVoice = /^Started voice chat\s*·\s*(.+)$/i.exec(trimmed);
+    if (startedVoice) {
+      return `${isTw ? "已開始語音對話" : "已开始语音对话"} · ${startedVoice[1]}`;
+    }
+    const numberedLabel = /^(Browser|Automation|UI Plugin|Rule)\s+(\d+)$/.exec(
+      trimmed,
+    );
+    if (numberedLabel) {
+      const kindMap = {
+        Browser: ["浏览器", "瀏覽器"],
+        Automation: ["自动化流程", "自動化"],
+        "UI Plugin": ["UI插件", "UI外掛程式"],
+        Rule: ["规则", "規則"],
+      };
+      return `${kindMap[numberedLabel[1]][idx]}${numberedLabel[2]}`;
+    }
+    const colonPrefix =
+      /^(Agent|Agent note|Open Subagent|Fix with Agent|Running|Blocked|Error|Failed|Run failed|Sign-in failed|Automation error|MCP error|Upload error|Side question failed|Unable to load PDF|Could not open folder|Error ID|Project ID|SSH|SSH config|Used for|Send now|Edit|Delete|Keep|Skill installed):\s*(.+)$/.exec(
+        trimmed,
+      );
+    if (colonPrefix) {
+      const labelMap = {
+        Agent: ["智能体", "代理"],
+        "Agent note": ["智能体备注", "代理備忘"],
+        "Open Subagent": ["打开子智能体", "開啟子代理"],
+        "Fix with Agent": ["使用智能体修复", "使用代理修正"],
+        Running: ["运行中", "執行中"],
+        Blocked: ["已阻止", "已封鎖"],
+        Error: ["错误", "錯誤"],
+        Failed: ["运行失败", "失敗"],
+        "Run failed": ["运行失败", "執行失敗"],
+        "Sign-in failed": ["登录失败", "登入失敗"],
+        "Automation error": ["自动化错误", "自動化錯誤"],
+        "MCP error": ["MCP错误", "MCP錯誤"],
+        "Upload error": ["上传错误", "上傳錯誤"],
+        "Side question failed": ["支线提问失败", "支線提問失敗"],
+        "Unable to load PDF": ["无法加载PDF", "無法載入PDF"],
+        "Could not open folder": ["无法打开文件夹", "無法開啟資料夾"],
+        "Error ID": ["错误ID", "錯誤ID"],
+        "Project ID": ["项目ID", "專案ID"],
+        SSH: ["SSH", "SSH"],
+        "SSH config": ["SSH配置", "SSH設定"],
+        "Used for": ["用于", "用於"],
+        "Send now": ["立即发送", "立即傳送"],
+        Edit: ["编辑", "編輯"],
+        Delete: ["删除", "刪除"],
+        Keep: ["保留", "保留"],
+        "Skill installed": ["已安装Skill", "技能已安裝"],
+      };
+      return `${labelMap[colonPrefix[1]][idx]}：${colonPrefix[2]}`;
+    }
+    const msgFrom = /^Message from\s+(.+)$/.exec(trimmed);
+    if (msgFrom) {
+      return isTw ? `來自${msgFrom[1]}的訊息` : `来自${msgFrom[1]}的消息`;
+    }
+    const waitingOn = /^Waiting on\s+(.+)$/.exec(trimmed);
+    if (waitingOn) {
+      return `正在等待${waitingOn[1]}`;
+    }
+    const sshCfgParen = /^SSH Config\s*\((.+)\)$/.exec(trimmed);
+    if (sshCfgParen) {
+      return isTw
+        ? `SSH設定(${sshCfgParen[1]})`
+        : `SSH配置（${sshCfgParen[1]}）`;
+    }
+    const detachedAt = /^Detached at\s+(.+)$/.exec(trimmed);
+    if (detachedAt) {
+      return `${isTw ? "分離於" : "分离于"}${detachedAt[1]}`;
+    }
+    const checkedOutIn = /^Checked out in\s+(.+)$/.exec(trimmed);
+    if (checkedOutIn) {
+      return isTw
+        ? `已在${checkedOutIn[1]}中簽出`
+        : `已在${checkedOutIn[1]}中检出`;
+    }
+    const commitSha = /^Commit\s+([0-9a-f]{6,40})$/i.exec(trimmed);
+    if (commitSha) {
+      return `提交${commitSha[1]}`;
+    }
+    const allowedIn = /^Allowed in\s+(.+)$/.exec(trimmed);
+    if (allowedIn) {
+      return isTw
+        ? `在「${allowedIn[1]}」中允許`
+        : `在${allowedIn[1]}中允许`;
+    }
+    const seeMoreShelf = /^See more in\s+(.+)$/.exec(trimmed);
+    if (seeMoreShelf) {
+      return isTw
+        ? `在「${seeMoreShelf[1]}」中顯示更多`
+        : `在“${seeMoreShelf[1]}”中查看更多`;
+    }
+    const viewDiffFor = /^View Diff for\s+(.+)$/.exec(trimmed);
+    if (viewDiffFor) {
+      return isTw
+        ? `檢視「${viewDiffFor[1]}」的差異`
+        : `查看“${viewDiffFor[1]}”的差异`;
+    }
+    const showInFolder = /^Show\s+(.+)\s+in folder$/.exec(trimmed);
+    if (showInFolder) {
+      return isTw
+        ? `在資料夾中顯示「${showInFolder[1]}」`
+        : `在文件夹中显示“${showInFolder[1]}”`;
+    }
+    const openSkill = /^Open\s+(.+)\s+skill$/.exec(trimmed);
+    if (openSkill) {
+      return isTw
+        ? `開啟「${openSkill[1]}」技能`
+        : `打开${openSkill[1]} Skill`;
+    }
+    const createdAuto = /^Created automation "(.+)"\.?$/.exec(trimmed);
+    if (createdAuto) {
+      return isTw
+        ? `已建立自動化作業「${createdAuto[1]}」`
+        : `已创建自动化任务“${createdAuto[1]}”。`;
+    }
+    const failedMod = /^Failed to (update|delete) "(.+)"$/.exec(trimmed);
+    if (failedMod) {
+      const act =
+        failedMod[1] === "update"
+          ? isTw
+            ? "更新"
+            : "更新"
+          : isTw
+            ? "刪除"
+            : "删除";
+      return isTw
+        ? `無法${act}「${failedMod[2]}」`
+        : `未能${act}“${failedMod[2]}”`;
     }
 
     const summary = translateActivitySummary(trimmed, isTw);
@@ -826,6 +1202,1229 @@
   const attrRefs = new Set();
   let stopped = false,
     timer = null;
+  let autoTranslateThinking = initialAutoTranslateThinking;
+  let thinkingScanTimer = null;
+  let thinkingStyleEl = null;
+  const thinkingTranslationCache = new Map();
+  const inflightTranslations = new Map();
+  const pendingDaemonTranslations = new Map();
+  const thinkingTailTimers = new WeakMap();
+  const thinkingStates = new WeakMap();
+  const thinkingClickTimers = new Set();
+  const translationQueue = [];
+  let activeTranslationCount = 0;
+  let rateLimitUntil = 0;
+  let rateLimitStrikeCount = 0;
+  let rateLimitResumeTimer = null;
+  const PARAGRAPH_CACHE_LIMIT = 600;
+  const MAX_CONCURRENT_TRANSLATIONS = 2;
+  const TAIL_SETTLE_PUNCT_MS = 3000;
+  const TAIL_SETTLE_MIN_LEN = 32;
+  const RATE_LIMIT_BASE_MS = 30000;
+  const RATE_LIMIT_MIN_RETRY_AFTER_MS = 5000;
+  const RATE_LIMIT_MAX_MS = 300000;
+
+  const THINKING_STYLE_TEXT = `
+    [data-agpa-thinking-wrap="true"] {
+      position: relative !important;
+    }
+    [data-agpa-thinking-wrap="true"] > [data-testid="thinking-collapsible-trigger"] {
+      padding-right: 44px !important;
+    }
+    .agpa-thinking-translate-btn {
+      position: absolute;
+      top: 4px;
+      right: 6px;
+      z-index: 2;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 22px;
+      min-width: 24px;
+      padding: 0 6px;
+      border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+      border-radius: 6px;
+      background: color-mix(in srgb, Canvas 90%, transparent);
+      color: inherit;
+      opacity: 0.68;
+      font-size: 11px;
+      line-height: 1;
+      font-weight: 500;
+      cursor: pointer;
+      user-select: none;
+      transition: opacity 120ms ease, background-color 120ms ease, border-color 120ms ease;
+    }
+    .agpa-thinking-translate-btn:hover {
+      opacity: 1;
+      background: color-mix(in srgb, currentColor 8%, Canvas);
+    }
+    .agpa-thinking-translate-btn[data-state="translated"] {
+      opacity: 0.94;
+      border-color: color-mix(in srgb, var(--primary, #2f75c3) 45%, transparent);
+      color: var(--primary, #2f75c3);
+    }
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-thinking-translate-btn[data-state="translated"] {
+      border-color: color-mix(in srgb, var(--primary, #2f71e3) 50%, transparent);
+      color: var(--primary, #2f71e3);
+    }
+    .agpa-thinking-translate-btn[data-state="loading"] {
+      opacity: 0.72;
+      cursor: progress;
+    }
+    .agpa-thinking-translate-btn[data-state="error"] {
+      opacity: 0.92;
+      border-color: color-mix(in srgb, #ef4444 45%, transparent);
+      color: #dc2626;
+    }
+    .agpa-thinking-translate-btn[data-state="rateLimited"] {
+      opacity: 0.92;
+      border-color: color-mix(in srgb, #d97706 45%, transparent);
+      color: #b45309;
+    }
+    :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-thinking-translate-btn[data-state="rateLimited"] {
+      border-color: color-mix(in srgb, #f59e0b 50%, transparent);
+      color: #fbbf24;
+    }
+    [data-testid="thinking-collapsible-content"][data-agpa-translated="true"]
+      > :not([data-agpa-thinking-translation="true"]) {
+      display: none !important;
+    }
+    [data-agpa-thinking-translation="true"] {
+      display: none;
+    }
+    [data-testid="thinking-collapsible-content"][data-agpa-translated="true"]
+      > [data-agpa-thinking-translation="true"] {
+      display: block;
+    }
+    .agpa-thinking-translation p {
+      margin: 0 0 0.65em 0;
+      white-space: pre-wrap;
+    }
+    .agpa-thinking-translation pre {
+      margin: 0 0 0.65em 0;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: color-mix(in srgb, currentColor 6%, transparent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.92em;
+      white-space: pre-wrap;
+      overflow-x: auto;
+    }
+    .agpa-thinking-translation p[data-agpa-para-pending="true"] {
+      opacity: 0.72;
+    }
+    .agpa-thinking-translation :is(p, pre):last-child {
+      margin-bottom: 0;
+    }
+  `;
+
+  const THINKING_TARGET_LANGS = Object.freeze({
+    zh: "zh-CN",
+    "zh-TW": "zh-TW",
+    ja: "ja",
+    fr: "fr",
+    de: "de",
+    es: "es",
+    it: "it",
+  });
+
+  function getThinkingTargetLang(lang) {
+    return THINKING_TARGET_LANGS[lang] || null;
+  }
+
+  function ensureThinkingStyle() {
+    if (thinkingStyleEl?.isConnected || !document.head) return;
+    thinkingStyleEl = document.createElement("style");
+    thinkingStyleEl.id = "agpa-thinking-translate-styles";
+    thinkingStyleEl.textContent = THINKING_STYLE_TEXT;
+    document.head.append(thinkingStyleEl);
+  }
+
+  function removeThinkingStyle() {
+    thinkingStyleEl?.remove?.();
+    thinkingStyleEl = null;
+  }
+
+  function splitThinkingChunks(text, maxLen = 1400) {
+    const normalized = String(text || "").replace(/\r\n/g, "\n").trim();
+    if (!normalized) return [];
+    if (normalized.length <= maxLen) return [normalized];
+    const paragraphs = normalized.split(/\n{2,}/);
+    const chunks = [];
+    let current = "";
+    for (const para of paragraphs) {
+      const trimmed = para.trim();
+      if (!trimmed) continue;
+      if (trimmed.length > maxLen) {
+        if (current) {
+          chunks.push(current);
+          current = "";
+        }
+        const sentences = trimmed.split(/(?<=[.!?。！？\n])\s+/);
+        let buf = "";
+        for (const s of sentences) {
+          if (!s) continue;
+          if (s.length > maxLen) {
+            if (buf) {
+              chunks.push(buf);
+              buf = "";
+            }
+            for (let i = 0; i < s.length; i += maxLen) {
+              chunks.push(s.slice(i, i + maxLen));
+            }
+            continue;
+          }
+          const next = buf ? `${buf} ${s}` : s;
+          if (next.length > maxLen) {
+            if (buf) chunks.push(buf);
+            buf = s;
+          } else {
+            buf = next;
+          }
+        }
+        if (buf) chunks.push(buf);
+        continue;
+      }
+      const candidate = current ? `${current}\n\n${trimmed}` : trimmed;
+      if (candidate.length > maxLen) {
+        if (current) chunks.push(current);
+        current = trimmed;
+      } else {
+        current = candidate;
+      }
+    }
+    if (current) chunks.push(current);
+    return chunks;
+  }
+
+  function parseGoogleTranslateJson(data) {
+    if (!Array.isArray(data) || !Array.isArray(data[0])) {
+      throw Error("Invalid translation response.");
+    }
+    let out = "";
+    for (const seg of data[0]) {
+      if (Array.isArray(seg) && typeof seg[0] === "string") {
+        out += seg[0];
+      }
+    }
+    const result = out.trim();
+    if (!result) throw Error("Empty translation response.");
+    return result;
+  }
+
+  function isRateLimitStatus(status) {
+    return status === 429 || status === 403;
+  }
+
+  function parseRetryAfterMs(raw) {
+    if (raw == null) return undefined;
+    const text = String(raw).trim();
+    if (!text) return undefined;
+    const sec = Number(text);
+    if (Number.isFinite(sec) && sec > 0) {
+      return Math.min(
+        RATE_LIMIT_MAX_MS,
+        Math.max(RATE_LIMIT_MIN_RETRY_AFTER_MS, Math.round(sec * 1000)),
+      );
+    }
+    const ts = Date.parse(text);
+    if (Number.isFinite(ts)) {
+      const diff = ts - Date.now();
+      if (diff > 0) {
+        return Math.min(
+          RATE_LIMIT_MAX_MS,
+          Math.max(RATE_LIMIT_MIN_RETRY_AFTER_MS, Math.round(diff)),
+        );
+      }
+    }
+    return undefined;
+  }
+
+  function createTranslateHttpError(status, retryAfterMs, message) {
+    const err = Error(message || `HTTP ${status || "error"}`);
+    if (Number.isFinite(status) && status > 0) err.status = status;
+    err.rateLimited = isRateLimitStatus(status);
+    if (Number.isFinite(retryAfterMs) && retryAfterMs > 0) {
+      err.retryAfterMs = retryAfterMs;
+    }
+    return err;
+  }
+
+  function isRateLimitActive() {
+    return rateLimitUntil > Date.now();
+  }
+
+  function createActiveRateLimitError() {
+    const remainingMs = Math.max(1000, rateLimitUntil - Date.now());
+    const err = createTranslateHttpError(
+      429,
+      remainingMs,
+      "Translation rate limited.",
+    );
+    err.rateLimited = true;
+    return err;
+  }
+
+  function rejectQueuedTranslations(err) {
+    while (translationQueue.length > 0) {
+      const item = translationQueue.shift();
+      item?.reject?.(err);
+    }
+  }
+
+  function clearRateLimitCooldown() {
+    if (rateLimitResumeTimer) {
+      clearTimeout(rateLimitResumeTimer);
+      rateLimitResumeTimer = null;
+    }
+    rateLimitUntil = 0;
+    rateLimitStrikeCount = 0;
+  }
+
+  function triggerRateLimitCooldown(err) {
+    const now = Date.now();
+    rateLimitStrikeCount = Math.min(rateLimitStrikeCount + 1, 6);
+    const backoff = Math.min(
+      RATE_LIMIT_MAX_MS,
+      RATE_LIMIT_BASE_MS * Math.pow(2, rateLimitStrikeCount - 1),
+    );
+    const waitMs =
+      Number.isFinite(err?.retryAfterMs) && err.retryAfterMs > 0
+        ? Math.min(
+            RATE_LIMIT_MAX_MS,
+            Math.max(RATE_LIMIT_MIN_RETRY_AFTER_MS, err.retryAfterMs),
+          )
+        : backoff;
+    rateLimitUntil = Math.max(rateLimitUntil, now + waitMs);
+    const remainingMs = Math.max(1000, rateLimitUntil - now);
+    if (err && typeof err === "object") {
+      err.rateLimited = true;
+      err.retryAfterMs = remainingMs;
+    }
+    rejectQueuedTranslations(createActiveRateLimitError());
+    if (rateLimitResumeTimer) {
+      clearTimeout(rateLimitResumeTimer);
+      rateLimitResumeTimer = null;
+    }
+    if (!stopped) {
+      rateLimitResumeTimer = setTimeout(() => {
+        rateLimitResumeTimer = null;
+        if (stopped) return;
+        scheduleThinkingScan();
+      }, remainingMs + 50);
+    }
+  }
+
+  function drainTranslationQueue() {
+    if (stopped) {
+      rejectQueuedTranslations(Error("Translation cancelled."));
+      return;
+    }
+    if (isRateLimitActive()) {
+      rejectQueuedTranslations(createActiveRateLimitError());
+      return;
+    }
+    while (
+      activeTranslationCount < MAX_CONCURRENT_TRANSLATIONS &&
+      translationQueue.length > 0
+    ) {
+      const next = translationQueue.shift();
+      if (!next) continue;
+      if (isRateLimitActive()) {
+        next.reject(createActiveRateLimitError());
+        continue;
+      }
+      activeTranslationCount++;
+      const finish = () => {
+        activeTranslationCount = Math.max(0, activeTranslationCount - 1);
+        drainTranslationQueue();
+      };
+      Promise.resolve()
+        .then(() => next.runner())
+        .then(
+          (val) => {
+            finish();
+            next.resolve(val);
+          },
+          (err) => {
+            finish();
+            next.reject(err);
+          },
+        );
+    }
+  }
+
+  function enqueueTranslationTask(runner) {
+    if (isRateLimitActive()) {
+      return Promise.reject(createActiveRateLimitError());
+    }
+    return new Promise((resolve, reject) => {
+      translationQueue.push({ runner, resolve, reject });
+      drainTranslationQueue();
+    });
+  }
+
+  async function translateDirectGoogle(text, targetLang) {
+    if (typeof globalThis.fetch !== "function") {
+      throw Error("fetch unavailable");
+    }
+    const chunks = splitThinkingChunks(text, 1400);
+    const parts = [];
+    for (const chunk of chunks) {
+      const params = new URLSearchParams({
+        client: "gtx",
+        sl: "auto",
+        tl: targetLang,
+        dt: "t",
+        q: chunk,
+      });
+      const url = `https://translate.googleapis.com/translate_a/single?${params.toString()}`;
+      const controller =
+        typeof globalThis.AbortController === "function"
+          ? new globalThis.AbortController()
+          : null;
+      const timeoutId = controller
+        ? setTimeout(() => controller.abort(), 10000)
+        : null;
+      try {
+        const resp = await globalThis.fetch(
+          url,
+          controller ? { signal: controller.signal } : undefined,
+        );
+        if (!resp || !resp.ok) {
+          const retryAfterMs = parseRetryAfterMs(
+            resp?.headers?.get?.("retry-after"),
+          );
+          throw createTranslateHttpError(resp?.status || 0, retryAfterMs);
+        }
+        const json = await resp.json();
+        parts.push(parseGoogleTranslateJson(json));
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
+    }
+    return parts.join("\n\n");
+  }
+
+  function translateViaDaemon(text, targetLang) {
+    if (typeof globalThis.__agpaTranslate !== "function") {
+      return Promise.reject(Error("Daemon translate bridge unavailable."));
+    }
+    const requestId =
+      typeof globalThis.crypto?.randomUUID === "function"
+        ? globalThis.crypto.randomUUID()
+        : `${Date.now().toString(16).padStart(8, "0")}-0000-4000-8000-${Math.random()
+            .toString(16)
+            .slice(2, 14)
+            .padEnd(12, "0")}`;
+    return new Promise((resolve, reject) => {
+      const timerId = setTimeout(() => {
+        pendingDaemonTranslations.delete(requestId);
+        reject(Error("Translation timed out."));
+      }, 15000);
+      pendingDaemonTranslations.set(requestId, { resolve, reject, timerId });
+      try {
+        globalThis.__agpaTranslate(
+          JSON.stringify({ requestId, text, targetLang }),
+        );
+      } catch (err) {
+        clearTimeout(timerId);
+        pendingDaemonTranslations.delete(requestId);
+        reject(err);
+      }
+    });
+  }
+
+  function onTranslateResult(result) {
+    if (!result || typeof result.requestId !== "string") return;
+    const pending = pendingDaemonTranslations.get(result.requestId);
+    if (!pending) return;
+    pendingDaemonTranslations.delete(result.requestId);
+    clearTimeout(pending.timerId);
+    if (result.ok && typeof result.text === "string" && result.text.trim()) {
+      pending.resolve(result.text.trim());
+    } else {
+      const err = Error(result.error || "Translation failed.");
+      if (result.rateLimited || isRateLimitStatus(result.status)) {
+        err.rateLimited = true;
+      }
+      if (Number.isFinite(result.status)) err.status = result.status;
+      if (Number.isFinite(result.retryAfterMs) && result.retryAfterMs > 0) {
+        err.retryAfterMs = result.retryAfterMs;
+      }
+      pending.reject(err);
+    }
+  }
+
+  function rememberThinkingTranslation(key, value) {
+    if (thinkingTranslationCache.has(key)) thinkingTranslationCache.delete(key);
+    thinkingTranslationCache.set(key, value);
+    while (thinkingTranslationCache.size > PARAGRAPH_CACHE_LIMIT) {
+      const oldest = thinkingTranslationCache.keys().next().value;
+      thinkingTranslationCache.delete(oldest);
+    }
+  }
+
+  function requestParagraphTranslation(paraText, targetLang) {
+    const cacheKey = `${targetLang}:${paraText}`;
+    if (thinkingTranslationCache.has(cacheKey)) {
+      return Promise.resolve(thinkingTranslationCache.get(cacheKey));
+    }
+    if (inflightTranslations.has(cacheKey)) {
+      return inflightTranslations.get(cacheKey);
+    }
+    if (isRateLimitActive()) {
+      return Promise.reject(createActiveRateLimitError());
+    }
+    const task = enqueueTranslationTask(async () => {
+      if (thinkingTranslationCache.has(cacheKey)) {
+        return thinkingTranslationCache.get(cacheKey);
+      }
+      if (isRateLimitActive()) {
+        throw createActiveRateLimitError();
+      }
+      try {
+        const direct = await translateDirectGoogle(paraText, targetLang);
+        clearRateLimitCooldown();
+        rememberThinkingTranslation(cacheKey, direct);
+        return direct;
+      } catch (directErr) {
+        if (directErr?.rateLimited) {
+          triggerRateLimitCooldown(directErr);
+          throw directErr;
+        }
+        if (typeof globalThis.__agpaTranslate !== "function") {
+          throw directErr;
+        }
+        try {
+          const viaDaemon = await translateViaDaemon(paraText, targetLang);
+          clearRateLimitCooldown();
+          rememberThinkingTranslation(cacheKey, viaDaemon);
+          return viaDaemon;
+        } catch (daemonErr) {
+          if (daemonErr?.rateLimited) {
+            triggerRateLimitCooldown(daemonErr);
+          }
+          throw daemonErr;
+        }
+      }
+    });
+    inflightTranslations.set(cacheKey, task);
+    const cleanup = () => {
+      inflightTranslations.delete(cacheKey);
+    };
+    task.then(cleanup, cleanup);
+    return task;
+  }
+
+  function getParagraphText(item) {
+    return typeof item === "string" ? item : String(item?.text || "");
+  }
+
+  function isCodeParagraph(item) {
+    return Boolean(item && typeof item === "object" && item.isCode === true);
+  }
+
+  function extractThinkingParagraphs(contentEl) {
+    if (!contentEl) return [];
+    const blocks = [];
+    const blockSelector = "p,li,h1,h2,h3,h4,blockquote,pre";
+    const candidates =
+      typeof contentEl.querySelectorAll === "function"
+        ? [...contentEl.querySelectorAll(blockSelector)].filter(
+            (el) =>
+              !el.closest?.('[data-agpa-thinking-translation="true"]') &&
+              !el.parentElement?.closest?.(blockSelector),
+          )
+        : [];
+    if (candidates.length > 0) {
+      for (const el of candidates) {
+        const isPre = String(el.tagName || "").toUpperCase() === "PRE";
+        const raw = String(el.textContent || "").replace(/\r\n/g, "\n");
+        const t = isPre ? raw.trim() : raw.replace(/\s+/g, " ").trim();
+        if (t) blocks.push({ text: t, isCode: isPre });
+      }
+      if (blocks.length > 0) return blocks;
+    }
+    const rawParts = [];
+    for (const child of contentEl.childNodes || []) {
+      if (
+        child.nodeType === 1 &&
+        child.getAttribute?.("data-agpa-thinking-translation") === "true"
+      ) {
+        continue;
+      }
+      const t = String(child.textContent || "").replace(/\r\n/g, "\n").trim();
+      if (t) rawParts.push(t);
+    }
+    return rawParts
+      .join("\n\n")
+      .split(/\n{2,}/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((text) => ({ text, isCode: false }));
+  }
+
+  function shouldOfferThinkingTranslation(paragraphs, lang) {
+    if (!getThinkingTargetLang(lang)) return false;
+    const text = Array.isArray(paragraphs)
+      ? paragraphs
+          .filter((item) => !isCodeParagraph(item))
+          .map(getParagraphText)
+          .join("\n\n")
+      : String(paragraphs || "");
+    if (!text || text.length < 12) return false;
+    const latin = (text.match(/[A-Za-z]/g) || []).length;
+    if (latin < 12) return false;
+    if (lang === "zh" || lang === "zh-TW") {
+      const cjk = (text.match(/[\u4e00-\u9fff]/g) || []).length;
+      return cjk / (latin + cjk) < 0.25;
+    }
+    if (lang === "ja") {
+      const jp = (text.match(/[\u3040-\u30ff\u4e00-\u9fff]/g) || []).length;
+      return jp / (latin + jp) < 0.25;
+    }
+    return true;
+  }
+
+  function shouldTranslateParagraph(paraItem, lang) {
+    if (!getThinkingTargetLang(lang)) return false;
+    if (isCodeParagraph(paraItem)) return false;
+    const para = getParagraphText(paraItem);
+    if (!para || para.length < 6) return false;
+    const latin = (para.match(/[A-Za-z]/g) || []).length;
+    if (latin < 6) return false;
+    if (lang === "zh" || lang === "zh-TW") {
+      const cjk = (para.match(/[\u4e00-\u9fff]/g) || []).length;
+      return cjk / (latin + cjk) < 0.35;
+    }
+    if (lang === "ja") {
+      const jp = (para.match(/[\u3040-\u30ff\u4e00-\u9fff]/g) || []).length;
+      return jp / (latin + jp) < 0.35;
+    }
+    return true;
+  }
+
+  function isThinkingTriggerActive(trigger) {
+    if (!trigger) return false;
+    const text = (trigger.textContent || "").trim();
+    if (!text) return false;
+    if (/^(?:Thought for|思考了|思考\s*\d+\s*秒)/i.test(text)) return false;
+    return /^(?:Thinking|正在思考|思考中)/i.test(text);
+  }
+
+  function isThinkingContentExpanded(contentEl, trigger) {
+    if (!contentEl || !contentEl.isConnected) return false;
+    const ariaExpanded = trigger?.getAttribute?.("aria-expanded");
+    if (ariaExpanded === "false") return false;
+    if (contentEl.hidden === true || contentEl.getAttribute?.("hidden") !== null)
+      return false;
+    const dataState = contentEl.getAttribute?.("data-state");
+    if (dataState === "closed") return false;
+    if (contentEl.getAttribute?.("data-closed") !== null) return false;
+    if (contentEl.style?.display === "none" || contentEl.style?.visibility === "hidden")
+      return false;
+    // Fast path: explicit open attribute avoids triggering synchronous layout reflow via getComputedStyle
+    if (ariaExpanded === "true" || dataState === "open") return true;
+    if (typeof globalThis.getComputedStyle === "function") {
+      try {
+        const cs = globalThis.getComputedStyle(contentEl);
+        if (cs && (cs.display === "none" || cs.visibility === "hidden")) {
+          return false;
+        }
+      } catch {}
+    }
+    return true;
+  }
+
+  function renderTranslatedOverlayParagraphs(
+    contentEl,
+    paragraphs,
+    targetLang,
+    lang,
+  ) {
+    let overlay = contentEl.querySelector?.(
+      '[data-agpa-thinking-translation="true"]',
+    );
+    const items = [];
+    let translatedCount = 0;
+    for (const paraItem of paragraphs) {
+      const para = getParagraphText(paraItem);
+      const isCode = isCodeParagraph(paraItem);
+      const key = `${targetLang}:${para}`;
+      if (isCode) {
+        items.push({ text: para, pending: false, isCode: true });
+      } else if (!shouldTranslateParagraph(paraItem, lang)) {
+        items.push({ text: para, pending: false, isCode: false });
+      } else if (thinkingTranslationCache.has(key)) {
+        items.push({
+          text: thinkingTranslationCache.get(key),
+          pending: false,
+          isCode: false,
+        });
+        translatedCount++;
+      } else {
+        items.push({ text: para, pending: true, isCode: false });
+      }
+    }
+    const sig = items
+      .map((it) => `${it.isCode ? "c" : "p"}:${it.pending ? "1" : "0"}:${it.text}`)
+      .join("\u0000");
+    if (overlay && overlay.__agpaRenderSig === sig) {
+      return { overlay, translatedCount };
+    }
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.setAttribute("data-agpa-thinking-translation", "true");
+      overlay.className = "agpa-thinking-translation";
+      contentEl.append(overlay);
+    }
+    while (overlay.firstChild) overlay.firstChild.remove();
+    for (const it of items) {
+      const el = document.createElement(it.isCode ? "pre" : "p");
+      el.textContent = it.text;
+      if (it.pending) el.setAttribute("data-agpa-para-pending", "true");
+      overlay.append(el);
+    }
+    overlay.__agpaRenderSig = sig;
+    return { overlay, translatedCount };
+  }
+
+  const THINKING_BTN_COPY = Object.freeze({
+    zh: {
+      loading: ["译…", "正在翻译思考过程…"],
+      translated: ["原", "切换回英文原文"],
+      error: ["重试", "翻译失败，点击重试"],
+      rateLimited: ["限流", "Google翻译触发限流，已暂停并将在稍后自动重试"],
+      idle: ["译", "翻译思考过程（Google 翻译）"],
+    },
+    "zh-TW": {
+      loading: ["譯…", "正在翻譯思考過程…"],
+      translated: ["原", "切換回英文原文"],
+      error: ["重試", "翻譯失敗，點擊重試"],
+      rateLimited: ["限流", "Google翻譯觸發限流，已暫停並將在稍後自動重試"],
+      idle: ["譯", "翻譯思考過程（Google 翻譯）"],
+    },
+    ja: {
+      loading: ["訳…", "思考プロセスを翻訳中…"],
+      translated: ["原", "英語の原文に戻す"],
+      error: ["再試行", "翻訳に失敗しました。クリックして再試行"],
+      rateLimited: ["制限中", "翻訳のレート制限により一時停止中。まもなく自動再試行します"],
+      idle: ["訳", "思考プロセスを翻訳（Google 翻訳）"],
+    },
+    fr: {
+      loading: ["Trad…", "Traduction du raisonnement…"],
+      translated: ["Orig", "Revenir au texte original"],
+      error: ["Réessayer", "Échec de la traduction, cliquez pour réessayer"],
+      rateLimited: ["Pause", "Limite de requêtes atteinte, reprise automatique sous peu"],
+      idle: ["Trad", "Traduire le raisonnement (Google Traduction)"],
+    },
+    de: {
+      loading: ["Üb…", "Denkprozess wird übersetzt…"],
+      translated: ["Orig", "Zurück zum englischen Original"],
+      error: ["Erneut", "Übersetzung fehlgeschlagen, zum Wiederholen klicken"],
+      rateLimited: ["Limit", "Übersetzungslimit erreicht, automatischer Neuversuch folgt"],
+      idle: ["Üb", "Denkprozess übersetzen (Google Übersetzer)"],
+    },
+    es: {
+      loading: ["Trad…", "Traduciendo el razonamiento…"],
+      translated: ["Orig", "Volver al texto original"],
+      error: ["Reintentar", "Error de traducción, haz clic para reintentar"],
+      rateLimited: ["Límite", "Límite de traducción alcanzado, se reintentará automáticamente"],
+      idle: ["Trad", "Traducir razonamiento (Traductor de Google)"],
+    },
+    it: {
+      loading: ["Trad…", "Traduzione del ragionamento…"],
+      translated: ["Orig", "Torna al testo originale"],
+      error: ["Riprova", "Traduzione non riuscita, fai clic per riprovare"],
+      rateLimited: ["Limite", "Limite di traduzione raggiunto, nuovo tentativo automatico a breve"],
+      idle: ["Trad", "Traduci ragionamento (Google Traduttore)"],
+    },
+  });
+
+  function updateTranslateButtonVisual(btn, state, lang, errMsg) {
+    const copy = THINKING_BTN_COPY[lang] || THINKING_BTN_COPY.zh;
+    const pair = copy[state] || copy.idle;
+    const nextText = pair[0];
+    const nextTitle =
+      (state === "error" || state === "rateLimited") && errMsg
+        ? `${pair[1]} (${errMsg})`
+        : pair[1];
+    const nextDisabled = state === "loading";
+    if (btn.getAttribute?.("data-state") !== state) {
+      btn.setAttribute("data-state", state);
+    }
+    if (btn.textContent !== nextText) {
+      btn.textContent = nextText;
+    }
+    if (btn.getAttribute?.("title") !== nextTitle) {
+      btn.setAttribute("title", nextTitle);
+    }
+    if (btn.disabled !== nextDisabled) {
+      btn.disabled = nextDisabled;
+    }
+  }
+
+  function findThinkingWrapper(contentEl) {
+    let cur = contentEl?.parentElement;
+    for (let depth = 0; depth < 6 && cur && cur !== document.body; depth++) {
+      let trigger = null;
+      if (typeof cur.querySelector === "function") {
+        try {
+          trigger = cur.querySelector(
+            ':scope > [data-testid="thinking-collapsible-trigger"]',
+          );
+        } catch {}
+        if (!trigger) {
+          trigger = cur.querySelector(
+            '[data-testid="thinking-collapsible-trigger"]',
+          );
+        }
+      }
+      if (trigger && (cur.contains?.(contentEl) ?? true)) {
+        return { wrap: cur, trigger };
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function cancelTailSettleTimer(contentEl) {
+    const entry = thinkingTailTimers.get(contentEl);
+    if (entry?.id) {
+      clearTimeout(entry.id);
+    }
+    thinkingTailTimers.delete(contentEl);
+  }
+
+  function ensureThinkingState(contentEl) {
+    let st = thinkingStates.get(contentEl);
+    if (!st) {
+      st = {
+        wantTranslated: false,
+        userOptOut: false,
+        inflightKeys: new Set(),
+        failedKeys: new Set(),
+        rateLimited: false,
+        lastError: "",
+        lastTailText: "",
+        lastTailChangedAt: 0,
+        lastParagraphCount: 0,
+        tailTranslatedIndex: -1,
+        tailSettled: false,
+      };
+      thinkingStates.set(contentEl, st);
+    }
+    return st;
+  }
+
+  function isTailReadyForStreamingSettle(tailText) {
+    if (!tailText || tailText.length < TAIL_SETTLE_MIN_LEN) return false;
+    if (/(?:[,;:([{/\-—]|```|\.\.\.|…)\s*$/.test(tailText)) return false;
+    return /[.!?。！？]["')\]»”’]?\s*$/.test(tailText);
+  }
+
+  function getReadyParagraphsForTranslation(paragraphs, isActive, st, { forceAll = false } = {}) {
+    if (paragraphs.length === 0) return { ready: [], waitingTailMs: 0 };
+    if (forceAll || !isActive) {
+      st.tailSettled = true;
+      st.tailTranslatedIndex = -1;
+      st.lastParagraphCount = paragraphs.length;
+      return { ready: paragraphs.slice(), waitingTailMs: 0 };
+    }
+    if (st.lastParagraphCount !== paragraphs.length) {
+      st.lastParagraphCount = paragraphs.length;
+      st.tailTranslatedIndex = -1;
+    }
+    // All preceding paragraphs (0 .. N-2) are already complete because a newer paragraph has begun
+    const ready = paragraphs.slice(0, -1);
+    const tailIndex = paragraphs.length - 1;
+    const tailItem = paragraphs[tailIndex];
+    if (isCodeParagraph(tailItem)) {
+      return { ready, waitingTailMs: 0 };
+    }
+    const tail = getParagraphText(tailItem);
+    const now = Date.now();
+    if (st.lastTailText !== tail) {
+      st.lastTailText = tail;
+      st.lastTailChangedAt = now;
+      st.tailSettled = false;
+    }
+    // Avoid re-translating the same streaming tail paragraph repeatedly if text keeps appending
+    if (st.tailTranslatedIndex === tailIndex) {
+      return { ready, waitingTailMs: 0 };
+    }
+    // Never prematurely translate an unfinished streaming tail paragraph without terminal punctuation
+    if (!isTailReadyForStreamingSettle(tail)) {
+      return { ready, waitingTailMs: 0 };
+    }
+    const elapsed = now - st.lastTailChangedAt;
+    if (elapsed >= TAIL_SETTLE_PUNCT_MS) {
+      st.tailSettled = true;
+      st.tailTranslatedIndex = tailIndex;
+      ready.push(tailItem);
+      return { ready, waitingTailMs: 0 };
+    }
+    return { ready, waitingTailMs: Math.max(120, TAIL_SETTLE_PUNCT_MS - elapsed) };
+  }
+
+  function refreshThinkingBlockVisual(contentEl, btn, paragraphs, targetLang, lang, st) {
+    const wantShow =
+      !st.userOptOut && (st.wantTranslated || autoTranslateThinking);
+    const hasInflight = st.inflightKeys.size > 0;
+    let translatedCount = 0;
+    let translatableCount = 0;
+    for (const paraItem of paragraphs) {
+      if (!shouldTranslateParagraph(paraItem, lang)) continue;
+      translatableCount++;
+      if (thinkingTranslationCache.has(`${targetLang}:${getParagraphText(paraItem)}`)) {
+        translatedCount++;
+      }
+    }
+    if (wantShow && translatedCount > 0) {
+      renderTranslatedOverlayParagraphs(contentEl, paragraphs, targetLang, lang);
+      if (contentEl.getAttribute?.("data-agpa-translated") !== "true") {
+        contentEl.setAttribute("data-agpa-translated", "true");
+      }
+    } else if (!wantShow) {
+      if (contentEl.getAttribute?.("data-agpa-translated") === "true") {
+        contentEl.setAttribute("data-agpa-translated", "false");
+      }
+    }
+    const coolingDown = isRateLimitActive();
+    if (hasInflight && translatedCount === 0) {
+      updateTranslateButtonVisual(btn, "loading", lang);
+    } else if (wantShow && translatedCount > 0) {
+      updateTranslateButtonVisual(btn, "translated", lang);
+    } else if (
+      wantShow &&
+      translatableCount > 0 &&
+      coolingDown &&
+      st.rateLimited &&
+      !hasInflight
+    ) {
+      const secs = Math.max(1, Math.ceil((rateLimitUntil - Date.now()) / 1000));
+      updateTranslateButtonVisual(btn, "rateLimited", lang, `${secs}s`);
+    } else if (
+      wantShow &&
+      translatableCount > 0 &&
+      st.failedKeys.size > 0 &&
+      !hasInflight
+    ) {
+      updateTranslateButtonVisual(btn, "error", lang, st.lastError);
+    } else if (hasInflight) {
+      updateTranslateButtonVisual(btn, "loading", lang);
+    } else {
+      updateTranslateButtonVisual(btn, "idle", lang);
+    }
+  }
+
+  function syncThinkingBlockTranslation(
+    contentEl,
+    btn,
+    trigger,
+    lang,
+    { userTriggered = false, forceAll = false } = {},
+  ) {
+    const targetLang = getThinkingTargetLang(lang);
+    if (!targetLang || stopped || !contentEl?.isConnected) return;
+    const paragraphs = extractThinkingParagraphs(contentEl);
+    if (!shouldOfferThinkingTranslation(paragraphs, lang)) return;
+    const st = ensureThinkingState(contentEl);
+    if (userTriggered) {
+      st.userOptOut = false;
+      st.wantTranslated = true;
+      st.failedKeys.clear();
+      st.rateLimited = false;
+      st.lastError = "";
+    }
+    const activeAuto = autoTranslateThinking && !st.userOptOut;
+    const shouldTranslate = st.wantTranslated || activeAuto;
+    if (!shouldTranslate) {
+      cancelTailSettleTimer(contentEl);
+      refreshThinkingBlockVisual(contentEl, btn, paragraphs, targetLang, lang, st);
+      return;
+    }
+
+    const isActive = isThinkingTriggerActive(trigger);
+    const { ready, waitingTailMs } = getReadyParagraphsForTranslation(
+      paragraphs,
+      isActive,
+      st,
+      { forceAll: forceAll || userTriggered },
+    );
+
+    // Schedule tail-paragraph settle timer ONLY when the tail paragraph changes (never starves completed paragraphs)
+    if (waitingTailMs > 0) {
+      const tailText = getParagraphText(paragraphs[paragraphs.length - 1]);
+      const existing = thinkingTailTimers.get(contentEl);
+      if (!existing || existing.tailText !== tailText) {
+        cancelTailSettleTimer(contentEl);
+        const tid = setTimeout(() => {
+          thinkingTailTimers.delete(contentEl);
+          if (stopped || !contentEl.isConnected) return;
+          scheduleThinkingScan();
+        }, waitingTailMs);
+        thinkingTailTimers.set(contentEl, { id: tid, tailText });
+      }
+    } else {
+      cancelTailSettleTimer(contentEl);
+    }
+
+    // Dispatch paragraph-level translations only for completed, uncached, non-code paragraphs
+    for (const paraItem of ready) {
+      if (!shouldTranslateParagraph(paraItem, lang)) continue;
+      const para = getParagraphText(paraItem);
+      const key = `${targetLang}:${para}`;
+      if (thinkingTranslationCache.has(key)) continue;
+      if (st.inflightKeys.has(key)) continue;
+      if (!userTriggered && st.failedKeys.has(key)) continue;
+      if (isRateLimitActive()) {
+        st.rateLimited = true;
+        st.lastError = "Translation rate limited.";
+        continue;
+      }
+      st.inflightKeys.add(key);
+      requestParagraphTranslation(para, targetLang)
+        .then(() => {
+          st.inflightKeys.delete(key);
+          st.failedKeys.delete(key);
+          st.rateLimited = false;
+          if (stopped || !contentEl.isConnected) return;
+          const curLang = i18n.language;
+          const curTarget = getThinkingTargetLang(curLang);
+          if (!curTarget) return;
+          const latestParagraphs = extractThinkingParagraphs(contentEl);
+          refreshThinkingBlockVisual(
+            contentEl,
+            btn,
+            latestParagraphs,
+            curTarget,
+            curLang,
+            st,
+          );
+        })
+        .catch((err) => {
+          st.inflightKeys.delete(key);
+          if (err?.rateLimited) {
+            st.rateLimited = true;
+          } else {
+            st.failedKeys.add(key);
+          }
+          st.lastError = err?.message || "";
+          if (stopped || !contentEl.isConnected) return;
+          const curLang = i18n.language;
+          const curTarget = getThinkingTargetLang(curLang);
+          if (!curTarget) return;
+          const latestParagraphs = extractThinkingParagraphs(contentEl);
+          refreshThinkingBlockVisual(
+            contentEl,
+            btn,
+            latestParagraphs,
+            curTarget,
+            curLang,
+            st,
+          );
+        });
+    }
+
+    refreshThinkingBlockVisual(contentEl, btn, paragraphs, targetLang, lang, st);
+  }
+
+  function clearThinkingTranslations() {
+    if (thinkingScanTimer) {
+      clearTimeout(thinkingScanTimer);
+      thinkingScanTimer = null;
+    }
+    clearRateLimitCooldown();
+    rejectQueuedTranslations(Error("Translation cancelled."));
+    for (const tid of thinkingClickTimers) clearTimeout(tid);
+    thinkingClickTimers.clear();
+    for (const [, pending] of pendingDaemonTranslations.entries()) {
+      clearTimeout(pending.timerId);
+      pending.reject(Error("Translation cancelled."));
+    }
+    pendingDaemonTranslations.clear();
+    inflightTranslations.clear();
+    if (document.body && typeof document.body.querySelectorAll === "function") {
+      for (const btn of document.body.querySelectorAll(
+        "[data-agpa-thinking-translate-btn]",
+      )) {
+        btn.remove?.();
+      }
+      for (const wrap of document.body.querySelectorAll(
+        "[data-agpa-thinking-wrap]",
+      )) {
+        wrap.removeAttribute?.("data-agpa-thinking-wrap");
+      }
+      for (const el of document.body.querySelectorAll(
+        "[data-agpa-thinking-translation]",
+      )) {
+        el.remove?.();
+      }
+      for (const el of document.body.querySelectorAll(
+        '[data-testid="thinking-collapsible-content"],[data-agpa-translated]',
+      )) {
+        cancelTailSettleTimer(el);
+        el.removeAttribute?.("data-agpa-translated");
+      }
+    }
+    removeThinkingStyle();
+  }
+
+  function scanThinkingTranslations() {
+    if (stopped || !document.body) return;
+    const lang = i18n.language;
+    const targetLang = getThinkingTargetLang(lang);
+    if (!targetLang) {
+      clearThinkingTranslations();
+      return;
+    }
+    const activeWraps = new Set();
+    const contents =
+      typeof document.body.querySelectorAll === "function"
+        ? [
+            ...document.body.querySelectorAll(
+              '[data-testid="thinking-collapsible-content"]',
+            ),
+          ]
+        : [];
+    if (contents.length > 0) ensureThinkingStyle();
+
+    for (const contentEl of contents) {
+      const found = findThinkingWrapper(contentEl);
+      if (!found) continue;
+      const { wrap, trigger } = found;
+      const expanded = isThinkingContentExpanded(contentEl, trigger);
+      const paragraphs = extractThinkingParagraphs(contentEl);
+      if (!expanded || !shouldOfferThinkingTranslation(paragraphs, lang)) {
+        if (!expanded) {
+          cancelTailSettleTimer(contentEl);
+        } else {
+          if (contentEl.hasAttribute?.("data-agpa-translated")) {
+            contentEl.removeAttribute?.("data-agpa-translated");
+          }
+          cancelTailSettleTimer(contentEl);
+        }
+        continue;
+      }
+
+      activeWraps.add(wrap);
+      if (wrap.getAttribute?.("data-agpa-thinking-wrap") !== "true") {
+        wrap.setAttribute?.("data-agpa-thinking-wrap", "true");
+      }
+
+      let btn = [...(wrap.children || [])].find(
+        (ch) => ch.getAttribute?.("data-agpa-thinking-translate-btn") === "true",
+      );
+      if (!btn) {
+        btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "agpa-thinking-translate-btn";
+        btn.setAttribute("data-agpa-thinking-translate-btn", "true");
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const currentLang = i18n.language;
+          const curTarget = getThinkingTargetLang(currentLang);
+          if (!curTarget) return;
+          const curState = ensureThinkingState(contentEl);
+          const curParagraphs = extractThinkingParagraphs(contentEl);
+          if (contentEl.getAttribute?.("data-agpa-translated") === "true") {
+            curState.wantTranslated = false;
+            curState.userOptOut = true;
+            cancelTailSettleTimer(contentEl);
+            contentEl.setAttribute("data-agpa-translated", "false");
+            refreshThinkingBlockVisual(
+              contentEl,
+              btn,
+              curParagraphs,
+              curTarget,
+              currentLang,
+              curState,
+            );
+            return;
+          }
+          syncThinkingBlockTranslation(contentEl, btn, trigger, currentLang, {
+            userTriggered: true,
+            forceAll: true,
+          });
+        });
+        wrap.append(btn);
+      }
+
+      syncThinkingBlockTranslation(contentEl, btn, trigger, lang, {
+        userTriggered: false,
+        forceAll: false,
+      });
+    }
+
+    if (typeof document.body.querySelectorAll === "function") {
+      for (const wrap of document.body.querySelectorAll(
+        "[data-agpa-thinking-wrap]",
+      )) {
+        if (activeWraps.has(wrap)) continue;
+        wrap.removeAttribute?.("data-agpa-thinking-wrap");
+        for (const ch of [...(wrap.children || [])]) {
+          if (ch.getAttribute?.("data-agpa-thinking-translate-btn") === "true") {
+            ch.remove?.();
+          }
+        }
+      }
+    }
+  }
+
+  function scheduleThinkingScan() {
+    if (stopped || thinkingScanTimer) return;
+    thinkingScanTimer = setTimeout(() => {
+      thinkingScanTimer = null;
+      scanThinkingTranslations();
+    }, 140);
+  }
+
+  function setAutoTranslateThinking(next) {
+    const flag = next === true;
+    const changed = flag !== autoTranslateThinking;
+    autoTranslateThinking = flag;
+    if (autoTranslateThinking) {
+      if (
+        changed &&
+        document.body &&
+        typeof document.body.querySelectorAll === "function"
+      ) {
+        for (const contentEl of document.body.querySelectorAll(
+          '[data-testid="thinking-collapsible-content"]',
+        )) {
+          const st = thinkingStates.get(contentEl);
+          if (st) {
+            st.userOptOut = false;
+            st.failedKeys.clear();
+          }
+        }
+      }
+      scanThinkingTranslations();
+    }
+  }
+
+  function onThinkingTriggerClick(e) {
+    if (stopped || !getThinkingTargetLang(i18n.language)) return;
+    const target = e?.target;
+    if (
+      target?.nodeType === 1 &&
+      target.closest?.('[data-testid="thinking-collapsible-trigger"]')
+    ) {
+      for (const delay of [40, 220]) {
+        const tid = setTimeout(() => {
+          thinkingClickTimers.delete(tid);
+          if (!stopped) scanThinkingTranslations();
+        }, delay);
+        thinkingClickTimers.add(tid);
+      }
+    }
+  }
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("click", onThinkingTriggerClick, true);
+  }
 
   function restoreAll() {
     for (const ref of [...refs]) {
@@ -971,10 +2570,38 @@
     while ((node = walker.nextNode())) processTextNode(node, lang, mode);
   }
 
+  function normalizeHostLang(raw) {
+    const low = String(raw || "").trim().toLowerCase().replace(/_/g, "-");
+    if (!low || low === "en" || low.startsWith("en-")) return "en";
+    if (
+      low === "zh-tw" ||
+      low === "zh-hk" ||
+      low === "zh-mo" ||
+      low.includes("hant")
+    ) {
+      return "zh-TW";
+    }
+    if (low === "zh" || low.startsWith("zh-")) return "zh";
+    return low;
+  }
+
+  function isHostOfficiallyLocalized(targetLang) {
+    const docLang = normalizeHostLang(document.documentElement?.lang);
+    if (docLang === targetLang) return true;
+    try {
+      const uiLang = normalizeHostLang(
+        globalThis.chrome?.i18n?.getUILanguage?.(),
+      );
+      if (uiLang === targetLang && docLang !== "en") return true;
+    } catch {}
+    return false;
+  }
+
   function apply() {
     if (stopped) return;
     const lang = i18n.language;
-    if (lang !== "zh" && lang !== "zh-TW") {
+    scanThinkingTranslations();
+    if ((lang !== "zh" && lang !== "zh-TW") || isHostOfficiallyLocalized(lang)) {
       restoreAll();
       return;
     }
@@ -1043,12 +2670,94 @@
     return false;
   }
 
+  const isOwnThinkingUiNode = (n) =>
+    n?.nodeType === 1 &&
+    (n.hasAttribute?.("data-agpa-thinking-translation") ||
+      n.hasAttribute?.("data-agpa-thinking-translate-btn") ||
+      Boolean(
+        n.closest?.(
+          "[data-agpa-thinking-translation],[data-agpa-thinking-translate-btn]",
+        ),
+      ));
+
   const observer = new MutationObserver((records) => {
     if (stopped) return;
     const lang = i18n.language;
-    if (lang !== "zh" && lang !== "zh-TW") return;
+    const canTranslateThinking = Boolean(getThinkingTargetLang(lang));
+    let needThinkingScan = false;
+    if (canTranslateThinking) {
+      for (const r of records) {
+        const el =
+          r.target?.nodeType === 1 ? r.target : r.target?.parentElement;
+        if (
+          el?.closest?.(
+            "[data-agpa-thinking-translation],[data-agpa-thinking-translate-btn]",
+          )
+        ) {
+          continue;
+        }
+        if (r.type === "childList") {
+          const added = r.addedNodes ? [...r.addedNodes] : [];
+          const removed = r.removedNodes ? [...r.removedNodes] : [];
+          if (
+            (added.length > 0 || removed.length > 0) &&
+            added.every(isOwnThinkingUiNode) &&
+            removed.every(isOwnThinkingUiNode)
+          ) {
+            continue;
+          }
+        }
+        if (
+          el?.closest?.(
+            '[data-testid="thinking-collapsible-content"],[data-testid="thinking-collapsible-trigger"],[data-agpa-thinking-wrap]',
+          )
+        ) {
+          needThinkingScan = true;
+          break;
+        }
+        if (r.type === "childList" && r.addedNodes?.length) {
+          for (const added of r.addedNodes) {
+            if (
+              added.nodeType === 1 &&
+              (added.matches?.(
+                '[data-testid="thinking-collapsible-content"],[data-testid="thinking-collapsible-trigger"]',
+              ) ||
+                added.querySelector?.(
+                  '[data-testid="thinking-collapsible-content"],[data-testid="thinking-collapsible-trigger"]',
+                ))
+            ) {
+              needThinkingScan = true;
+              break;
+            }
+          }
+          if (needThinkingScan) break;
+        }
+      }
+      if (needThinkingScan) scheduleThinkingScan();
+    }
+    if ((lang !== "zh" && lang !== "zh-TW") || isHostOfficiallyLocalized(lang)) return;
     let needSchedule = false;
     for (const r of records) {
+      if (
+        r.type === "attributes" &&
+        (r.attributeName === "aria-expanded" ||
+          r.attributeName === "data-state" ||
+          r.attributeName === "hidden" ||
+          r.attributeName === "data-open")
+      ) {
+        continue;
+      }
+      if (r.type === "childList") {
+        const added = r.addedNodes ? [...r.addedNodes] : [];
+        const removed = r.removedNodes ? [...r.removedNodes] : [];
+        if (
+          (added.length > 0 || removed.length > 0) &&
+          added.every(isOwnThinkingUiNode) &&
+          removed.every(isOwnThinkingUiNode)
+        ) {
+          continue;
+        }
+      }
       if (r.type === "childList" && r.addedNodes && r.addedNodes.length) {
         let handledAllPopup = true;
         for (const added of r.addedNodes) {
@@ -1099,12 +2808,32 @@
     childList: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ["placeholder", "data-placeholder"],
+    attributeFilter: [
+      "placeholder",
+      "data-placeholder",
+      "aria-expanded",
+      "data-state",
+      "hidden",
+      "data-open",
+    ],
+  });
+
+  const langObserver =
+    document.documentElement && typeof MutationObserver === "function"
+      ? new MutationObserver(() => {
+          if (!stopped) apply();
+        })
+      : null;
+  langObserver?.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["lang"],
   });
 
   const unsubscribe = i18n.subscribe(() => {
     const lang = i18n.language;
-    if (lang !== "zh" && lang !== "zh-TW") restoreAll();
+    scanThinkingTranslations();
+    if ((lang !== "zh" && lang !== "zh-TW") || isHostOfficiallyLocalized(lang))
+      restoreAll();
     else apply();
   });
 
@@ -1114,6 +2843,20 @@
       catalogs = next;
       apply();
     },
+    setAutoTranslateThinking,
+    onTranslateResult,
+    scanThinkingTranslations,
+    getRateLimitState() {
+      const remainingMs = Math.max(0, rateLimitUntil - Date.now());
+      return {
+        active: remainingMs > 0,
+        until: rateLimitUntil,
+        remainingMs,
+        strikeCount: rateLimitStrikeCount,
+        queuedCount: translationQueue.length,
+        activeCount: activeTranslationCount,
+      };
+    },
     apply,
     destroy() {
       stopped = true;
@@ -1121,8 +2864,13 @@
         clearTimeout(timer);
         timer = null;
       }
+      if (typeof document.removeEventListener === "function") {
+        document.removeEventListener("click", onThinkingTriggerClick, true);
+      }
       observer.disconnect();
+      langObserver?.disconnect();
       unsubscribe();
+      clearThinkingTranslations();
       restoreAll();
       delete globalThis.__AGPANativeI18n;
     },

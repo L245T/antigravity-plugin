@@ -5,8 +5,8 @@ const path = require("node:path");
 const { nativePageTarget } = require("./cdp-connection.cjs");
 const restore = process.argv.includes("--restore");
 const expression = restore
-  ? `(()=>{const entries=globalThis.__AGPA_RELOAD_HANDOFF__||[];for(const entry of entries){if(entry.api.destroy===entry.wrapper)entry.api.destroy=entry.original;}delete globalThis.__AGPA_RELOAD_HANDOFF__;return true})()`
-  : `(()=>{if(globalThis.__AGPA_RELOAD_HANDOFF__)return true;globalThis.__AGPA_STARTUP_APPLIED__=true;const entries=[];for(const key of ['__AGAppSettings','__AGShortcuts','__AGProjectAppearance','__AGGeminiInline','__AGGeminiSwitch','__AGGeminiOrigin','__AGGeminiSidebar','__AGPAI18n','__AGPANativeI18n']){const api=globalThis[key];if(!api)continue;const original=api.destroy;const wrapper=function(){api.destroy=original;};entries.push({api,original,wrapper});api.destroy=wrapper;}globalThis.__AGPA_RELOAD_HANDOFF__=entries;return true})()`;
+  ? `(()=>{const h=globalThis.__AGPA_RELOAD_HANDOFF__;const entries=Array.isArray(h)?h:(h?.entries||[]);if(h?.timer)clearTimeout(h.timer);for(const entry of entries){if(entry?.api&&entry.api.destroy===entry.wrapper)entry.api.destroy=entry.original;}delete globalThis.__AGPA_RELOAD_HANDOFF__;return true})()`
+  : `(()=>{if(globalThis.__AGPA_RELOAD_HANDOFF__)return true;globalThis.__AGPA_STARTUP_APPLIED__=true;const entries=[];for(const key of ['__AGAppSettings','__AGShortcuts','__AGProjectAppearance','__AGHeaderPlacement','__AGGeminiInline','__AGGeminiSwitch','__AGGeminiOrigin','__AGGeminiSidebar','__AGPAI18n','__AGPANativeI18n']){const api=globalThis[key];if(!api)continue;const original=api.destroy;const wrapper=function(){};entries.push({api,original,wrapper});api.destroy=wrapper;}const timer=setTimeout(()=>{const h=globalThis.__AGPA_RELOAD_HANDOFF__;if(h?.entries!==entries)return;for(const entry of entries){if(entry?.api&&entry.api.destroy===entry.wrapper)entry.api.destroy=entry.original;}delete globalThis.__AGPA_RELOAD_HANDOFF__;},15000);globalThis.__AGPA_RELOAD_HANDOFF__={entries,timer};return true})()`;
 (async () => {
   let port;
   try {

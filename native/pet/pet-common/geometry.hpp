@@ -412,4 +412,126 @@ inline MeshData build_mobius_mesh(size_t u_steps, size_t v_steps, size_t core_ri
     return md;
 }
 
+inline float gemini_spark_radius(float theta) {
+    // Rounded 4-pointed superellipse matching Google Gemini Agent's plump gummy spark silhouette
+    constexpr float p = 0.52f;
+    constexpr float eps = 0.074f;
+    float ca = std::fabs(std::cos(theta));
+    float sa = std::fabs(std::sin(theta));
+    auto term = [](float v) { return std::pow(v * v + eps * eps, p * 0.5f); };
+    float raw = std::pow(term(ca) + term(sa), -1.0f / p);
+    float norm = std::pow(term(1.0f) + term(0.0f), -1.0f / p);
+    return raw / norm;
+}
+
+/// Pet #4: 双子星芒 / Gemini Spark (Plump 3D Glazed-Gummy 4-Point Spark)
+inline MeshData build_gemini_mesh(size_t r_steps, size_t a_steps) {
+    MeshData md;
+    const size_t half_count = (r_steps + 1) * (a_steps + 1);
+    const size_t stride_a = a_steps + 1;
+    md.vertices.reserve(half_count * 2);
+    md.indices.reserve(r_steps * a_steps * 12);
+
+    constexpr float max_half_depth = 0.34f;
+    const float sides[2] = {1.0f, -1.0f};
+    for (float side : sides) {
+        const uint32_t base = static_cast<uint32_t>(md.vertices.size());
+        for (size_t ir = 0; ir <= r_steps; ++ir) {
+            float t = static_cast<float>(ir) / static_cast<float>(r_steps);
+            float s = std::sin(t * PI * 0.5f);
+            float radial_blend = smoothstep(0.12f, 0.72f, s);
+            for (size_t ia = 0; ia <= a_steps; ++ia) {
+                float theta = (static_cast<float>(ia) / static_cast<float>(a_steps)) * PI * 2.0f;
+                float r_max = gemini_spark_radius(theta);
+                float u = s * r_max * std::cos(theta);
+                float v = s * r_max * std::sin(theta);
+                float r = std::min(1.0f, std::hypot(u, v));
+
+                float edge_rem = std::max(0.0f, 1.0f - s * s);
+                float dome = (ir == r_steps) ? 0.0f : std::pow(edge_rem, 0.44f);
+                float arm_keep = 1.0f + radial_blend * (0.14f * smoothstep(0.38f, 0.94f, r_max) - 0.06f);
+                float center_pillow = 0.84f + 0.16f * std::exp(-r * r * 1.35f);
+                float z = side * max_half_depth * dome * arm_keep * center_pillow;
+
+                MeshVertex mv{};
+                mv.pos[0] = u; mv.pos[1] = v; mv.pos[2] = z;
+                mv.norm[0] = 0.0f; mv.norm[1] = 0.0f; mv.norm[2] = 0.0f;
+                mv.attr[0] = u; mv.attr[1] = v; mv.attr[2] = side; mv.attr[3] = 1.0f - s;
+                md.vertices.push_back(mv);
+            }
+        }
+        for (size_t ir = 0; ir < r_steps; ++ir) {
+            for (size_t ia = 0; ia < a_steps; ++ia) {
+                uint32_t i00 = base + static_cast<uint32_t>(ir * stride_a + ia);
+                uint32_t i10 = base + static_cast<uint32_t>((ir + 1) * stride_a + ia);
+                uint32_t i01 = base + static_cast<uint32_t>(ir * stride_a + ia + 1);
+                uint32_t i11 = base + static_cast<uint32_t>((ir + 1) * stride_a + ia + 1);
+                if (side > 0.0f) {
+                    md.indices.insert(md.indices.end(), {i00, i10, i11, i00, i11, i01});
+                } else {
+                    md.indices.insert(md.indices.end(), {i00, i11, i10, i00, i01, i11});
+                }
+            }
+        }
+    }
+
+    // Smooth vertex normals + weld center poles, azimuthal seams & rim seam
+    for (size_t i = 0; i < md.indices.size(); i += 3) {
+        size_t a = md.indices[i], b = md.indices[i + 1], c = md.indices[i + 2];
+        float abx = md.vertices[b].pos[0] - md.vertices[a].pos[0];
+        float aby = md.vertices[b].pos[1] - md.vertices[a].pos[1];
+        float abz = md.vertices[b].pos[2] - md.vertices[a].pos[2];
+        float acx = md.vertices[c].pos[0] - md.vertices[a].pos[0];
+        float acy = md.vertices[c].pos[1] - md.vertices[a].pos[1];
+        float acz = md.vertices[c].pos[2] - md.vertices[a].pos[2];
+        float nx = aby * acz - abz * acy;
+        float ny = abz * acx - abx * acz;
+        float nz = abx * acy - aby * acx;
+        for (size_t idx : {a, b, c}) {
+            md.vertices[idx].norm[0] += nx;
+            md.vertices[idx].norm[1] += ny;
+            md.vertices[idx].norm[2] += nz;
+        }
+    }
+    for (size_t half = 0; half < 2; ++half) {
+        size_t off = half * half_count;
+        float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+        for (size_t ia = 0; ia <= a_steps; ++ia) {
+            sx += md.vertices[off + ia].norm[0];
+            sy += md.vertices[off + ia].norm[1];
+            sz += md.vertices[off + ia].norm[2];
+        }
+        for (size_t ia = 0; ia <= a_steps; ++ia) {
+            md.vertices[off + ia].norm[0] = sx;
+            md.vertices[off + ia].norm[1] = sy;
+            md.vertices[off + ia].norm[2] = sz;
+        }
+        for (size_t ir = 0; ir <= r_steps; ++ir) {
+            size_t k0 = off + ir * stride_a;
+            size_t k1 = k0 + a_steps;
+            for (int c = 0; c < 3; ++c) {
+                float s = md.vertices[k0].norm[c] + md.vertices[k1].norm[c];
+                md.vertices[k0].norm[c] = s;
+                md.vertices[k1].norm[c] = s;
+            }
+        }
+    }
+    for (size_t ia = 0; ia <= a_steps; ++ia) {
+        size_t kt = r_steps * stride_a + ia;
+        size_t kb = half_count + r_steps * stride_a + ia;
+        for (int c = 0; c < 3; ++c) {
+            float s = md.vertices[kt].norm[c] + md.vertices[kb].norm[c];
+            md.vertices[kt].norm[c] = s;
+            md.vertices[kb].norm[c] = s;
+        }
+    }
+    for (auto& v : md.vertices) {
+        float l = std::sqrt(v.norm[0] * v.norm[0] + v.norm[1] * v.norm[1] + v.norm[2] * v.norm[2]);
+        if (l > 1e-6f) {
+            v.norm[0] /= l; v.norm[1] /= l; v.norm[2] /= l;
+        }
+    }
+    return md;
+}
+
 } // namespace agpet

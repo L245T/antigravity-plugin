@@ -1,7 +1,7 @@
 /* Same-window Gemini guest. The native Antigravity page stays mounted. */
 (() => {
   "use strict";
-  const VERSION = "1.3.2";
+  const VERSION = "1.3.4";
   const i18n = globalThis.__AGPAI18n;
   const icons = globalThis.__AGPA_SWITCH_ASSETS__;
   const css = globalThis.__AGPA_GEMINI_CSS__;
@@ -55,6 +55,37 @@
     back = null,
     forward = null,
     reload = null;
+  let observerQueued = false,
+    observerTimer = null,
+    observerBurst = 0,
+    observerBurstAt = 0;
+  function setAttr(el, name, value) {
+    if (!el) return;
+    const str = String(value);
+    if (el.getAttribute(name) !== str) el.setAttribute(name, str);
+  }
+  function removeAttr(el, name) {
+    if (el?.hasAttribute(name)) el.removeAttribute(name);
+  }
+  function setHidden(el, hidden) {
+    if (!el) return;
+    const next = Boolean(hidden);
+    if (el.hidden !== next) el.hidden = next;
+  }
+  function setText(el, value) {
+    if (!el) return;
+    const str = String(value);
+    if (el.textContent !== str) el.textContent = str;
+  }
+  function setStyleProp(style, name, value) {
+    if (!style || typeof style.setProperty !== "function") return;
+    const str = String(value);
+    if (style.getPropertyValue(name) !== str) style.setProperty(name, str);
+  }
+  function removeStyleProp(style, name) {
+    if (!style || typeof style.removeProperty !== "function") return;
+    if (style.getPropertyValue(name)) style.removeProperty(name);
+  }
   const listeners = [];
   const viewListeners = [];
   function el(tag, attrs = {}, ...children) {
@@ -87,12 +118,10 @@
   function syncButton() {
     if (!button || !buttonIcon || !buttonLabel) return;
     const inFullGemini = !!dialog?.open && !isDockedActive();
-    button.setAttribute(
-      "data-agpa-view",
-      inFullGemini ? "gemini" : "antigravity",
-    );
-    buttonIcon.src = inFullGemini ? icons.antigravity : icons.gemini;
-    buttonLabel.textContent = inFullGemini ? "Antigravity" : "Gemini";
+    setAttr(button, "data-agpa-view", inFullGemini ? "gemini" : "antigravity");
+    const nextSrc = inFullGemini ? icons.antigravity : icons.gemini;
+    if (buttonIcon.getAttribute("src") !== nextSrc) buttonIcon.src = nextSrc;
+    setText(buttonLabel, inFullGemini ? "Antigravity" : "Gemini");
     i18n.set(
       button,
       inFullGemini ? "Return to Antigravity" : "Open Gemini in this window",
@@ -231,30 +260,42 @@
   function syncBounds() {
     if (!dialog) return;
     observeSidebarLayout();
+    const docked = isDockedActive();
+    if (!dialog.open) {
+      if (docked) setAttr(dialog, "data-agpa-docked", "");
+      else {
+        removeAttr(dialog, "data-agpa-docked");
+        removeAttr(dialog, "data-agpa-has-left");
+        removeStyleProp(dialog.style, "--agpa-gemini-left");
+      }
+      return;
+    }
     const height = measureTitlebarHeight();
     if (height) {
-      dialog.style.setProperty("--agpa-titlebar-height", `${height}px`);
+      setStyleProp(dialog.style, "--agpa-titlebar-height", `${height}px`);
     } else {
-      dialog.style.removeProperty("--agpa-titlebar-height");
+      removeStyleProp(dialog.style, "--agpa-titlebar-height");
     }
     let holeLeft = 0;
-    if (isDockedActive()) {
-      dialog.setAttribute("data-agpa-docked", "");
+    if (docked) {
+      setAttr(dialog, "data-agpa-docked", "");
       holeLeft = measureSidebarLeft();
-      dialog.style.setProperty("--agpa-gemini-left", `${holeLeft}px`);
-      if (holeLeft > 0) dialog.setAttribute("data-agpa-has-left", "");
-      else dialog.removeAttribute("data-agpa-has-left");
+      setStyleProp(dialog.style, "--agpa-gemini-left", `${holeLeft}px`);
+      if (holeLeft > 0) setAttr(dialog, "data-agpa-has-left", "");
+      else removeAttr(dialog, "data-agpa-has-left");
     } else {
-      dialog.removeAttribute("data-agpa-docked");
-      dialog.removeAttribute("data-agpa-has-left");
-      dialog.style.removeProperty("--agpa-gemini-left");
+      removeAttr(dialog, "data-agpa-docked");
+      removeAttr(dialog, "data-agpa-has-left");
+      removeStyleProp(dialog.style, "--agpa-gemini-left");
     }
     if (useNative && document.documentElement?.style) {
-      document.documentElement.style.setProperty(
+      setStyleProp(
+        document.documentElement.style,
         "--agpa-hole-top",
         `${height || 0}px`,
       );
-      document.documentElement.style.setProperty(
+      setStyleProp(
+        document.documentElement.style,
         "--agpa-hole-left",
         `${holeLeft || 0}px`,
       );
@@ -510,12 +551,12 @@
       !firstLoadComplete &&
       !!dialog?.open &&
       (!ready || guestLoading);
-    firstLoadHint.hidden = !show;
+    setHidden(firstLoadHint, !show);
     if (show && !firstLoadTimer && typeof setTimeout === "function") {
       firstLoadTimer = setTimeout(() => {
         firstLoadTimer = null;
         firstLoadComplete = true;
-        if (firstLoadHint) firstLoadHint.hidden = true;
+        if (firstLoadHint) setHidden(firstLoadHint, true);
       }, 45000);
     } else if (!show && firstLoadTimer) {
       clearTimeout(firstLoadTimer);
@@ -976,10 +1017,10 @@
       create();
     }
     dialog.inert = false;
-    dialog.removeAttribute("data-agpa-prewarm");
-    dialog.setAttribute("data-browser-occluder", "true");
-    syncBounds();
+    removeAttr(dialog, "data-agpa-prewarm");
+    setAttr(dialog, "data-browser-occluder", "true");
     if (!dialog.open) dialog.show();
+    syncBounds();
     guest?.showView?.();
     syncFirstLoadHint();
     syncButton();
@@ -1000,7 +1041,7 @@
       return;
     if (
       target.closest(
-        '[data-testid="sidebar-new-conversation-button"],[data-testid="automations-button"],[data-testid="plugins-button"],[data-testid="agpa-library-button"],[data-testid="settings-button"],[data-sidebar-row-id],[data-agpa-usage-trigger]',
+        '[data-testid="new-conversation-button"],[data-testid="sidebar-new-conversation-button"],[data-testid="automations-button"],[data-testid="plugins-button"],[data-testid="agpa-library-button"],[data-testid="settings-button"],[data-sidebar-row-id],[data-agpa-usage-trigger]',
       )
     ) {
       hide();
@@ -1012,16 +1053,47 @@
       document.removeEventListener("click", onNativeSidebarClick, true),
     );
   }
-  const observer = new MutationObserver((records) => {
-    if (
-      globalThis.__AGPAAffectsRegion?.(
-        records,
-        "[data-testid=titlebar-more-actions],[data-testid=pane-titlebar-toolbar],[data-agpa-open-gemini],[data-testid=sidebar-toggle],[data-agpa-hover-pane],[role=dialog],dialog,[data-agpa-library]",
-      ) !== false
-    ) {
+  function runObserverSync() {
+    observerQueued = false;
+    observerTimer = null;
+    if (destroyed) return;
+    try {
       applyButton();
       syncBounds();
       guest?.syncOverlay?.();
+    } finally {
+      observer.takeRecords();
+    }
+  }
+  function scheduleObserverSync() {
+    if (destroyed || observerQueued || observerTimer) return;
+    const now = Date.now();
+    if (now - observerBurstAt > 16) {
+      observerBurst = 0;
+      observerBurstAt = now;
+    }
+    observerBurst++;
+    if (observerBurst <= 4 && typeof queueMicrotask === "function") {
+      observerQueued = true;
+      queueMicrotask(runObserverSync);
+    } else {
+      const delay = observerBurst > 24 ? 120 : 16;
+      observerTimer = setTimeout(runObserverSync, delay);
+    }
+  }
+  const observer = new MutationObserver((records) => {
+    if (destroyed) return;
+    const filtered = records.filter(
+      (r) => !dialog || (r.target !== dialog && !dialog.contains(r.target)),
+    );
+    if (!filtered.length) return;
+    if (
+      globalThis.__AGPAAffectsRegion?.(
+        filtered,
+        "[data-testid=titlebar-more-actions],[data-testid=pane-titlebar-toolbar],[data-agpa-open-gemini],[data-testid=sidebar-toggle],[data-agpa-hover-pane],[role=dialog],dialog,[data-agpa-library]",
+      ) !== false
+    ) {
+      scheduleObserverSync();
     }
   });
   observer.observe(document.body, {
@@ -1092,6 +1164,10 @@
       if (firstLoadTimer) {
         clearTimeout(firstLoadTimer);
         firstLoadTimer = null;
+      }
+      if (observerTimer) {
+        clearTimeout(observerTimer);
+        observerTimer = null;
       }
       layoutResizeObserver?.disconnect();
       observer.disconnect();

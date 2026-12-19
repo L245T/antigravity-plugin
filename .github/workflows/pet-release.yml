@@ -1,16 +1,13 @@
-# GitHub Actions 6-Architecture Native Pet Build & Release Matrix
-# Produces 5 platform archives + SHA256SUMS.txt matching antigravity-plugin's managed binary distribution pattern.
+# GitHub Actions 6-Architecture Native Pet Build Matrix (manual CI verification only).
+# Formal signed/notarized pet releases (Apple Developer ID + Certum SimplySign) are built and uploaded locally via scripts/build-pet-all-local.sh & scripts/sign-windows-simplysign.sh.
 
 name: Build Native Pet Binaries (6-Arch)
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - 'pet-v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test-core:

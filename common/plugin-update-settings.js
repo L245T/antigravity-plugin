@@ -1,7 +1,7 @@
 /* Updates belong to the plugin, independently of Antigravity's updater. */
 (() => {
   "use strict";
-  const VERSION = "1.2.13";
+  const VERSION = "1.2.16";
   if (globalThis.__AGPluginUpdates?.version === VERSION) return;
   globalThis.__AGPluginUpdates?.destroy();
   const i = globalThis.__AGPAI18n,
@@ -11,6 +11,9 @@
     busy = false,
     stopped = false,
     queued = false,
+    mountTimer = null,
+    mountBurst = 0,
+    mountBurstAt = 0,
     currentAction = null,
     disableDialog,
     installDialog,
@@ -34,6 +37,16 @@
     unsupported:
       "Automatic updates support Linux x86-64, macOS, and Windows x64.",
   };
+  function setHidden(el, hidden) {
+    if (!el) return;
+    const next = Boolean(hidden);
+    if (el.hidden !== next) el.hidden = next;
+  }
+  function setAttr(el, name, value) {
+    if (!el) return;
+    const str = String(value);
+    if (el.getAttribute(name) !== str) el.setAttribute(name, str);
+  }
   function node(tag, key, attrs = {}) {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
@@ -213,7 +226,7 @@
           }).format(new Date(state.lastChecked)),
       },
     );
-    section.querySelector("[data-pu-latest]").hidden = !state.available;
+    setHidden(section.querySelector("[data-pu-latest]"), !state.available);
     const input = section.querySelector("[data-pu-automatic]");
     input.checked = state.automatic !== false;
     input.disabled = busy || state.installing || state.pluginEnabled === false;
@@ -241,8 +254,10 @@
         ),
       );
     const install = section.querySelector("[data-pu-install]");
-    install.hidden =
-      !state.available || !!state.paused || state.pluginEnabled === false;
+    setHidden(
+      install,
+      !state.available || !!state.paused || state.pluginEnabled === false,
+    );
     install.disabled = busy || state.installing;
     const enabled = section.querySelector("[data-pu-enabled]");
     enabled.checked = state.pluginEnabled !== false;
@@ -253,7 +268,7 @@
         ? "Plugin disabled. Enable it here to restore customizations. Desktop and browser access must be enabled separately."
         : "Pause all customizations without uninstalling. Your settings and sessions are kept.",
     );
-    section.setAttribute("aria-busy", String(!!(busy || state.installing)));
+    setAttr(section, "aria-busy", String(!!(busy || state.installing)));
     paintInstallDialog();
   }
   function request(action, value = true) {
@@ -300,11 +315,24 @@
       paint();
     } catch {}
   }
+  function findSettingsAnchorNav() {
+    return (
+      document.querySelector("[data-testid=settings-nav-item-App]") ||
+      document.querySelector("[data-testid=settings-nav-item-General]")
+    );
+  }
+  function navLabelText(nav) {
+    if (!nav) return "";
+    const span = nav.querySelector?.(
+      ':scope > span:not([data-agpa-settings-icon]):not([aria-hidden="true"]):not(.google-symbols)',
+    );
+    return (span?.textContent ?? nav.textContent ?? "").trim();
+  }
   async function openAndCheck() {
-    if (!document.querySelector("[data-testid=settings-nav-item-App]"))
+    if (!findSettingsAnchorNav())
       document.querySelector("[data-testid=settings-button]")?.click();
     for (let n = 0; n < 30; n++) {
-      const nav = document.querySelector("[data-testid=settings-nav-item-App]");
+      const nav = findSettingsAnchorNav();
       if (nav) {
         if (typeof globalThis.__AGSettingsNavigation?.open === "function") {
           globalThis.__AGSettingsNavigation.open("plugin");
@@ -431,11 +459,14 @@
     updateMenu();
     const pluginPage =
       globalThis.__AGSettingsNavigation?.getPage?.("plugin") || null;
-    const nav = document.querySelector("[data-testid=settings-nav-item-App]"),
-      heading = [...document.querySelectorAll("[role=dialog] h2")].find(
-        (h) => h.textContent.trim() === nav?.textContent.trim(),
-      ),
-      appHost = heading?.closest("div.p-6");
+    const nav = findSettingsAnchorNav(),
+      navLabel = navLabelText(nav),
+      heading = navLabel
+        ? [...document.querySelectorAll("[role=dialog] h2")].find(
+            (h) => h.textContent.trim() === navLabel,
+          )
+        : null,
+      appHost = heading?.closest("div.p-6,div.p-4");
     const host = pluginPage || appHost;
     if (!host) return;
     if (!section) {
@@ -619,6 +650,7 @@
       host.append(section);
     }
     paint();
+    observer?.takeRecords?.();
   }
   const style = node("style");
   style.textContent =
@@ -626,13 +658,27 @@
   style.textContent +=
     "body[data-agpa-plugin-disabled] [data-agpa-open-gemini]{display:none!important}.agpa-pu-toggle input{appearance:none;-webkit-appearance:none;position:relative;width:var(--agpa-switch-w,calc(var(--spacing,.25rem) * 11));height:var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6));border-radius:9999px;background:var(--agpa-switch-off-bg,color-mix(in srgb,var(--foreground,#0a0a0c) 16%,var(--card,var(--background,#fff))));cursor:pointer;flex-shrink:0;transition:background-color .2s ease-in-out;border:0;margin:0}.agpa-pu-toggle input::after{content:'';position:absolute;top:50%;left:0;width:var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4));height:var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4));border-radius:9999px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.04);transform:translate(var(--agpa-switch-off-x,calc((var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4))) / 2)),-50%);transition:transform .2s ease-in-out}.agpa-pu-toggle input:checked{background:var(--agpa-switch-on-bg,var(--color-primary,var(--primary,#2f71e3)))}.agpa-pu-toggle input:checked::after{transform:translate(var(--agpa-switch-on-x,calc(var(--agpa-switch-w,calc(var(--spacing,.25rem) * 11)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4)) - (var(--agpa-switch-h,calc(var(--spacing,.25rem) * 6)) - var(--agpa-switch-thumb,calc(var(--spacing,.25rem) * 4))) / 2)),-50%)}.agpa-pu-toggle input:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:2px}.agpa-pu-confirm{position:fixed!important;inset:0!important;margin:auto!important;width:min(480px,calc(100vw - 40px));max-width:calc(100vw - 40px);height:fit-content;max-height:calc(100vh - 48px);overflow:auto;box-sizing:border-box;padding:24px;border-radius:14px;border:1px solid var(--border,rgba(10,10,12,.12));background:var(--background,#fff);color:var(--foreground,#0a0a0c);font-family:var(--agpa-settings-font,inherit);font-size:13px;line-height:1.6;box-shadow:0 20px 56px rgba(0,0,0,.24);z-index:2147483000}.agpa-pu-confirm:not([open]){display:none!important}.agpa-pu-confirm h3{font-size:16px;font-weight:600;margin:0 0 10px}.agpa-pu-confirm p{margin:0 0 10px;color:var(--muted-foreground,#71717a);font-size:13px;line-height:1.55}.agpa-pu-confirm .agpa-pu-callout{padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--primary,#2f75c3) 26%,transparent);background:color-mix(in srgb,var(--primary,#2f75c3) 7%,transparent);color:var(--foreground,#0a0a0c)}.agpa-pu-confirm::backdrop{background:rgba(0,0,0,.42)}.agpa-pu-confirm .agpa-pu-actions{justify-content:flex-end;margin-top:18px}.agpa-pu-danger{background:#dc2626!important;color:#fff!important;border-radius:8px!important}";
   document.head.append(style);
+  function runMount() {
+    queued = false;
+    mountTimer = null;
+    if (stopped) return;
+    mount();
+  }
   const scheduleMount = () => {
-    if (queued || stopped) return;
-    queued = true;
-    queueMicrotask(() => {
-      queued = false;
-      mount();
-    });
+    if (queued || mountTimer || stopped) return;
+    const now = Date.now();
+    if (now - mountBurstAt > 16) {
+      mountBurst = 0;
+      mountBurstAt = now;
+    }
+    mountBurst++;
+    if (mountBurst <= 4 && typeof queueMicrotask === "function") {
+      queued = true;
+      queueMicrotask(runMount);
+    } else {
+      const delay = mountBurst > 24 ? 120 : 16;
+      mountTimer = setTimeout(runMount, delay);
+    }
   };
   const observer = new MutationObserver((records) => {
     if (
@@ -646,7 +692,17 @@
   });
   observer.observe(document.body, { childList: true, subtree: true });
   window.addEventListener("agpa:settings-page", scheduleMount);
+  let pollTick = 0;
   const interval = setInterval(() => {
+    pollTick++;
+    if (
+      document.documentElement?.getAttribute?.(
+        "data-agpa-battery-power-save",
+      ) === "true" &&
+      pollTick % 2 === 1
+    ) {
+      return;
+    }
     if (!document.hidden && section?.getClientRects().length) refresh();
   }, 1500);
   const unsubscribe = i.subscribe(paint);
@@ -663,6 +719,10 @@
     openAndCheck,
     destroy() {
       stopped = true;
+      if (mountTimer) {
+        clearTimeout(mountTimer);
+        mountTimer = null;
+      }
       observer.disconnect();
       clearInterval(interval);
       unsubscribe();

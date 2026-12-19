@@ -1,39 +1,50 @@
 <p align="center">
-  <a href="../CONTEXT_BUDGET.md">简体中文</a> · <a href="../en/CONTEXT_BUDGET.md">English</a> · <strong>繁體中文</strong>
+  <a href="../CONTEXT_BUDGET.md">简体中文</a> · <a href="../en/CONTEXT_BUDGET.md">English</a> · <strong>繁體中文</strong> · <a href="../ja/CONTEXT_BUDGET.md">日本語</a> · <a href="../ko/CONTEXT_BUDGET.md">한국어</a> · <a href="../es/CONTEXT_BUDGET.md">Español</a> · <a href="../fr/CONTEXT_BUDGET.md">Français</a> · <a href="../de/CONTEXT_BUDGET.md">Deutsch</a>
 </p>
 
-# 🧭 上下文視窗(Context window)
+# 上下文視窗與 Token 預算
 
-純圓環上下文視窗指示器（`<70%`中性灰、`70%–89%`黃色預警、`≥90%`紅色飽和）與相鄰的`0–110 tok/s`中性動態速率碼表位於輸入框底部左側狀態區。新建空對話時預設隱藏，待對話產生資料後自動顯示。滑鼠游標停駐圓環可快速預覽使用率與已用token；按一下圓環可展開扁平明細浮卡，查看指令與工具、對話、剩餘空間、快取命中率進度條、壓縮輪次`#turn`跳轉晶片（保留對話內壓縮標記）及一鍵插入`/compact`。按一下速率膠囊（生成期間依末尾活躍輪次每3秒計算即時速率，自動略過上翻歷史虛擬掛載與思考計時文字抖動，並定時輪詢本機轉錄）可查看**工作階段統計**與**全歷史可橫向捲動的依輪次吞吐折線圖**（`#1..#N`與真實對話輪次一一對應，頂部採2×2對稱排版顯示輪次、速率、後端路由後的真實模型ID如`gemini-4-neon-r`與完整時間戳）。此外，每條助理回覆底部操作列的時間戳旁皆會顯示精確對話輪次標示（如`#75`，支援長對話虛擬清單且不受接管開關影響）。
+輸入框左下角狀態區提供兩項即時指標：上下文佔用圓環（`<70%` 灰、`70%–89%` 黃、`≥90%` 紅）以及一旁的 `tok/s` 瞬時速率表。新建空白對話時自動隱藏，取得資料後才會顯示。
 
-## 🔎 原生資料接管與全模型上限自動校準
+- **游標懸停圓環**：快速檢視目前佔比與已使用 Token 數。
+- **點擊圓環**：展開明細浮卡，檢視系統指令／工具、對話佔用、剩餘空間、快取命中率、壓縮輪次 `#N` 跳轉標籤，以及一鍵將 `/compact` 填入輸入框草稿（不會自動送出）。
+- **點擊速率表**：依末尾活躍輪次每 3 秒計算即時生成速度（自動排除捲動歷史紀錄與計時器抖動），展開整場工作階段可橫向捲動的逐輪吞吐折線圖、真實後端路由模型 ID（如 `gemini-4-neon-r`）與時間戳記。
+- **每則回覆輪次編號**：於助理回覆底列時間戳記旁顯示目前精確輪次（如 `#75`），支援長對話虛擬清單且不受上下文接管開關影響。
 
-在**設定 → 外觀 → 對話版面**的原生**上下文與配額指示器**下方提供**接管原生上下文指示器**開關（預設開啟）：
+<table width="100%">
+  <tr>
+    <td width="50%" align="center" valign="top"><img src="../images/context-window.png" width="290" alt="上下文視窗明細彈窗" /><br /><sub>上下文視窗明細</sub></td>
+    <td width="50%" align="center" valign="top"><img src="../images/session-stats.png" width="290" alt="工作階段統計與即時速率折線圖" /><br /><sub>工作階段統計與即時速率</sub></td>
+  </tr>
+</table>
 
-- **開啟接管時**：直接讀取Antigravity原生的`ContextWindowUsage`、`TrajectoriesContextProvider`與Redux `clientModelConfigs`即時資料，並於啟動、切換對話或切換模型/思考檔位時自動校準對應上下文上限（如`Gemini 4 Neon High = 512K`、`Argon / Carbon / Hydrogen = 512K`等），同時隱藏重複的原版圖示。
-- **關閉接管時**：外掛立即讓位給Antigravity原生`context-usage-indicator`與彈出視窗（回覆操作列的`#N`輪次標示維持顯示）。
-- 外掛不會改動任何官方灰度開關或帳號設定。
+## 原生資料接管與上限校準
 
-在回退模式下，元件結合最新可用的本地轉錄API統計與本地估算計算使用量：
-- 從模型名稱推斷的上下文上限，以及本地估算的系統提示詞/工具/規則開銷均為近似值，僅供參考，不代表服務端實時精確值；
-- 快取計數不會重復疊加計算；
-- 缺失的指令統計會顯示為不可用，而不會偽造為0。
+在 **設定 → 外觀 → 進階設定 → 對話版面配置** 中，原生「上下文與配額指示器」下方提供 **接管原生上下文指示器**（預設啟用）：
 
-對於存在明確或已觀測壓縮閾值(compaction threshold)的模型，圓環進度條按壓縮閾值計算進度，並在按一下面板中展示距離壓縮前剩餘token及模型總容量估算；對於其他模型則直接按模型上下文容量計算。
+- **啟用時**：直接讀取 Antigravity 原生 `ContextWindowUsage`、`TrajectoriesContextProvider` 與 Redux `clientModelConfigs` 即時資料，依模型與思考檔位自動校準上限（相容 `Gemini Neon` / `Gemini Helium` / `Carbon` / `Hydrogen` 等新舊命名），並隱藏重複的原版圖示。同時 53 週用量儀表板中的**模型健康時間軸**也會自動跟隨最新可用模型動態更新。
+- **停用時**：立即隱藏外掛圓環，將位置交還原版 `context-usage-indicator`（回覆底列的 `#N` 輪次編號維持保留）。
+- 不修改任何官方灰度開關或帳號設定。
 
-- **Gemini 4 Argon / Carbon / Hydrogen**：估算壓縮閾值為**512,000 tokens**（參考[11月16日Antigravity官方說明](https://x.com/_mohansolo/status/2122119826575646918)）。
-- **Gemini 3.8 Flash、Claude Opus / Sonnet 5.5及部分Orchestrator模型**：基於歷史IDE目錄觀測估算為**256,000 tokens**。
-- **Gemini 4 Neon**：Google官方文檔公佈的模型上下文容量為**[100萬(1M)tokens](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/)**。在Neon的專屬壓縮閾值確認之前，回退視圖預設以1M容量展示。
+當無法取得原生即時資料時的回退估算說明：
 
-## ⚙️ 實現機制
+- 由模型名稱推斷的容量與系統提示詞／工具開銷僅供參考近似；
+- 快取 Token 不會重複累計；
+- 缺少的指令統計會直接標示為不可用，不會偽造為 0。
 
-- `common/transcript-reader.cjs`：以唯讀、有界的方式讀取本地常規對話轉錄檔案，並透過內建`node:sqlite`唯讀解析`~/.gemini/antigravity/conversations/<uuid>.db`中的`gen_metadata`中繼資料（真實路由模型ID、`time_to_first_token`與`streaming_duration`），提取最新輸入/快取/輸出計數、純文字與末輪回覆精確速率、全歷史依輪次吞吐序列與真實後端模型名，對未變更檔案啟用快取，從不主動捲動對話介面。
-- `common/context-budget.cjs`：維護全局對話統計與雙錨點校准邏輯，自動忽略舊版逐輪遙測資料。
-- `common/context-budget.js`：渲染緊湊的全局指示環與符合原生Antigravity視覺風格的詳情彈出視窗，支援`Esc`關閉、無障礙標籤、視口邊界自適應，並在佔用偏高時提供一鍵插入`/compact`按鈕。
-- 當外掛程式停用或繁忙時，背景常駐程式會拒絕轉錄讀取請求；解除安裝控制器時會完整清理注入元素和事件監聽，不干擾原生控件。
+對於已知壓縮門檻的模型，圓環以壓縮門檻計算進度，彈窗同時顯示距離壓縮剩餘量與模型總容量估算；其他模型則直接依總容量計算：
 
-彈出視窗中的**插入`/compact`**按鈕僅將`/compact`寫入原生輸入框草稿，絕不會替你自動發送。所有估算和快取統計均保留在本地，原始對話轉錄檔案始終以唯讀方式存取。
+- **Gemini Argon / Carbon / Hydrogen**：估算壓縮門檻 **512,000 tokens**（參考 [Antigravity 官方說明](https://x.com/_mohansolo/status/2122119826575646918)）。
+- **Gemini 3.8 Flash、Claude Opus / Sonnet 5.5 及部分 Orchestrator 模型**：依歷史目錄觀測估算為 **256,000 tokens**。
+- **Gemini Neon**：官方公布容量為 **[100 萬（1M）tokens](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/)**，於專屬壓縮門檻明確前，回退檢視以 1M 呈現。
 
-## ✅ 測試覆蓋
+## 實作方式
 
-回歸測試覆蓋全局計數保留、舊版逐輪資料丟棄、空對話自動隱藏、原生控件自動讓位、位於模型選擇器左側的佈局位置、彈出視窗明細渲染（已快取/活動提示詞/輸出）、壓縮輪次標記及視口自適應定位。
+- `common/transcript-reader.cjs`：以唯讀、有界方式讀取本機對話轉錄檔（支援 32MB+ 超長對話自動降級解析，避免長工作階段遺失速率），並透過內建 `node:sqlite` 唯讀解析 `~/.gemini/antigravity/conversations/<uuid>.db` 中的 `gen_metadata`（真實路由模型 ID、`time_to_first_token`、`streaming_duration`）；未異動檔案直接命中快取，絕不主動捲動畫面。
+- `common/context-budget.cjs`：維護全域對話統計與雙錨點校準，自動忽略舊版逐輪遙測。
+- `common/context-budget.js`：負責圓環與明細彈窗的算繪，支援 `Esc` 關閉與視口邊界自適應。
+- 外掛停用或忙碌時，背景常駐程式會拒絕轉錄讀取；卸載時完整清理 DOM 與監聽器。
+
+## 測試覆蓋
+
+回歸測試涵蓋全域計數保留、舊遙測捨棄、空白對話自動隱藏、原生讓位、底列位置、明細算繪、壓縮輪次標記與視口自適應定位。

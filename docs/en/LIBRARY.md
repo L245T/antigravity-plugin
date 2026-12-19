@@ -1,45 +1,43 @@
 <p align="center">
-  <a href="../LIBRARY.md">简体中文</a> · <strong>English</strong> · <a href="../zh-TW/LIBRARY.md">繁體中文</a>
+  <a href="../LIBRARY.md">简体中文</a> · <strong>English</strong> · <a href="../zh-TW/LIBRARY.md">繁體中文</a> · <a href="../ja/LIBRARY.md">日本語</a> · <a href="../ko/LIBRARY.md">한국어</a> · <a href="../es/LIBRARY.md">Español</a> · <a href="../fr/LIBRARY.md">Français</a> · <a href="../de/LIBRARY.md">Deutsch</a>
 </p>
 
-# 📚 Library
+# Offline Library
 
-Open **Library**, below **Automations**. **Generated** is the initial view; **Uploaded** shows conversation attachments and manually added files, and **All** combines them. Search, file type and **Favorites** work independently within each view. Sort by date, name or size. Each card shows its source, and duplicate paths appear once. **Add files** adds supported local files without copying them. **Remove from Library** untracks a manually added file; it never deletes the original.
+Open **Library** directly below **Automations** in the sidebar. The default view is **Generated**; **Uploaded** lists conversation attachments and manually added files; **All** combines both. Search, file-type filters, and **Favorites** operate independently per view, with sorting by date, name, or size. Every card displays its source, and duplicate paths appear only once. Clicking **Add files** registers supported local files in place without copying them; **Remove from Library** only removes the index entry and never deletes the underlying file.
 
-## 🔎 What appears
+## Indexing Scope
 
-Library discovers saved files in Antigravity's local conversation artifact folders, plus supported outputs referenced by file-writing tools or file links in assistant transcripts. It does not scan your home folder, browser profiles or whole project trees. Supported local attachments inside each conversation’s `.user_uploaded` folder are included under **Uploaded**. Hidden metadata, internal logs, scratch folders and symbolic links are excluded. Attachments that are remote-only, no longer stored locally or absent from this official upload folder may require **Add files**; arbitrary user message links and files merely read by tools are not treated as uploads. Remote-only and unsaved plugin views are not local files and are not indexed.
+Library scans only saved files inside Antigravity's local conversation artifact directories and supported output files referenced by file-writing tools or file links in assistant transcripts. It never scans your home directory, browser profiles, or full project trees. Supported local attachments under each conversation's `.user_uploaded` directory appear in **Uploaded**. Hidden metadata, internal logs, temporary directories, and symlinks are excluded. Remote-only attachments, files no longer on disk, or files outside the official upload directory can be registered manually via **Add files**.
 
-Use **Refresh Library** for new or changed outputs. Very large transcripts and catalogs are bounded; Library reports incomplete discovery and offers **Add files** for missing outputs. An old transcript format, an output created only by a shell command without a file link, or a moved file may require adding the file manually.
+Click **Refresh Library** to pick up new or updated files. To keep resource usage bounded, large transcript and directory scans have size caps; if a scan is truncated, the UI shows a notice and provides a shortcut to add files manually.
 
-Disable **Settings → Appearance → Library → Enable Library** to remove Library from navigation, close previews and stop discovery. Favorites and manually added paths are kept for reactivation; originals are never deleted.
+To hide Library, go to **Settings → Appearance → Library → Enable Library** and turn it off. This removes the sidebar entry, closes previews, and stops indexing while preserving your favorites and manually added paths without deleting any original files.
 
-## 👁️ Previews
+## Local Preview Capabilities
 
-Cards load previews as they enter the visible area: raster images (including files over 512 KB), first-page PDFs and self-contained 3D models get thumbnails; documents and HTML get content excerpts. HTML card previews never execute artifact scripts or load online resources. Unsupported or oversized files retain a type icon. One sandbox renderer and a bounded, in-memory thumbnail cache keep resource use predictable. Closing or disabling Library releases its renderer; thumbnails are never written to disk.
+File cards load previews lazily as they enter the viewport: raster images (including images over 512 KB), PDF first pages, and self-contained 3D models render thumbnails; documents and HTML files show content excerpts. HTML card thumbnails never run scripts or fetch remote resources. Unsupported or oversized files keep a generic type icon. Previewing runs inside a single sandboxed renderer with a bounded in-memory thumbnail cache; closing or disabling Library tears down the renderer immediately, and thumbnails are never written to disk.
 
-| Format | Built-in preview |
+| Format | Built-in Preview |
 | --- | --- |
-| DOCX | Read-only page rendering, including ordinary formatting, images and tables; complex Word features can differ |
-| XLSX | Sheet tabs and saved cell values; up to 1,000 rows and 100 columns per sheet; no recalculation or chart rendering |
-| PPTX | Slide text and embedded images; not a pixel-exact layout or animation player |
-| Markdown, text, TeX | Formatted Markdown or source text; TeX is not compiled |
-| Images, audio and video | Local preview using Chromium-supported codecs |
-| PDF | Offline PDF.js rendering with page navigation and selectable text; complex font/decoder features can differ |
-| GLB, self-contained glTF, STL, OBJ, PLY | Interactive orbit, zoom and pan; external textures, sidecar buffers and compressed decoder extensions are not loaded |
-| HTML | Isolated interactive preview; external resources start blocked; **Allow online resources** enables HTTPS resources for that preview only, with one click |
-| ODT, ODS, ODP, RTF | Listed and revealed in the file manager; open the original in its desktop application |
+| DOCX | Read-only paginated rendering with standard layout, images, and tables (complex Word features may vary slightly) |
+| XLSX | Sheet tabs and saved cell values, capped at 1,000 rows × 100 columns per sheet (no formula recalculation or chart rendering) |
+| PPTX | Slide text and embedded images (not a pixel-exact layout or animation player) |
+| Markdown, Plain Text, TeX | Formatted Markdown or raw source view (TeX is not compiled) |
+| Images, Audio & Video | Native local viewing and playback via Chromium's built-in codecs |
+| PDF | Offline PDF.js viewer with pagination and text selection |
+| GLB, self-contained glTF, STL, OBJ, PLY | Interactive 3D orbit, zoom, and pan (no external textures, external buffers, or compressed mesh extensions) |
+| HTML | Isolated sandbox interactive preview; remote resources are blocked by default, with a per-session **Allow online resources** toggle for HTTPS assets |
+| ODT, ODS, ODP, RTF | Listed in Library with Reveal in folder and open via your system default app |
 
-Files above 25 MiB remain listed but are not loaded into the built-in viewer. **Show in folder** reveals the original. Generated files also offer **Open conversation** when their originating conversation is known.
+Files larger than 25 MiB are still listed but skip the built-in viewer. Click **Show in folder** to reveal any file in your file manager; generated files also include **Open conversation** when their source thread is traceable.
 
-For PDF, Markdown, audio and video, **Open in Antigravity** can hand off an exact file link already visible in the active source conversation. The native side panel can play audio and video up to 200 MB in Antigravity 2.33.0. Library keeps its local preview for supported files within the 25 MiB limit.
+For PDF, Markdown, audio, and video files that already have a matching file link in their source conversation, **Open in Antigravity** hands them straight to the native side panel.
 
-Select text in a supported document preview, then choose **Discuss selection**. The plugin appends the file path and selected text to the native chat draft. It preserves existing draft text and does not send the message. Interactive HTML does not expose its selections to this action.
+Selecting text inside a supported document preview and clicking **Discuss selection** appends the file path and excerpt to the native composer draft without overwriting existing draft text or auto-sending.
 
-## 🔒 Local processing
+## Strictly Local Processing
 
-Preview engines ship with the plugin and load on demand. Documents are not uploaded to an online converter. Viewers run in sandboxed iframes with opaque origins, without Node, native application APIs or agent tools. File contents are loaded only for a requested preview or a visible card thumbnail, within the same 25 MiB limit. HTML can run scripts inside its isolated preview; allowing online resources enables HTTPS code and requests that can send its content to websites. The online-resources choice resets when the preview closes; there is no additional confirmation dialog. Resource CSP is not a general network-containment guarantee for arbitrary executable HTML.
+All preview engines are bundled offline with the plugin and loaded on demand; documents are never uploaded to online converters. Viewers run inside a sandboxed iframe with an opaque origin and have zero access to Node.js, native app APIs, or agent tools. HTML previews allow HTTPS fetches only after clicking **Allow online resources**, and that grant resets as soon as the preview closes.
 
-Only favorites and manually added paths persist in the plugin's private `library.json`. The discovery catalog and extracted transcript references remain in memory. `workspace.json` stores the independent sidebar-mode choice and Library enable/disable preference. Sidebar transitions are always smooth while the plugin is active. Official conversation files and document originals remain read-only.
-
-The shared implementation runs on Linux and Windows. Interactive validation was performed on Linux; Windows runtime validation remains pending.
+Only favorites and manually added paths are persisted in the plugin-private `library.json`; indexed directories and transcript references live strictly in memory. Sidebar mode and the Library toggle are stored in private `workspace.json`. Official conversation files and original documents remain read-only.

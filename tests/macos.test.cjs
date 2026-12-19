@@ -10,8 +10,11 @@ const macosBrowser = require("../macos/browser.cjs");
 const macosComputerUse = require("../macos/computer-use.cjs");
 const {
   appBundleFromExecutable,
+  buildLaunchSpec,
   cleanEnvironment,
+  discoverInspectorEndpoint,
 } = require("../macos/launcher.cjs");
+const { renderHelperPlist } = require("../macos/bootstrap.cjs");
 const { profileRoot } = require("../common/browser-engine.cjs");
 const {
   connectionChecks,
@@ -173,7 +176,7 @@ test("macOS computer-use adapter, checks, and universal release asset are wired"
   assert.equal(stat.mode & 0o100, 0o100);
 });
 
-test("macOS launcher helpers resolve .app bundle and sanitize Electron env", () => {
+test("macOS launcher helpers resolve .app bundle, use LaunchServices open -a, and sanitize Electron env", async () => {
   assert.equal(
     appBundleFromExecutable(
       "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
@@ -184,6 +187,57 @@ test("macOS launcher helpers resolve .app bundle and sanitize Electron env", () 
   const env = cleanEnvironment();
   assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
   assert.equal(env.NODE_OPTIONS, undefined);
+
+  const spec = buildLaunchSpec({
+    appExe: "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
+    nativeIconsSupported: true,
+    inspectPort: 45123,
+  });
+  assert.equal(spec.command, "/usr/bin/open");
+  assert.equal(spec.usesLaunchServices, true);
+  assert.equal(spec.inspectPort, 45123);
+  assert.deepEqual(spec.args, [
+    "-a",
+    "/Applications/Antigravity.app",
+    "--args",
+    "--remote-debugging-address=127.0.0.1",
+    "--remote-debugging-port=0",
+    "--inspect=127.0.0.1:45123",
+  ]);
+
+  const fallbackSpec = buildLaunchSpec({
+    appExe: "/usr/local/bin/Antigravity",
+    nativeIconsSupported: true,
+    inspectPort: 45123,
+  });
+  assert.equal(fallbackSpec.command, "/usr/local/bin/Antigravity");
+  assert.equal(fallbackSpec.usesLaunchServices, false);
+
+  let calls = 0;
+  const ws = await discoverInspectorEndpoint(45123, {
+    attempts: 3,
+    delayMs: 1,
+    fetchImpl: async () => {
+      calls++;
+      if (calls < 2) throw Error("ECONNREFUSED");
+      return {
+        ok: true,
+        json: async () => [
+          { webSocketDebuggerUrl: "ws://127.0.0.1:45123/abc-uuid" },
+        ],
+      };
+    },
+  });
+  assert.equal(ws, "ws://127.0.0.1:45123/abc-uuid");
+
+  const helperPlist = renderHelperPlist({
+    appExe: "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
+    runtimeDir: "/Users/test/Library/Application Support/antigravity-plugin/runtime",
+  });
+  assert.ok(helperPlist.includes("<key>LimitLoadToSessionType</key>"));
+  assert.ok(helperPlist.includes("<string>Aqua</string>"));
+  assert.ok(helperPlist.includes("<key>ProcessType</key>"));
+  assert.ok(helperPlist.includes("<string>Interactive</string>"));
 });
 
 test("macOS openPermission only invokes /usr/bin/open with allowlisted System Settings URLs", async () => {

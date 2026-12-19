@@ -1,51 +1,37 @@
 <p align="center">
-  <a href="../PRIVACY.md">简体中文</a> · <strong>English</strong> · <a href="../zh-TW/PRIVACY.md">繁體中文</a>
+  <a href="../PRIVACY.md">简体中文</a> · <strong>English</strong> · <a href="../zh-TW/PRIVACY.md">繁體中文</a> · <a href="../ja/PRIVACY.md">日本語</a> · <a href="../ko/PRIVACY.md">한국어</a> · <a href="../es/PRIVACY.md">Español</a> · <a href="../fr/PRIVACY.md">Français</a> · <a href="../de/PRIVACY.md">Deutsch</a>
 </p>
 
-# Published data
+# Privacy & Data Boundaries
 
-The repository contains integration code, generic test fixtures and settings and user-supplied demonstration screenshots. It does not include Google or Microsoft credentials, cookies, conversations, local project configurations, feedback receipts or Windows VM images.
+This repository contains only plugin integration code, generic test fixtures, and documentation screenshots. It holds no Google/Microsoft credentials, cookies, conversation transcripts, local project paths, or private user configs.
 
-A review of the five commits through `7951b18` checked 107 unique file blobs and 16 PNGs for personal paths, private email addresses, credential values, private keys and PNG text/EXIF metadata. Those checks found no matching sensitive data. The four documentation screenshots were also inspected visually: they show settings controls, with no account or project details. One historical screenshot includes a validation timestamp and an older helper version; screenshots illustrate the UI and do not certify the current release.
+Local diagnostic logs, temporary build artifacts, and personal configs are excluded via `.gitignore`. Platform install scripts copy only the managed files explicitly listed in `common/distribution.json` rather than the entire repository.
 
-Git history retains the author's name and GitHub no-reply address. Repository links identify the GitHub owner. These are public authorship/account identifiers; no private mailbox was found in commit authorship.
+## Optional Computer Use
 
-Local diagnostics and laboratory files stay under ignored directories. Additional ignore rules cover environment files, credential containers, traffic captures, crash dumps, VM media and runtime status files. Installers copy only the explicit platform file list in `common/distribution.json`, rather than copying a whole checkout.
+The optional Cua Driver integration stores only your access scope, selected executable paths, capability manifest, and its dedicated MCP config entry locally. Disabling removes the MCP entry while preserving local preferences; none of these files are ever uploaded or published.
 
-This is a bounded review of tracked content and prior repository history, not a guarantee about files stored elsewhere on a user's machine.
+- **Full desktop** runs under the driver's standard `standard` permissions. Screen contents, window metadata, and screenshots captured during a task are passed back to your active Antigravity model — be mindful of sensitive content visible on screen.
+- **Selected apps** runs in `bounded` mode with an enforced app allowlist.
+- The plugin forces telemetry off for every driver process it spawns (`CUA_DRIVER_RS_TELEMETRY_ENABLED=0`, `CUA_TELEMETRY_ENABLED=0`), adds no global auto-approve rules, and filters out direct shell/filesystem tools and browser-profile attachment.
+- **Screenshot self-test** captures a single frame inside the local driver process, discards the image immediately in memory, and reports only pass/pending status — it is never sent to any model or saved to disk.
+- **Check Cua Driver updates** queries only the public GitHub Releases API for `trycua/cua` without sending credentials, screenshots, or local paths.
 
-The two README demonstration screenshots were supplied by the repository owner for publication. They show a generic project label and a visible profile avatar, but no visible credentials, email address or conversation content.
+## External Browser
 
-## Optional computer use
+External browser connects to the browser chosen in Settings via the official `chrome-devtools-mcp` package. When the bundled version is older, the plugin downloads the SHA-512-verified pinned release from npm and unpacks it privately inside the plugin config directory, requiring no browser extension. The plugin reads only the target browser's `DevToolsActivePort` discovery file and connects over loopback; it never copies cookies, passwords, history, or browser profiles, and disables usage metrics, update checks, and CrUX requests by default. Authorization is governed by the browser's own remote debugging switch. Disabling or switching browsers terminates the previous tool process immediately and removes its MCP entry. Embedded Gemini web pages have no access to these tools.
 
-The optional Cua Driver integration stores access scope, selected local executable paths, a capability manifest and its own MCP entry locally. Disconnecting removes only that entry and retains the choices. These files are not published. **Entire desktop** enables observation and GUI control across the desktop using the driver's normal `standard` permission mode. Screen content, windows and screenshots can contain private information and are returned to the model used by Antigravity during a task. **Selected apps** uses `bounded` mode and an executable allowlist. The plugin disables Cua telemetry in its driver environment and adds no blanket Antigravity approvals. Its tool filter excludes direct shell/file tools and browser-profile attachment; operating an application through its GUI can still affect files, signed-in websites and other state. Driver files and the owned local skill are retained when disconnected. The Settings Projects collapse preference is saved locally in the app's local storage. See [computer-use scope and setup](COMPUTER_USE.md).
+## Plugin Updates, UI Language & Thinking Translation
 
-The Computer use documentation screenshot shows only the Settings UI, cropped above the account footer with the Projects group collapsed. It contains no account identifier, chat content or local executable path.
+- **Plugin updates**: Automatic and manual update checks contact only the public GitHub Releases API and release-asset CDN for `L245T/antigravity-plugin` using a generic User-Agent, carrying no conversation, account, project, or Computer Use data.
+- **8-language UI & planning language sync**: Language preferences are stored strictly locally. UI localization happens entirely inside the local renderer and reverts to English in one click. Only when **Sync agent planning language** is enabled (and a non-English language is active) does the plugin write a comment-delimited language rule block to local `~/.gemini/GEMINI.md`, removing it automatically when toggled off or switched back to English without touching your other global rules.
+- **Paragraph-by-paragraph thinking translation (optional)**: Only when enabled and when you manually expand a thinking block does the main-process translation service send those thinking paragraphs through a rate-limited queue to Google Translate's public endpoint. Requests carry no account credentials, cookies, code context, or session metadata and consume zero Gemini quota; translations live only in an in-memory LRU cache.
 
-The screen-capture diagnostic runs automatically once desktop access is ready in Entire desktop mode, with manual retry available. It captures once in the local driver process, discards the returned image in memory and reports only success/pending status. It does not send that diagnostic image to a model or save it through the plugin. **Remove computer use** revokes the connection and removes the verified plugin-managed driver, own MCP entry, setup files and unchanged generated skill. Shared GNOME helper files, other Cua installations and locally edited skills are preserved.
+## Desktop Pet, Library, Model Preferences & Logs
 
-The explicit Cua Driver update check contacts the public GitHub Releases API for `trycua/cua` without account credentials, screenshots or local paths. It reports release metadata and never replaces the reviewed driver.
-
-## Browser connections
-
-Browser use connects to the browser selected in Settings through the official Chrome DevTools MCP component. If the bundled version is older than the reviewed stable pin, Connect downloads that pinned package from the npm registry and verifies its SHA-512 integrity before installing it privately under the plugin configuration root. There is no browser extension. The plugin reads only the selected browser’s `DevToolsActivePort` discovery file and checks its loopback endpoint; it never copies cookies, passwords, history or profile Preferences. Browser authorization is handled by the browser’s own remote-debugging permission. Once authorized, browser tools can inspect and interact with its pages, including signed-in websites; content requested by the agent is sent to the model used by Antigravity. This has broader capabilities than the retired selected-tab extension, including page JavaScript and developer diagnostics, subject to native Antigravity tool permissions. The plugin disables the official component’s usage statistics, update checks and CrUX requests. Disabling Browser use closes its tool process and removes only its owned MCP entry. Switching browsers closes the previous tool session. The embedded Gemini website receives none of these tools.
-
-The plugin does not record tool events, action history, timings or usage metrics. The former unpublished Activity preview and its toolbar indicator have been removed. On migration, its owned `companion/activity.json` file and recording/retention preferences are deleted; browser connection preferences are retained. Tool responses are transient and delivered only for the requested operation.
-
-## Plugin update checks
-
-The optional automatic updater contacts the public GitHub releases API and release-asset CDN for this repository. It sends a generic updater user agent and no conversation, account, project or computer-use content. Normal network request metadata remains visible to GitHub. The manual check uses the same endpoint. Update receipts and preferences remain local; changes made after installation and prerelease builds pause automatic replacement.
-
-The folder migration verifies file hashes, preserves existing scopes and choices, and rewrites only recognized plugin-owned MCP and historical Native Messaging paths. Browser detection reads known executable locations and the default-browser association. The remote-debugging page is opened through a fixed internal browser URL on an explicit Connect action; no browser preferences or policies are modified. The migration receipt stays under the plugin’s configuration root.
-
-Library reads saved local artifact metadata, supported local conversation attachments in `.user_uploaded`, and output paths from bounded conversation transcripts on demand. It does not copy original files, upload document content, scan arbitrary home folders, or write the official profile. Its catalog is in memory; only favorite identifiers and explicitly added paths persist in private `library.json`. Small raster thumbnails and selected previews load through the trusted native frame; sandboxed viewers cannot invoke plugin bindings. **Discuss selection** transfers only the user-selected passage and its file path into an unsent native draft. HTML resource requests start blocked; its existing per-preview **Allow online resources** action enables HTTPS code and requests, which can transmit the preview's content. No additional confirmation dialog is shown. This is a resource policy, not general network containment for arbitrary executable HTML. Sidebar and Library enable/disable choices persist in private `workspace.json`. Disabling Library clears its in-memory catalog, closes previews and stops discovery; saved favorites and manually added paths are preserved. See [Library](LIBRARY.md) for discovery and format limits.
-
-Daemon operational diagnostics use bounded event codes and known OS error codes. They omit raw exception messages, stacks, paths, URLs and document/request content. Diagnostic level is controlled by `AGPA_LOG_LEVEL`; debug mode uses the same privacy rules.
-
-## Model preferences
-
-Favorites, hidden-model flags and the last chosen native reasoning effort per model are kept in the plugin’s private `models.json`. The Swarm button adds or removes the native Swarm chip in the current unsent draft. Swarm state lives in the draft. It never submits a prompt. The slider invokes existing native model-menu items; it does not call a model, record prompts, or change approval permissions.
-
-## Gemini external links
-
-External links use the default browser's normal session; no embedded cookies or browser profiles are transferred. Popup observation is restricted to the owned Gemini webview using a temporary isolated-world ownership proof and forwards only user-initiated HTTP(S) destinations. Link URLs and proof values are not logged.
+- **Native desktop pet**: The standalone pet process receives only compact state enums over local stdio (idle/thinking/output throughput/satellite count/bubble prompt). It never accesses the network, workspace data, or account credentials. It downloads a SHA-256-verified signed release archive from this repository's GitHub Releases only when you click install or confirm the first-run prompt.
+- **Library**: Performs on-demand read-only scans of local artifact directories, `.user_uploaded` attachments, and bounded transcript references without copying files or uploading anything to online converters. Only favorites and manually added paths are saved locally in `library.json`.
+- **Model preferences**: Per-model thinking depth preferences are saved locally in `models.json`.
+- **Background logs**: Helper daemon logs record only bounded event codes and standard OS error codes — never raw exception text, stack traces, local paths, URLs, or document/request bodies.
+- **Gemini external links**: External links open in your system default browser without transferring embedded WebView cookies or login state and without logging link URLs.

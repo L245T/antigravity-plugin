@@ -582,3 +582,43 @@ test("dashboard offsets below native titlebar, closes cleanly on X, and intercep
   await dash.getByRole("button", { name: "Close" }).click();
   await expect(dash).toHaveCount(0);
 });
+
+test("model health timeline automatically follows live available models including newly added Helium", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.evaluate(() => {
+    globalThis.__AGModelUI.getAvailableModels = async () => [
+      {
+        displayName: "Gemini Neon",
+        baseId: "gemini-4-neon",
+        ids: ["gemini-4-neon-high", "gemini-4-neon-medium"],
+        baseIds: ["gemini-4-neon"],
+      },
+      {
+        displayName: "Gemini Helium",
+        baseId: "gemini-helium",
+        ids: ["gemini-helium-high", "gemini-helium-tiered-high"],
+        baseIds: ["gemini-helium"],
+      },
+      {
+        displayName: "Claude Opus 5.5",
+        baseId: "claude-opus-5-5",
+        ids: ["claude-opus-5-5-high"],
+        baseIds: ["claude-opus-5-5"],
+      },
+    ];
+    globalThis.__AGUsageDashboard.open();
+  });
+
+  const dash = page.locator("[data-agpa-usage-dashboard]");
+  await expect(dash).toBeVisible();
+  const rows = dash.locator(".agpa-health-row");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("Gemini Neon");
+  await expect(rows.nth(0)).toContainText("93%");
+  await expect(rows.nth(1)).toContainText("Gemini Helium");
+  await expect(rows.nth(1)).toContainText("—");
+  await expect(rows.nth(2)).toContainText("Claude Opus 5.5");
+  await expect(rows.nth(2)).toContainText("—");
+});

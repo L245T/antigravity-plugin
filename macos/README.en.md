@@ -1,18 +1,18 @@
 <p align="center">
-  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="README.zh-TW.md">繁體中文</a>
+  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a>
 </p>
 
-# Antigravity Plugin on macOS
+# macOS Installation & Usage Guide
 
-Full macOS guide for [Antigravity Plugin](../README.en.md) (originally derived from [Riccardo-Vecchi/antigravity-plugin](https://github.com/Riccardo-Vecchi/antigravity-plugin) and now maintained independently) on Apple Silicon (`arm64`) and Intel (`x64`) Macs.
+Guide for [Antigravity Plugin](../README.en.md) on Apple Silicon (`arm64`) and Intel (`x64`) Macs.
 
-## Requirements
+## Prerequisites
 
-- Official **Google Antigravity** macOS app installed at `/Applications/Antigravity.app` (or `~/Applications/Antigravity.app`).
-- No separate Node.js installation is required at runtime — the helper uses Antigravity's bundled Electron Node runtime (`ELECTRON_RUN_AS_NODE=1`).
-- The official `Antigravity.app` bundle, `app.asar`, code signature, and conversation database are **never modified**.
+- Official **Google Antigravity** macOS app installed (default location: `/Applications/Antigravity.app` or `~/Applications/Antigravity.app`).
+- No separate Node.js installation needed — the background helper reuses the Electron Node runtime shipped inside Antigravity (`ELECTRON_RUN_AS_NODE=1`).
+- The official `Antigravity.app`, `app.asar`, code signature, and conversation databases stay read-only at all times.
 
-## Install
+## Installation
 
 ```bash
 git clone https://github.com/L245T/antigravity-plugin.git
@@ -21,56 +21,56 @@ chmod +x macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
 ./macos/install.sh --launch
 ```
 
-Useful installer options:
+Common flags:
 
-- `--app-path "/path/to/Antigravity.app"`: select a non-standard official app location.
-- `--source-sync`: link `~/Applications/Antigravity (Customized).app` to your local git checkout so reopening the app incrementally syncs changed runtime files on launch (no need to re-run `install.sh` after pulling updates).
-- `--no-app-wrapper` / `--no-launchd`: skip building the wrapper app or LaunchAgent.
+- `--app-path "/path/to/Antigravity.app"`: Point to an official client installed in a custom location.
+- `--source-sync`: Bind `~/Applications/Antigravity (Customized).app` to your local checkout. After pulling or editing source files, restarting the app or clicking **Hot reload** syncs incrementally without re-running `install.sh`.
+- `--no-app-wrapper` / `--no-launchd`: Skip creating the wrapper `.app` or the background LaunchAgent.
 
-### Standalone Self-Installing `.app` / `.dmg`
+### Building a Standalone `.app` / `.dmg`
 
-`Antigravity (Customized).app` embeds the plugin payload and `macos/bootstrap.cjs`. On first launch (or when updated), it installs/syncs into `~/Library/Application Support/antigravity-plugin/runtime` automatically while refusing to downgrade a newer runtime installed via in-app Plugin Updates.
+`Antigravity (Customized).app` bundles the runtime and `macos/bootstrap.cjs`. On first launch or when files change, it syncs automatically to `~/Library/Application Support/antigravity-plugin/runtime` with downgrade protection (it never overwrites a newer version installed via in-app updates):
 
 ```bash
 ./macos/build-app.sh --output ./dist --dmg
-# Optional Apple Developer signing:
+# Sign with Apple Developer ID:
 ./macos/build-app.sh --output ./dist --sign "Developer ID Application: Your Name (TEAMID)" --dmg
 ```
 
-## Launching Antigravity with the Plugin
+## Daily Launch
 
-After installation, launch **Antigravity (Customized)** from:
+After installation, start **Antigravity (Customized)** using any of these methods:
 
-- **Spotlight** (`Cmd+Space` → `Antigravity (Customized)`)
-- **Finder / Launchpad** (`~/Applications/Antigravity (Customized).app`)
-- **Terminal**: `./macos/start.sh`
+- Spotlight (`Cmd+Space`): type `Antigravity (Customized)`
+- Finder: open `~/Applications/Antigravity (Customized).app`
+- Terminal: run `./macos/start.sh`
 
-> [!NOTE]
-> Opening the stock `/Applications/Antigravity.app` directly does not enable local remote debugging (`--remote-debugging-port=0`), so the plugin will not attach until Antigravity is started via **Antigravity (Customized)**. If stock Antigravity is already running, quit it (`Cmd+Q`) first, then open **Antigravity (Customized)**.
+> Launching the stock `/Applications/Antigravity.app` directly omits the local debugging flag (`--remote-debugging-port=0`), so the plugin will not attach. If the stock app is already open, quit it completely with `Cmd+Q` first, then launch `Antigravity (Customized)`.
 
-## Features on macOS
+## macOS-Specific Notes
 
-- **Native macOS UI & i18n**: Grouped card styling with `(plugin)` badges, light-mode polish, `System` / `简体中文` / `繁體中文` / `English` selector, 720+ native UI translations, and Agent planning/title language sync.
-- **Instant Gemini switching**: Background silent prewarm (default ON) with a dynamic top-bar **Gemini / Antigravity** toggle.
-- **Dynamic Dock & monochrome menu bar tray icons**: Attaches briefly via local loopback inspector (`--inspect=127.0.0.1:0`, closed immediately after setup) to update the Dock icon (`app.dock.setIcon`) and monochrome macOS template menu bar icon (`setTemplateImage(true)`).
-- **Autostart & helper daemon**: Managed via user LaunchAgents (`com.antigravity-plugin.helper.plist` and `com.antigravity-plugin.autostart.plist`).
-- **External browser**: Detects Brave, Chrome, Edge, Vivaldi, Opera, and Chromium in `/Applications` and `~/Applications` and connects via Chrome DevTools MCP without extensions.
-- **Computer Use**: Downloads and verifies the official macOS universal `cua-driver` binary (`cua-driver-rs-0.73.6-darwin-universal-binary.tar.gz`) running via `cua-driver mcp --direct`, with one-click **Accessibility** and **Screen Recording** System Settings buttons. See [Computer Use Guide](../docs/en/COMPUTER_USE.md).
-- **Plugin updates**: Verified `darwin-universal` updates from `L245T/antigravity-plugin` with `launchctl` restart and rollback. See [Plugin Updates](../docs/en/UPDATES.md).
-
-## Data Locations
-
-- Config & state: `~/Library/Application Support/antigravity-plugin/`
-- Installed runtime: `~/Library/Application Support/antigravity-plugin/runtime/`
-- Official Antigravity profile: `~/Library/Application Support/Antigravity/`
-- LaunchAgents:
+- **8-language UI & thinking translation**: Follow System plus 8 UI languages, optional agent planning language sync, and rate-limit-aware paragraph translation via Google Translate when expanding thinking blocks.
+- **Native 3D/2D desktop pet**: Standalone Swift + Metal 4×MSAA universal binary (`arm64` & `x64`, Apple Developer ID signed and notarized). Supports all four forms (Prism, Gemini Spark, Ferro, Mobius), four-point star subagent satellites, automatic 8fps pixel 2D fallback on battery, and single-click bubble focus back to the main window. Enabled by default; if missing, an onboarding prompt appears after launch.
+- **Battery power-saving mode**: Independent switch under **Settings → Plugin → Power saving**. Uses `pmset` to detect battery power, then replaces backdrop blur with solid card colors, swaps 60fps sheen for a 2.2Hz stepped dot matrix and ellipsis, and throttles snow rendering and background polling.
+- **Dynamic Dock & menu bar icons**: Briefly opens a loopback Inspector (`--inspect=127.0.0.1:0`, closed immediately after attach) at launch to keep the color Dock icon and monochrome template menu bar icon in sync.
+- **Gemini Fusion (Experimental)**: Managed under **Settings → Plugin → Gemini Fusion**. Pre-warms the embedded Gemini page in the background by default; switching back to the main view updates the top-right button back to **Antigravity**.
+- **Background helper & login autostart**: Managed through standard user LaunchAgents:
   - `~/Library/LaunchAgents/com.antigravity-plugin.helper.plist`
   - `~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`
+- **Computer Use**: Automatically downloads and verifies the official macOS universal binary `cua-driver-rs-0.77.0-darwin-universal-binary.tar.gz` and runs in direct mode. The settings page includes direct buttons to open **Accessibility** and **Screen & System Audio Recording** in System Settings. See [docs/en/COMPUTER_USE.md](../docs/en/COMPUTER_USE.md).
+- **External Browser**: Auto-discovers Chrome, Brave, Edge, Vivaldi, Opera, and Chromium in `/Applications` and `~/Applications`, supporting both Playwright extension and remote debugging modes. See [docs/en/BROWSER_USE.md](../docs/en/BROWSER_USE.md).
+- **Plugin updates**: Checks and installs signed `darwin-universal` releases from `L245T/antigravity-plugin` with automatic rollback. See [docs/en/UPDATES.md](../docs/en/UPDATES.md).
 
-## Disable / Stop
+## Local Data Paths
+
+- Plugin config & state: `~/Library/Application Support/antigravity-plugin/`
+- Plugin runtime: `~/Library/Application Support/antigravity-plugin/runtime/`
+- Official Antigravity data (read-only): `~/Library/Application Support/Antigravity/`
+
+## Disabling & Restoring
 
 ```bash
 ./macos/disable.sh
 ```
 
-This stops the helper daemon, removes the LaunchAgents, and restores native icons while keeping your preferences and Gemini session.
+This stops the background helper, removes the LaunchAgents, and restores stock icons while preserving your preferences and Gemini login session.

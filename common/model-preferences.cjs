@@ -31,7 +31,7 @@ function providerFor(name){if(/^\s*(?:Claude|Anthropic)\b/i.test(name))return 'a
 // Recent hosts expose one Orchestrator mode and choose its master separately.
 // Migrate only after that catalog entry is observed; older hosts keep their keys.
 function migrateOrchestrator(data){
- const legacy=name=>/^Orchestrator \((?:Hydrogen|Argon|Neon|Carbon)\)$/i.test(name);
+ const legacy=name=>/^Orchestrator \((?:Hydrogen|Helium|Argon|Neon|Carbon)\)$/i.test(name);
  const aliases=Object.keys(data.models).filter(legacy);
  const rename=name=>legacy(name)?'Orchestrator':name;
  if(!aliases.length&&![...(data.order||[]),...(data.seenAnnouncements||[])].some(legacy))return data;

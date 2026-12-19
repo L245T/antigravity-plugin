@@ -5,15 +5,21 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const VERSION = '0.73.7';
+const VERSION = '0.77.0';
 const ASSETS = Object.freeze({
+  'linux-x64': ['linux-x86_64-binary.tar.gz', 'e933536b476c778008f545bdd39e08aa0274fd8d4a6e7ca5dc80bf386949efb9'],
+  'linux-arm64': ['linux-arm64-binary.tar.gz', '8bf5f14eea036e9cb035adac3785fcdd43ffdf4a511fd327475c9a815e49817f'],
+  'win32-x64': ['windows-x86_64-binary.zip', 'd5fc949acafe8f2d758a243c106eeb41ba437eeb80e5860924a9956cd5657a54'],
+  'darwin-arm64': ['darwin-universal-binary.tar.gz', 'b7287e58db2aa112f7479d49e9772b4a930667e1540680ce1ba7c14d5da3e0e7'],
+  'darwin-x64': ['darwin-universal-binary.tar.gz', 'b7287e58db2aa112f7479d49e9772b4a930667e1540680ce1ba7c14d5da3e0e7'],
+});
+const DRIVER_RELEASES = [[VERSION, ASSETS], ['0.73.7', {
   'linux-x64': ['linux-x86_64-binary.tar.gz', 'dd1fe766084961b7b13117b87321d7fc501ace870eb2d50330ef94921ba1081e'],
   'linux-arm64': ['linux-arm64-binary.tar.gz', '78fb9aa5808d9957a5d2fa1f6d65bd490ca1a724806760a71d38c51afd26d680'],
   'win32-x64': ['windows-x86_64-binary.zip', '6c631eabe1504c613d16567a2df245c441a7f37f11ca7818416e5085f9b2d8c3'],
   'darwin-arm64': ['darwin-universal-binary.tar.gz', '5a20e20d1decb87a411edbc9bacc5da3496761abd09033a50fba56fe5876c9b9'],
   'darwin-x64': ['darwin-universal-binary.tar.gz', '5a20e20d1decb87a411edbc9bacc5da3496761abd09033a50fba56fe5876c9b9'],
-});
-const DRIVER_RELEASES = [[VERSION, ASSETS], ['0.73.6', {
+}], ['0.73.6', {
   'linux-x64': ['linux-x86_64-binary.tar.gz', '9685a512c4c75cbc4701017c948122e9f88f540f59c5b902406809e69761e151'],
   'linux-arm64': ['linux-arm64-binary.tar.gz', '6803ab5c9fccd0d2ad413eb980f1452a384285ea7bccd4c7555341742844aa74'],
   'win32-x64': ['windows-x86_64-binary.zip', '35e4c00552b92a247143d79bac7e4fd6e7fd3004cb5cfc9f40d65d8da2d4e0eb'],

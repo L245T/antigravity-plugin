@@ -151,14 +151,17 @@ function cleanOverviewLabel(node) {
 }
 
 function scanFromOverviewDom(root) {
-  const nodes = root?.querySelectorAll?.('[data-testid="subagent-node"]') || [];
+  const subagentNodes = [...(root?.querySelectorAll?.('[data-testid="subagent-node"]') || [])];
+  const computerNodes = [...(root?.querySelectorAll?.('[data-testid="computer-subagent-row"]') || [])];
+  const nodes = [...subagentNodes, ...computerNodes];
   if (!nodes.length) return null;
 
   const list = [];
   const seen = new Set();
   for (const node of nodes) {
+    const isComputerRow = node.getAttribute?.('data-testid') === 'computer-subagent-row';
     const cid = node.getAttribute?.('data-cascade-id') || '';
-    const role = cleanOverviewLabel(node);
+    const role = cleanOverviewLabel(node) || (isComputerRow ? 'Computer' : '');
     if (!role) continue;
     const key = cid || role;
     if (seen.has(key)) continue;
@@ -169,13 +172,14 @@ function scanFromOverviewDom(root) {
       /\b(?:check_circle|block|cancel)\b/.test(node.textContent || '')
     );
     const hasRunningIndicator = Boolean(
-      node.querySelector?.('[data-testid="status-loading-spinner"], [data-testid="agent-status-running"], [class*="animate-spin"], [class*="animate-pulse"], [data-testid="subagent-stop"], [data-status="running"]')
+      node.querySelector?.('[data-testid="status-loading-spinner"], [data-testid="agent-status-running"], [class*="animate-spin"], [class*="animate-pulse"], [data-testid="subagent-stop"], [data-status="running"]') ||
+      (isComputerRow && Boolean(node.closest?.('[data-testid="running-items-computer-subagents"]')))
     );
     const isRunning = hasRunningIndicator && !hasDoneIcon;
     list.push({
       id: cid,
       role,
-      typeName: '',
+      typeName: isComputerRow ? 'computer' : '',
       isRunning,
       messagesCount: 0,
       element: node
@@ -314,7 +318,7 @@ function summaryFor(subagents = []) {
   };
 }
 
-const BG_TASK_SECTION_RE = /^(?:background\s+tasks?|后台任务|背景任務)(?:\s+\d+|\s*$)/i;
+const BG_TASK_SECTION_RE = /^(?:background\s+tasks?|后台任务|背景任務|背景工作)(?:\s+\d+|\s*$)/i;
 const BG_TASK_IGNORE_BTN_RE = /^(?:see\s+all|show\s+more|show\s+less|查看全部|显示更多|展開全部|收起|collapse|expand)$/i;
 
 function isTaskRunningValue(task) {
@@ -370,11 +374,13 @@ function normalizeReduxTask(item, fallbackId = '') {
     ''
   ).replace(/\s+/g, ' ').trim();
   if (!title && !id) return null;
-  const kind = String(item.isDaemon ? 'daemon' : (src.kind || src.type || src.toolName || item.kind || item.type || '')).trim();
+  const isDaemon = Boolean(src.isDaemon || item.isDaemon || src.is_daemon || item.is_daemon);
+  const kind = String(isDaemon ? 'daemon' : (src.kind || src.type || src.toolName || item.kind || item.type || '')).trim();
   return {
     id: id || title,
     title: title || id,
     kind,
+    isDaemon,
     isRunning: snap ? true : isTaskRunningValue(item),
     cascadeId: String(
       item.cascadeId ||
@@ -443,6 +449,7 @@ function collectRunningItemsApiTasks(state, parentId, out, seen) {
         id: dedupKey,
         title,
         kind: item.isDaemon ? 'daemon' : 'task',
+        isDaemon: Boolean(item.isDaemon),
         isRunning: true,
         cascadeId: cid,
         element: null
@@ -692,7 +699,7 @@ function scanBackgroundTasksFromPanelDom(root) {
       if (candidateRows.length > 0 && candidateRows.length <= 60) {
         const containerText = (container.textContent || '');
         const hasOtherSections =
-          /(?:^|\s)(?:Subagents?|子代理|Artifacts?|产物|制品)\s+\d+/i.test(containerText);
+          /(?:^|\s)(?:Subagents?|子代理|子智能体|子智能體|Artifacts?|产物|產物|制品|製品)\s+\d+/i.test(containerText);
         if (!hasOtherSections || depth === 0) {
           for (const row of candidateRows) pushNode(row);
           if (list.length) return list;
@@ -748,13 +755,13 @@ function scanBackgroundTasksFromViewport(root) {
       count += parseInt(timerMatch[1] || timerMatch[2] || '1', 10) || 1;
     }
     const taskMatch =
-      /(?:^|[,，]\s*)(\d+)\s+(?:tasks?|后台任务|背景任務|個背景任務|个后台任务)\s*(?:running|运行中|執行中)?/i.exec(raw) ||
-      /(?:^|[,，]\s*)(\d+)\s*(?:个后台任务|個背景任務)(?:运行中|執行中)?/i.exec(raw);
+      /(?:^|[,，]\s*)(\d+)\s+(?:tasks?|后台任务|背景任務|背景工作|個背景任務|個背景工作|个后台任务)\s*(?:running|运行中|執行中)?/i.exec(raw) ||
+      /(?:^|[,，]\s*)(\d+)\s*(?:个后台任务|個背景任務|個背景工作)(?:运行中|執行中)?/i.exec(raw);
     if (taskMatch) {
       count += parseInt(taskMatch[1], 10) || 0;
     } else {
       const mixedMatch =
-        /(?:^|[,，]\s*)(\d+)\s+(?:subagents?\/tasks?|子代理\/(?:后台)?任务|子代理\/(?:背景)?任務)\s*(?:running|运行中|執行中)?/i.exec(raw);
+        /(?:^|[,，]\s*)(\d+)\s+(?:subagents?\/tasks?|子代理\/(?:后台)?任务|子智能体\/(?:后台)?任务|子代理\/(?:背景)?(?:任務|工作)|子智能體\/(?:背景)?(?:任務|工作))\s*(?:running|运行中|執行中)?/i.exec(raw);
       if (mixedMatch) {
         // Mixed count includes at least 1 running task alongside subagents
         count += Math.max(1, parseInt(mixedMatch[1], 10) || 1);
@@ -802,13 +809,22 @@ function scanBackgroundTasks(root = document) {
 function backgroundTaskSummaryFor(tasks = []) {
   const list = Array.isArray(tasks) ? tasks : [];
   const activeTasks = list.filter(t => Boolean(t?.isRunning));
+  const blockingTasks = activeTasks.filter(t => !(t?.isDaemon === true || t?.kind === 'daemon'));
+  const daemonTasks = activeTasks.filter(t => t?.isDaemon === true || t?.kind === 'daemon');
   const active = activeTasks.length;
+  const blockingActive = blockingTasks.length;
+  const daemonActive = daemonTasks.length;
   return {
     total: list.length,
     active,
+    blockingActive,
+    daemonActive,
+    daemonOnly: active > 0 && blockingActive === 0,
     visible: active > 0,
     tasks: list,
-    activeTasks
+    activeTasks,
+    blockingTasks,
+    daemonTasks
   };
 }
 

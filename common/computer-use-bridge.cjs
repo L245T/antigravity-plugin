@@ -6,7 +6,14 @@ const crypto = require('node:crypto');
 const {spawn} = require('node:child_process');
 const {getPaths} = require('./platform-paths.cjs');
 const {read, parse, toolsFor} = require('./computer-use.cjs');
-const {installedDriver} = require('./computer-use-release.cjs');
+const {installedDriver, compareVersions} = require('./computer-use-release.cjs');
+function driverArgsFor(platform = process.platform, version = '') {
+  const args = platform === 'darwin' ? ['mcp', '--direct'] : ['mcp'];
+  if (typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) && compareVersions(version, '0.77.0') >= 0) {
+    args.push('--legacy-mcp');
+  }
+  return args;
+}
 async function lease(directory) {
   const state = parse(await read(path.join(directory, 'state.json')));
   const policy = await read(path.join(directory, 'capabilities.json'));
@@ -28,7 +35,7 @@ async function main() {
   Object.assign(env, (await adapter.environment()).environment, {CUA_DRIVER_PERMISSION_MODE: initial.scope === 'desktop' ? 'standard' : 'bounded',
     CUA_DRIVER_RS_TELEMETRY_ENABLED: '0', CUA_TELEMETRY_ENABLED: '0'});
   if (initial.scope !== 'desktop') Object.assign(env, {CUA_DRIVER_CAPABILITY_MANIFEST_FILE: path.join(directory, 'capabilities.json'), CUA_DRIVER_CAPABILITY_MANIFEST_APPROVED: '1'});
-  const driverArgs = process.platform === 'darwin' ? ['mcp', '--direct'] : ['mcp'];
+  const driverArgs = driverArgsFor(process.platform, driver.version);
   const child = spawn(driver.file, driverArgs, {env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true});
   let stopped = false;
   function stop() {
@@ -87,4 +94,4 @@ function allowedClientMessage(message, apps = [], platform = process.platform, s
   if (scope === 'desktop') return args.name.length > 0 && args.name.length < 4096 && !/[\x00-\x1f;&|`$<>]/.test(args.name);
   return apps.some(app => platform === 'win32' ? app.toLowerCase() === args.name.toLowerCase() : app === args.name);
 }
-module.exports = {lease, filterServerMessage, allowedClientMessage};
+module.exports = {lease, filterServerMessage, allowedClientMessage, driverArgsFor};

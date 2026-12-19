@@ -38,3 +38,10 @@ test('compatibility probe accepts loopback http://127.0.0.1:<port> (Antigravity 
   assert.equal(assess(bad,'1.7.0').state,'incompatible',badOrigin);
  }
 });
+
+test('Antigravity 2.42.0 merged General settings nav item is compatible when legacy App nav item is absent',()=>{
+ const data=fixture(['[data-testid=settings-nav-item-App]'],['[data-testid=settings-nav-item-General]']);
+ assert.equal(data.native.settings,true);
+ assert.equal(assess(data,'1.7.0').state,'compatible');
+ assert.equal(recoveryDecision(data).allowed,true);
+});

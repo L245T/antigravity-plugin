@@ -439,7 +439,13 @@ test("gemini-switch auto-focuses Gemini webview on open and Antigravity composer
       children: [],
       attrs: new Map(),
       listeners: new Map(),
-      style: { setProperty() {}, removeProperty() {} },
+      style: {
+        getPropertyValue() {
+          return "";
+        },
+        setProperty() {},
+        removeProperty() {},
+      },
       isConnected: true,
       open: false,
       parentElement: null,
@@ -1624,4 +1630,382 @@ test("native-workarounds hides premature turn-end action bar while idle-status-t
   context.__AGNativeWorkarounds.setEnabled(false);
   assert.equal(headChildren.length, 0, "disabling workarounds removes the style cleanly");
   context.__AGNativeWorkarounds.destroy();
+});
+
+test("native-workarounds hides local 'This computer' sidebar labels while preserving remote/cloud labels and restores on disable/reuse", () => {
+  const makeNode = (tag, { className = "", textContent = "", attrs = {}, children = [] } = {}) => {
+    const attrMap = new Map(Object.entries(attrs));
+    const node = {
+      tagName: tag.toUpperCase(),
+      nodeType: 1,
+      id: "",
+      className,
+      children,
+      isConnected: true,
+      parentElement: null,
+      get textContent() {
+        if (this.children.length > 0 && !this._ownText) {
+          return this.children.map((c) => c.textContent).join("");
+        }
+        return this._ownText;
+      },
+      set textContent(v) {
+        this._ownText = String(v);
+      },
+      _ownText: textContent,
+      setAttribute(k, v) {
+        attrMap.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrMap.has(k) ? attrMap.get(k) : null;
+      },
+      hasAttribute(k) {
+        return attrMap.has(k);
+      },
+      removeAttribute(k) {
+        attrMap.delete(k);
+      },
+      querySelector(sel) {
+        return this.querySelectorAll(sel)[0] || null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const parts = sel.split(",").map((s) => s.trim());
+        const matchesOne = (el, p) => {
+          if (p === "span" || p === "div" || p === "svg" || p === "img") {
+            return el.tagName.toLowerCase() === p;
+          }
+          const attrMatches = [...p.matchAll(/\[([^=\]]+)(?:="([^"]*)")?\]/g)];
+          if (attrMatches.length > 0 && !p.includes(" ")) {
+            return attrMatches.every(([, k, v]) =>
+              v === undefined ? el.hasAttribute(k) : el.getAttribute(k) === v,
+            );
+          }
+          if (p.includes(" ")) {
+            const [ancSel, descSel] = p.split(/\s+/);
+            if (!matchesOne(el, descSel)) return false;
+            let cur = el.parentElement;
+            while (cur) {
+              if (matchesOne(cur, ancSel)) return true;
+              cur = cur.parentElement;
+            }
+            return false;
+          }
+          return false;
+        };
+        const visit = (el) => {
+          for (const ch of el.children || []) {
+            if (parts.some((p) => matchesOne(ch, p))) out.push(ch);
+            visit(ch);
+          }
+        };
+        visit(this);
+        return out;
+      },
+      remove() {
+        this.isConnected = false;
+      },
+    };
+    for (const ch of children) ch.parentElement = node;
+    return node;
+  };
+
+  // Project headers: local (custom alias), fallback local (no data-location-id), and cloud
+  const localMachine = makeNode("span", {
+    attrs: { "data-testid": "project-header-machine" },
+    textContent: " · My Mac Studio",
+  });
+  const localHeader = makeNode("button", {
+    attrs: { "data-testid": "project-header", "data-location-id": "local" },
+    children: [localMachine],
+  });
+  const fallbackLocalMachine = makeNode("span", {
+    attrs: { "data-testid": "project-header-machine" },
+    textContent: " · This computer",
+  });
+  const fallbackLocalHeader = makeNode("button", {
+    attrs: { "data-testid": "project-header" },
+    children: [fallbackLocalMachine],
+  });
+  const cloudMachine = makeNode("span", {
+    attrs: { "data-testid": "project-header-machine" },
+    textContent: " · Cloud",
+  });
+  const cloudHeader = makeNode("button", {
+    attrs: { "data-testid": "project-header", "data-location-id": "cloud" },
+    children: [cloudMachine],
+  });
+
+  // Conversation 1: standalone local ("This computer") -> hide entire subtitle row
+  const conv1Machine = makeNode("span", { textContent: "This computer" });
+  const conv1Sub = makeNode("span", {
+    className:
+      "flex items-center gap-1 w-full min-w-0 text-sm text-left text-muted-foreground select-none",
+    children: [conv1Machine],
+  });
+  const conv1Row = makeNode("div", {
+    attrs: { "data-testid": "conversation-row-sidebar" },
+    children: [conv1Sub],
+  });
+
+  // Conversation 2: local worktree + separator + localized "此计算机" -> keep branch, hide separator & machine
+  const conv2Branch = makeNode("span", { textContent: "feat/demo" });
+  const conv2Sep = makeNode("span", { textContent: " · " });
+  const conv2Machine = makeNode("span", { textContent: "此计算机" });
+  const conv2Sub = makeNode("span", {
+    className:
+      "flex items-center gap-1 w-full min-w-0 text-sm text-left text-muted-foreground select-none",
+    children: [conv2Branch, conv2Sep, conv2Machine],
+  });
+  const conv2Row = makeNode("div", {
+    attrs: { "data-testid": "conversation-row-sidebar" },
+    children: [conv2Sub],
+  });
+
+  // Conversation 3: custom local machine alias ("My Mac Studio") -> hide entire subtitle row
+  const conv3Machine = makeNode("span", { textContent: "My Mac Studio" });
+  const conv3Sub = makeNode("span", {
+    className:
+      "flex items-center gap-1 w-full min-w-0 text-sm text-left text-muted-foreground select-none",
+    children: [conv3Machine],
+  });
+  const conv3Row = makeNode("div", {
+    attrs: { "data-testid": "conversation-row-sidebar" },
+    children: [conv3Sub],
+  });
+
+  // Conversation 4: Cloud remote conversation -> must remain visible
+  const conv4Icon = makeNode("svg", {
+    attrs: { "data-testid": "conversation-cloud-icon" },
+  });
+  const conv4Machine = makeNode("span", { textContent: "Cloud" });
+  const conv4Sub = makeNode("span", {
+    className:
+      "flex items-center gap-1 w-full min-w-0 text-sm text-left text-muted-foreground select-none",
+    children: [conv4Icon, conv4Machine],
+  });
+  const conv4Row = makeNode("div", {
+    attrs: { "data-testid": "conversation-row-sidebar" },
+    children: [conv4Sub],
+  });
+
+  const body = makeNode("body", {
+    children: [
+      localHeader,
+      fallbackLocalHeader,
+      cloudHeader,
+      conv1Row,
+      conv2Row,
+      conv3Row,
+      conv4Row,
+    ],
+  });
+  const headChildren = [];
+  const context = {
+    __AGPA_NATIVE_WORKAROUNDS__: true,
+    NodeFilter: { SHOW_TEXT: 4 },
+    document: {
+      head: {
+        append(el) {
+          el.isConnected = true;
+          headChildren.push(el);
+        },
+      },
+      body,
+      documentElement: { nodeType: 1 },
+      createElement: (tag) => {
+        const el = makeNode(tag);
+        el.remove = () => {
+          el.isConnected = false;
+          const idx = headChildren.indexOf(el);
+          if (idx >= 0) headChildren.splice(idx, 1);
+        };
+        return el;
+      },
+      querySelector: () => null,
+      createTreeWalker: () => ({ nextNode: () => null }),
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    window: { addEventListener() {}, removeEventListener() {} },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    requestAnimationFrame: (fn) => setTimeout(fn, 0),
+    cancelAnimationFrame: clearTimeout,
+    setTimeout,
+    clearTimeout,
+    queueMicrotask,
+  };
+  context.globalThis = context;
+  vm.createContext(context);
+  vm.runInContext(script, context);
+
+  // CSS rules hide local project machine & restore full project name width
+  const styleText = headChildren[0].textContent;
+  assert.match(
+    styleText,
+    /\[data-testid="project-header"\]\[data-location-id="local"\]\s+\[data-testid="project-header-machine"\]/,
+  );
+  assert.match(styleText, /max-width:\s*none\s*!important/);
+  assert.match(styleText, /flex-shrink:\s*1\s*!important/);
+
+  // Fallback header without data-location-id gets tagged; cloud header stays untouched
+  assert.equal(localHeader.hasAttribute("data-agpa-local-project-header"), false);
+  assert.equal(fallbackLocalHeader.getAttribute("data-agpa-local-project-header"), "true");
+  assert.equal(cloudHeader.hasAttribute("data-agpa-local-project-header"), false);
+
+  // Standalone local conversation hides entire subtitle row
+  assert.equal(conv1Machine.getAttribute("data-agpa-local-machine-hidden"), "true");
+  assert.equal(conv1Sub.getAttribute("data-agpa-local-subtitle-hidden"), "true");
+
+  // Mixed worktree + local machine hides only separator and machine, preserving branch
+  assert.equal(conv2Branch.hasAttribute("data-agpa-local-machine-hidden"), false);
+  assert.equal(conv2Sep.getAttribute("data-agpa-local-machine-hidden"), "true");
+  assert.equal(conv2Machine.getAttribute("data-agpa-local-machine-hidden"), "true");
+  assert.equal(conv2Sub.hasAttribute("data-agpa-local-subtitle-hidden"), false);
+
+  // Custom local machine alias detected from local project header is hidden too
+  assert.equal(conv3Machine.getAttribute("data-agpa-local-machine-hidden"), "true");
+  assert.equal(conv3Sub.getAttribute("data-agpa-local-subtitle-hidden"), "true");
+
+  // Cloud conversation remains completely untouched
+  assert.equal(conv4Machine.hasAttribute("data-agpa-local-machine-hidden"), false);
+  assert.equal(conv4Sub.hasAttribute("data-agpa-local-subtitle-hidden"), false);
+
+  // Virtualized DOM reuse: conv1 recycled to a remote SSH host immediately restores visibility
+  conv1Machine.textContent = "mac-mini";
+  context.__AGNativeWorkarounds.scanLocalLocationLabels();
+  assert.equal(conv1Machine.hasAttribute("data-agpa-local-machine-hidden"), false);
+  assert.equal(conv1Sub.hasAttribute("data-agpa-local-subtitle-hidden"), false);
+
+  // Disabling workarounds cleans up all hidden markers and style
+  context.__AGNativeWorkarounds.setEnabled(false);
+  assert.equal(conv2Machine.hasAttribute("data-agpa-local-machine-hidden"), false);
+  assert.equal(conv2Sep.hasAttribute("data-agpa-local-machine-hidden"), false);
+  assert.equal(conv3Sub.hasAttribute("data-agpa-local-subtitle-hidden"), false);
+  assert.equal(fallbackLocalHeader.hasAttribute("data-agpa-local-project-header"), false);
+  assert.equal(headChildren.length, 0);
+
+  context.__AGNativeWorkarounds.destroy();
+});
+
+test("REQ-006: global battery power-save mode degrades blur, toggles native .no-animations safely, adapts background polling, and preserves host classes on restore", () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../common/native-workarounds.js"),
+    "utf8",
+  );
+  const headChildren = [];
+  const rootAttrs = new Map();
+  const rootClasses = new Set();
+  const makeEl = (tag) => ({
+    tagName: tag.toUpperCase(),
+    id: "",
+    textContent: "",
+    isConnected: false,
+    remove() {
+      const idx = headChildren.indexOf(this);
+      if (idx >= 0) headChildren.splice(idx, 1);
+      this.isConnected = false;
+    },
+  });
+  const documentElement = {
+    setAttribute: (k, v) => rootAttrs.set(k, String(v)),
+    getAttribute: (k) => (rootAttrs.has(k) ? rootAttrs.get(k) : null),
+    removeAttribute: (k) => rootAttrs.delete(k),
+    classList: {
+      add: (c) => rootClasses.add(c),
+      remove: (c) => rootClasses.delete(c),
+      contains: (c) => rootClasses.has(c),
+    },
+  };
+  const doc = {
+    documentElement,
+    head: {
+      append(el) {
+        el.isConnected = true;
+        headChildren.push(el);
+      },
+    },
+    body: {
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    createElement: makeEl,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const win = {
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const context = {
+    document: doc,
+    window: win,
+    setTimeout,
+    clearTimeout,
+    __AGPA_NATIVE_WORKAROUNDS__: false,
+    __AGPA_NATIVE_FUNCTIONAL_WORKAROUNDS__: false,
+    __AGPA_BATTERY_POWER_SAVE__: true,
+    __AGPA_POWER_STATE__: { onBattery: true, hasBattery: true, source: "test" },
+  };
+  context.globalThis = context;
+  vm.createContext(context);
+  vm.runInContext(source, context);
+
+  // Active on battery even when nativeWorkarounds is disabled
+  const st1 = context.__AGNativeWorkarounds.status();
+  assert.equal(st1.globalPowerSaveActive, true);
+  assert.equal(st1.powerSaveStyleInstalled, true);
+  assert.equal(documentElement.getAttribute("data-agpa-battery-power-save"), "true");
+  assert.equal(rootClasses.has("no-animations"), true);
+
+  const psStyle = headChildren.find((el) => el.id === "agpa-battery-power-save-styles");
+  assert.ok(psStyle);
+  assert.match(psStyle.textContent, /\.surface-glass/);
+  assert.match(psStyle.textContent, /\.surface-composer > \.surface-composer-card/);
+  assert.match(psStyle.textContent, /backdrop-filter:\s*none\s*!important/);
+  assert.match(psStyle.textContent, /\.animate-shimmer-text/);
+  assert.match(psStyle.textContent, /@keyframes agpa-battery-dot-step/);
+  assert.match(psStyle.textContent, /\[data-testid="status-loading-spinner"\] > \[data-agent-state-dot\]:nth-child\(2\)/);
+  assert.match(psStyle.textContent, /animation:\s*agpa-battery-dot-step 1\.8s steps\(1, end\) infinite !important/);
+  assert.match(psStyle.textContent, /@keyframes agpa-battery-ellipsis-step/);
+  assert.match(psStyle.textContent, /\.animate-shimmer-text::after/);
+  assert.match(psStyle.textContent, /animation:\s*agpa-battery-ellipsis-step 1\.8s steps\(1, end\) infinite !important/);
+  assert.match(psStyle.textContent, /\.animate-pulse/);
+  assert.doesNotMatch(psStyle.textContent, /\.animate-spin/);
+
+  // Switching to AC power rolls back cleanly
+  context.__AGNativeWorkarounds.setPowerState({ onBattery: false, hasBattery: true, source: "test" });
+  assert.equal(context.__AGNativeWorkarounds.status().globalPowerSaveActive, false);
+  assert.equal(documentElement.getAttribute("data-agpa-battery-power-save"), null);
+  assert.equal(rootClasses.has("no-animations"), false);
+  assert.equal(headChildren.length, 0);
+
+  // If host already set .no-animations before entering battery mode, exiting must NOT remove it
+  rootClasses.add("no-animations");
+  context.__AGNativeWorkarounds.setPowerState({ onBattery: true, hasBattery: true, source: "test" });
+  assert.equal(documentElement.getAttribute("data-agpa-battery-power-save"), "true");
+  context.__AGNativeWorkarounds.setPowerSaveEnabled(false);
+  assert.equal(documentElement.getAttribute("data-agpa-battery-power-save"), null);
+  assert.equal(rootClasses.has("no-animations"), true);
+  assert.equal(headChildren.length, 0);
+
+  context.__AGNativeWorkarounds.destroy();
+
+  // Verify C (adaptive polling & right-panel blur degradation) + reuse of original 33ms snow throttle
+  assert.match(source, /BATTERY_SNOW_FRAME_MS = 33/);
+  const daemonSrc = fs.readFileSync(path.join(__dirname, "../common/daemon.cjs"), "utf8");
+  const rightPanelSrc = fs.readFileSync(path.join(__dirname, "../common/right-panel-ui.js"), "utf8");
+  const teamworkSrc = fs.readFileSync(path.join(__dirname, "../common/teamwork-badge.js"), "utf8");
+  const budgetSrc = fs.readFileSync(path.join(__dirname, "../common/context-budget.js"), "utf8");
+  assert.match(daemonSrc, /PET_POLL_BATTERY_IDLE_MS = 2800/);
+  assert.match(daemonSrc, /computePetPollDelayMs/);
+  assert.match(daemonSrc, /desktopPet\?\.nudgePoll\?\.\(\)/);
+  assert.match(rightPanelSrc, /:root\[data-agpa-battery-power-save="true"\]/);
+  assert.match(teamworkSrc, /data-agpa-battery-power-save/);
+  assert.match(budgetSrc, /data-agpa-battery-power-save/);
 });

@@ -189,9 +189,10 @@ test("mixed setting rows inherit inner native row padding, avoid double dividers
     ),
   );
 
-  const batteryRow = page.locator("[data-agpa-battery-power-setting]");
   const contextRow = page.locator("[data-agpa-context-override-setting]");
-  await expect(batteryRow).toBeVisible();
+  await expect(page.locator("[data-agpa-battery-power-setting]")).toHaveCount(
+    0,
+  );
   await expect(contextRow).toBeVisible();
 
   const metrics = await page.evaluate(() => {
@@ -200,15 +201,6 @@ test("mixed setting rows inherit inner native row padding, avoid double dividers
       "[data-testid=seasonal-touches-setting-row]",
     );
     const seasonalInner = seasonalWrapper.querySelector(".native-inner-row");
-    const seasonalLabel = seasonalWrapper.querySelector(
-      ".native-label-seasonal",
-    );
-    const seasonalSwitch = seasonalWrapper.querySelector("[role=switch]");
-    const batteryRowEl = document.querySelector(
-      "[data-agpa-battery-power-setting]",
-    );
-    const batteryTitle = batteryRowEl.querySelector(".agpa-native-row-title");
-    const batteryInput = batteryRowEl.querySelector("input");
 
     const contextWrapper = document.querySelector(
       "[data-setting-id=context-quota]",
@@ -234,14 +226,6 @@ test("mixed setting rows inherit inner native row padding, avoid double dividers
         bottom: getComputedStyle(seasonalInner).paddingBottom,
         left: getComputedStyle(seasonalInner).paddingLeft,
       },
-      batteryPad: {
-        top: getComputedStyle(batteryRowEl).paddingTop,
-        right: getComputedStyle(batteryRowEl).paddingRight,
-        bottom: getComputedStyle(batteryRowEl).paddingBottom,
-        left: getComputedStyle(batteryRowEl).paddingLeft,
-        borderTopWidth: getComputedStyle(batteryRowEl).borderTopWidth,
-        inDivideY: batteryRowEl.hasAttribute("data-agpa-in-divide-y"),
-      },
       contextPad: {
         top: getComputedStyle(contextRowEl).paddingTop,
         right: getComputedStyle(contextRowEl).paddingRight,
@@ -251,14 +235,6 @@ test("mixed setting rows inherit inner native row padding, avoid double dividers
         inDivideY: contextRowEl.hasAttribute("data-agpa-in-divide-y"),
       },
       alignment: {
-        batteryLeftDelta: Math.abs(
-          batteryTitle.getBoundingClientRect().left -
-            seasonalLabel.getBoundingClientRect().left,
-        ),
-        batteryRightDelta: Math.abs(
-          batteryInput.getBoundingClientRect().right -
-            seasonalSwitch.getBoundingClientRect().right,
-        ),
         contextLeftDelta: Math.abs(
           contextTitle.getBoundingClientRect().left -
             contextLabel.getBoundingClientRect().left,
@@ -293,12 +269,6 @@ test("mixed setting rows inherit inner native row padding, avoid double dividers
   });
 
   expect(metrics.wrapperPadLeft).toBe("0px");
-  expect(metrics.batteryPad.top).toBe(metrics.nativePad.top);
-  expect(metrics.batteryPad.right).toBe(metrics.nativePad.right);
-  expect(metrics.batteryPad.bottom).toBe(metrics.nativePad.bottom);
-  expect(metrics.batteryPad.left).toBe(metrics.nativePad.left);
-  expect(metrics.batteryPad.inDivideY).toBe(true);
-  expect(metrics.batteryPad.borderTopWidth).toBe("0px");
 
   expect(metrics.contextPad.top).toBe(metrics.nativePad.top);
   expect(metrics.contextPad.right).toBe(metrics.nativePad.right);
@@ -307,8 +277,6 @@ test("mixed setting rows inherit inner native row padding, avoid double dividers
   expect(metrics.contextPad.inDivideY).toBe(true);
   expect(metrics.contextPad.borderTopWidth).toBe("0px");
 
-  expect(metrics.alignment.batteryLeftDelta).toBeLessThanOrEqual(1);
-  expect(metrics.alignment.batteryRightDelta).toBeLessThanOrEqual(1);
   expect(metrics.alignment.contextLeftDelta).toBeLessThanOrEqual(1);
   expect(metrics.alignment.contextRightDelta).toBeLessThanOrEqual(1);
 
@@ -507,7 +475,7 @@ test("Plugin settings tab groups updates, Gemini, extensions, and fixes while St
   });
   expect(homeAfterContext).toBe(true);
 
-  // 3. Dedicated Plugin nav item opens Plugin page with all 4 grouped cards in order
+  // 3. Dedicated Plugin nav item opens Plugin page with all 5 grouped cards in order
   const pluginNav = page.locator("[data-agpa-plugin-nav=plugin]");
   await expect(pluginNav).toBeVisible();
   await pluginNav.click();
@@ -525,6 +493,7 @@ test("Plugin settings tab groups updates, Gemini, extensions, and fixes while St
           "data-agpa-plugin-updates",
           "data-agpa-gemini-settings",
           "data-agpa-extensions-settings",
+          "data-agpa-battery-power-setting",
           "data-agpa-compatibility-settings",
         ].find((attr) => el.hasAttribute(attr)),
       );
@@ -533,6 +502,7 @@ test("Plugin settings tab groups updates, Gemini, extensions, and fixes while St
     "data-agpa-plugin-updates",
     "data-agpa-gemini-settings",
     "data-agpa-extensions-settings",
+    "data-agpa-battery-power-setting",
     "data-agpa-compatibility-settings",
   ]);
   await expect(pluginPage.locator("[data-agpa-gemini-prewarm]")).toBeVisible();
@@ -566,6 +536,9 @@ test("Plugin settings tab groups updates, Gemini, extensions, and fixes while St
   expect(limitCalls).toEqual([0, -1]);
   await expect(
     pluginPage.locator("[data-agpa-flow-image-enabled]"),
+  ).toBeVisible();
+  await expect(
+    pluginPage.locator("[data-agpa-battery-power-save]"),
   ).toBeVisible();
   await expect(
     pluginPage.locator("[data-agpa-native-workarounds]"),
@@ -757,4 +730,172 @@ test("plugin settings controls and standalone pages inherit native font stack an
   expect(typography.selectSize).toBe("13px");
   expect(typography.selectWeight).toBe("600");
   expect(typography.updateBtnSize).toBe("13px");
+  const pluginPage = page.locator("[data-agpa-plugin-page=plugin]");
+  await expect(pluginPage.locator("[data-agpa-experimental-badge]")).toHaveText(
+    "Experimental",
+  );
+  await expect(
+    pluginPage.locator("[data-agpa-gemini-fusion-note]"),
+  ).toContainText("Gemini web updates frequently");
+});
+
+test("desktop pet appearance and power mode use icon dropdown selects instead of horizontal radiogroups", async ({
+  page,
+}) => {
+  const i18nSource = fs.readFileSync(
+    path.join(__dirname, "../../common/i18n.js"),
+    "utf8",
+  );
+  const locales = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../../common/locales.json"), "utf8"),
+  );
+  const settingsNavSource = fs.readFileSync(
+    path.join(__dirname, "../../common/settings-navigation.js"),
+    "utf8",
+  );
+  const appSettingsSource = fs.readFileSync(
+    path.join(__dirname, "../../common/app-settings.js"),
+    "utf8",
+  );
+
+  await page.route("https://native.test/", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html>
+    <html>
+      <head>
+        <style>
+          .shell { position: relative; display: flex; width: 900px; height: 640px; }
+          .nav { width: 220px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+          .main { position: relative; flex: 1; }
+          .flex.w-full.h-full.overflow-auto.min-h-0 { width: 100%; height: 100%; overflow: auto; }
+          .p-6 { padding: 24px; }
+        </style>
+      </head>
+      <body>
+        <div role="dialog" class="shell">
+          <div class="nav">
+            <div><button data-testid="settings-nav-item-App" class="bg-sidebar-secondary"><span>Application</span></button></div>
+          </div>
+          <div class="main">
+            <div class="flex w-full h-full overflow-auto min-h-0">
+              <div class="p-6">
+                <h2>Application</h2>
+                <div class="agy-card"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </body>
+    </html>`,
+    }),
+  );
+  await page.goto("https://native.test/");
+
+  await page.evaluate(
+    ({ i18nSource, locales, settingsNavSource, appSettingsSource }) => {
+      window.__AGPA_TRANSLATIONS__ = locales;
+      window.__AGPA_LANGUAGE__ = "zh";
+      eval(i18nSource);
+      let currentState = {
+        taskbarIcon: "antigravity",
+        startupView: "antigravity",
+        autostart: false,
+        autostartSupported: true,
+        desktopIconAvailable: true,
+        language: "zh",
+        desktopPet: { enabled: true, pet: "prism", powerMode: "auto" },
+        desktopPetStatus: {
+          supported: true,
+          installed: true,
+          running: true,
+          mode: "2d",
+        },
+      };
+      window.__AGPA_APP_SETTINGS__ = structuredClone(currentState);
+      window.__AGPA_PATCH_STATUS__ = {
+        version: "1.28.14",
+        state: "compatible",
+      };
+      window.__AGPA_APP_ICON_ASSETS__ = {
+        antigravity: "data:image/svg+xml,<svg/>",
+        gemini: "data:image/svg+xml,<svg/>",
+      };
+      window.__petActions = [];
+      window.__agpaAppSettings = (raw) => {
+        const req = JSON.parse(raw);
+        if (req.action.startsWith("setDesktopPet")) {
+          window.__petActions.push({ action: req.action, value: req.value });
+        }
+        const next = structuredClone(currentState);
+        if (req.action === "setDesktopPetStyle")
+          next.desktopPet.pet = req.value;
+        if (req.action === "setDesktopPetPowerMode")
+          next.desktopPet.powerMode = req.value;
+        currentState = next;
+        setTimeout(() => {
+          window.__AGAppSettings?.onSaved(req.requestId, true, "", next);
+        }, 0);
+      };
+      eval(settingsNavSource);
+      eval(appSettingsSource);
+      window.__AGSettingsNavigation?.open?.("pet");
+    },
+    { i18nSource, locales, settingsNavSource, appSettingsSource },
+  );
+
+  const petPage = page.locator("[data-agpa-plugin-page=pet]");
+  await expect(petPage).toBeVisible();
+  await expect(petPage.locator("[role=radiogroup]")).toHaveCount(0);
+
+  const styleTrigger = petPage.locator("[data-agpa-pet-style-select]");
+  const powerTrigger = petPage.locator("[data-agpa-pet-power-select]");
+  await expect(styleTrigger).toHaveAttribute("role", "combobox");
+  await expect(styleTrigger).toHaveAttribute("data-value", "prism");
+  await expect(styleTrigger).toContainText("反重力拱");
+  await expect(powerTrigger).toHaveAttribute("role", "combobox");
+  await expect(powerTrigger).toHaveAttribute("data-value", "auto");
+  await expect(powerTrigger).toContainText("跟随系统");
+
+  // Verify no duplicate SVG defs IDs across trigger and listbox options
+  const duplicateIds = await page.evaluate(() => {
+    const ids = [...document.querySelectorAll("svg [id]")].map((el) => el.id);
+    return ids.length - new Set(ids).size;
+  });
+  expect(duplicateIds).toBe(0);
+
+  // Open pet character dropdown and verify option order: Prism -> Gemini Spark -> Ferro -> Mobius
+  await styleTrigger.click();
+  await expect(styleTrigger).toHaveAttribute("aria-expanded", "true");
+  const styleOrder = await petPage
+    .locator("[role=option][data-agpa-pet-style]")
+    .evaluateAll((els) =>
+      els.map((el) => el.getAttribute("data-agpa-pet-style")),
+    );
+  expect(styleOrder).toEqual(["prism", "gemini", "ferro", "mobius"]);
+  const geminiOption = petPage.locator(
+    '[role=option][data-agpa-pet-style="gemini"]',
+  );
+  await expect(geminiOption).toBeVisible();
+  await geminiOption.click();
+  await expect(styleTrigger).toHaveAttribute("aria-expanded", "false");
+  await expect(styleTrigger).toHaveAttribute("data-value", "gemini");
+  await expect(styleTrigger).toContainText("双子星芒");
+
+  // Wait for first save round-trip to complete, then use keyboard navigation on power mode dropdown
+  await expect(powerTrigger).toBeEnabled();
+  await powerTrigger.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(powerTrigger).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(powerTrigger).toHaveAttribute("aria-expanded", "false");
+  await expect(powerTrigger).toHaveAttribute("data-value", "ac");
+  await expect(powerTrigger).toContainText("外接3D");
+
+  const actions = await page.evaluate(() => window.__petActions);
+  expect(actions).toEqual([
+    { action: "setDesktopPetStyle", value: "gemini" },
+    { action: "setDesktopPetPowerMode", value: "ac" },
+  ]);
 });

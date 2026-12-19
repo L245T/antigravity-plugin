@@ -19,8 +19,11 @@
 #include <d3dcompiler.h>
 #include <dcomp.h>
 #include <d2d1_1.h>
+#include <d2d1helper.h>
 #include <dwrite.h>
+#if defined(_MSC_VER)
 #include <wrl/client.h>
+#endif
 
 #include "../pet-common/geometry.hpp"
 #include "../pet-common/state.hpp"
@@ -28,12 +31,16 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <string>
 #include <thread>
 #include <vector>
 
+#if defined(_MSC_VER)
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "d3dcompiler.lib")
@@ -42,17 +49,66 @@
 #pragma comment(lib, "dwrite.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
-
 using Microsoft::WRL::ComPtr;
+#else
+template <typename T>
+class ComPtr {
+    T* ptr_ = nullptr;
+public:
+    ComPtr() = default;
+    ComPtr(std::nullptr_t) : ptr_(nullptr) {}
+    ComPtr(const ComPtr& o) : ptr_(o.ptr_) { if (ptr_) ptr_->AddRef(); }
+    ComPtr(ComPtr&& o) noexcept : ptr_(o.ptr_) { o.ptr_ = nullptr; }
+    ~ComPtr() { Reset(); }
+    ComPtr& operator=(const ComPtr& o) {
+        if (this != std::addressof(o)) {
+            if (o.ptr_) o.ptr_->AddRef();
+            if (ptr_) ptr_->Release();
+            ptr_ = o.ptr_;
+        }
+        return *this;
+    }
+    ComPtr& operator=(ComPtr&& o) noexcept {
+        if (this != std::addressof(o)) {
+            if (ptr_) ptr_->Release();
+            ptr_ = o.ptr_;
+            o.ptr_ = nullptr;
+        }
+        return *this;
+    }
+    void Reset() {
+        if (ptr_) { ptr_->Release(); ptr_ = nullptr; }
+    }
+    T* Get() const { return ptr_; }
+    T** GetAddressOf() { return &ptr_; }
+    T** ReleaseAndGetAddressOf() { Reset(); return &ptr_; }
+    T** operator&() { Reset(); return &ptr_; }
+    T* operator->() const { return ptr_; }
+    explicit operator bool() const { return ptr_ != nullptr; }
+    template <typename U>
+    HRESULT As(ComPtr<U>* out) const {
+        if (!ptr_) { out->Reset(); return E_POINTER; }
+        return ptr_->QueryInterface(__uuidof(U), reinterpret_cast<void**>(out->ReleaseAndGetAddressOf()));
+    }
+    template <typename U>
+    HRESULT As(U** out) const {
+        if (!out) return E_POINTER;
+        *out = nullptr;
+        if (!ptr_) return E_POINTER;
+        return ptr_->QueryInterface(__uuidof(U), reinterpret_cast<void**>(out));
+    }
+};
+#endif
 using namespace agpet;
 
 static constexpr UINT WM_APP_IPC = WM_APP + 1;
 static constexpr UINT_PTR TIMER_FRAME = 1;
+static constexpr UINT_PTR TIMER_FULLSCREEN = 2;
 static constexpr float PET_CENTER_NDC_Y = -0.15f;
 
 // Right-click menu command IDs (production user controls only; agent runtime state comes strictly from host IPC)
 enum MenuCmd : UINT {
-    ID_PET_PRISM = 1001, ID_PET_FERRO, ID_PET_MOBIUS,
+    ID_PET_PRISM = 1001, ID_PET_FERRO, ID_PET_MOBIUS, ID_PET_GEMINI,
     ID_SZ_0 = 1040, ID_SZ_1, ID_SZ_2,
     ID_POWER_AUTO = 1045, ID_POWER_3D, ID_POWER_2D,
     ID_TOGGLE_POWER = 1050, ID_FLIP_ANGLE, ID_OPEN_HOST, ID_QUIT
@@ -73,15 +129,42 @@ struct GpuMesh {
 static std::wstring utf8_to_wide(const std::string& s) {
     if (s.empty()) return {};
     int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), nullptr, 0);
+    if (len <= 0) return {};
     std::wstring out(len, L'\0');
     MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), out.data(), len);
     return out;
+}
+
+static std::string wide_to_utf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    int len = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    if (len <= 0) return {};
+    std::string out(len, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), out.data(), len, nullptr, nullptr);
+    return out;
+}
+
+static PetLocale detect_win_locale() {
+    LANGID lang = GetUserDefaultUILanguage();
+    WORD primary = PRIMARYLANGID(lang);
+    WORD sub = SUBLANGID(lang);
+    if (primary == LANG_CHINESE) {
+        if (sub == SUBLANG_CHINESE_TRADITIONAL || sub == SUBLANG_CHINESE_HONGKONG || sub == SUBLANG_CHINESE_MACAU) {
+            return PetLocale::ZhHant;
+        }
+        return PetLocale::ZhHans;
+    }
+    return PetLocale::En;
 }
 
 static bool detect_win_on_battery() {
     SYSTEM_POWER_STATUS sps{};
     if (!GetSystemPowerStatus(&sps)) return false;
     return sps.ACLineStatus == 0 && (sps.BatteryFlag & 128) == 0;
+}
+
+static PowerTier detect_win_power_tier() {
+    return detect_win_on_battery() ? PowerTier::Battery : PowerTier::Ac;
 }
 
 static bool detect_win_dark_mode() {
@@ -110,16 +193,46 @@ static void activate_antigravity_win() {
     }, 0);
 }
 
+static bool detect_win_fullscreen_on_pet_monitor(HWND self_hwnd) {
+    HWND fg = GetForegroundWindow();
+    if (!fg || fg == self_hwnd || !IsWindowVisible(fg) || IsIconic(fg)) return false;
+    wchar_t cls[64]{};
+    if (GetClassNameW(fg, cls, 64) > 0) {
+        if (wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"WorkerW") == 0 ||
+            wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0) {
+            return false;
+        }
+    }
+    HMONITOR pet_mon = MonitorFromWindow(self_hwnd, MONITOR_DEFAULTTONEAREST);
+    HMONITOR fg_mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+    if (!pet_mon || pet_mon != fg_mon) return false;
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(pet_mon, &mi)) return false;
+    RECT wr{};
+    if (!GetWindowRect(fg, &wr)) return false;
+    return wr.left <= mi.rcMonitor.left + 2 &&
+           wr.top <= mi.rcMonitor.top + 2 &&
+           wr.right >= mi.rcMonitor.right - 2 &&
+           wr.bottom >= mi.rcMonitor.bottom - 2;
+}
+
 struct WinPetApp {
     HWND hwnd = nullptr;
     PetAppState state;
     UINT dpi = 96;
     int px_w = 118, px_h = 134;
     bool animating = false;
+    UINT last_timer_ms = 0;
+    bool device_lost = false;
+    bool hidden_for_fullscreen = false;
     std::chrono::steady_clock::time_point last_frame = std::chrono::steady_clock::now();
 
-    // Drag / click tracking
+    // Drag / click / window-whip tracking
     bool left_down = false, right_down = false, right_dragged = false;
+    bool tracking_mouse = false;
+    bool has_last_win_pos = false;
+    int last_win_x = 0, last_win_y = 0;
     POINT down_pt{}, last_pt{};
     ULONGLONG last_click_ms = 0;
 
@@ -140,8 +253,8 @@ struct WinPetApp {
     ComPtr<ID3D11RasterizerState> rs_none_ccw;
     ComPtr<ID3D11RasterizerState> rs_back_ccw;
 
-    ComPtr<ID3D11VertexShader> vs_prism, vs_ferro, vs_mobius, vs_full, vs_orb, vs_bub;
-    ComPtr<ID3D11PixelShader> ps_prism, ps_ferro, ps_mobius, ps_amb, ps_orb, ps_bub, ps_pix;
+    ComPtr<ID3D11VertexShader> vs_prism, vs_ferro, vs_mobius, vs_gemini, vs_full, vs_orb, vs_bub;
+    ComPtr<ID3D11PixelShader> ps_prism, ps_ferro, ps_mobius, ps_gemini, ps_amb, ps_orb, ps_bub, ps_pix;
     ComPtr<ID3D11InputLayout> mesh_il, orb_il;
     ComPtr<ID3D11Buffer> pet_cb, amb_cb, bub_cb, pix_cb, orb_vb;
     ComPtr<ID3D11SamplerState> bub_sampler;
@@ -159,34 +272,40 @@ struct WinPetApp {
     bool init_d3d() {
         UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
         D3D_FEATURE_LEVEL fl{};
-        if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0,
-                                     D3D11_SDK_VERSION, &dev, &fl, &ctx))) {
+        HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0,
+                                       D3D11_SDK_VERSION, &dev, &fl, &ctx);
+        if (FAILED(hr)) {
+            // Fallback to WARP software rasterizer on headless / RDP / legacy GPU hosts
+            hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, nullptr, 0,
+                                   D3D11_SDK_VERSION, &dev, &fl, &ctx);
+        }
+        if (FAILED(hr) || !dev || !ctx) {
             return false;
         }
 
         ComPtr<IDXGIDevice> dxgi_dev;
         ComPtr<IDXGIAdapter> adapter;
         ComPtr<IDXGIFactory2> factory;
-        dev.As(&dxgi_dev);
-        dxgi_dev->GetAdapter(&adapter);
-        adapter->GetParent(IID_PPV_ARGS(&factory));
+        if (FAILED(dev.As(&dxgi_dev)) || !dxgi_dev) return false;
+        if (FAILED(dxgi_dev->GetAdapter(&adapter)) || !adapter) return false;
+        if (FAILED(adapter->GetParent(IID_PPV_ARGS(&factory))) || !factory) return false;
 
         DXGI_SWAP_CHAIN_DESC1 scd{};
-        scd.Width = px_w;
-        scd.Height = px_h;
+        scd.Width = std::max(1, px_w);
+        scd.Height = std::max(1, px_h);
         scd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         scd.SampleDesc.Count = 1;
         scd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         scd.BufferCount = 2;
         scd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
         scd.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
-        if (FAILED(factory->CreateSwapChainForComposition(dev.Get(), &scd, nullptr, &swapchain))) {
+        if (FAILED(factory->CreateSwapChainForComposition(dev.Get(), &scd, nullptr, &swapchain)) || !swapchain) {
             return false;
         }
 
-        if (FAILED(DCompositionCreateDevice(dxgi_dev.Get(), IID_PPV_ARGS(&dcomp_dev)))) return false;
-        if (FAILED(dcomp_dev->CreateTargetForHwnd(hwnd, TRUE, &dcomp_target))) return false;
-        if (FAILED(dcomp_dev->CreateVisual(&dcomp_visual))) return false;
+        if (FAILED(DCompositionCreateDevice(dxgi_dev.Get(), IID_PPV_ARGS(&dcomp_dev))) || !dcomp_dev) return false;
+        if (FAILED(dcomp_dev->CreateTargetForHwnd(hwnd, TRUE, &dcomp_target)) || !dcomp_target) return false;
+        if (FAILED(dcomp_dev->CreateVisual(&dcomp_visual)) || !dcomp_visual) return false;
         dcomp_visual->SetContent(swapchain.Get());
         dcomp_target->SetRoot(dcomp_visual.Get());
         dcomp_dev->Commit();
@@ -196,8 +315,7 @@ struct WinPetApp {
                             reinterpret_cast<IUnknown**>(dwrite_factory.GetAddressOf()));
 
         if (!create_pipelines()) return false;
-        recreate_targets();
-        return true;
+        return recreate_targets();
     }
 
     ComPtr<ID3DBlob> compile_hlsl(const char* entry, const char* target) {
@@ -218,6 +336,8 @@ struct WinPetApp {
         auto b_psf = compile_hlsl("ps_ferro", "ps_5_0");
         auto b_vsm = compile_hlsl("vs_mobius", "vs_5_0");
         auto b_psm = compile_hlsl("ps_mobius", "ps_5_0");
+        auto b_vsg = compile_hlsl("vs_gemini", "vs_5_0");
+        auto b_psg = compile_hlsl("ps_gemini", "ps_5_0");
         auto b_vsfull = compile_hlsl("vs_fullscreen", "vs_5_0");
         auto b_psamb = compile_hlsl("ps_ambient", "ps_5_0");
         auto b_vso = compile_hlsl("vs_orbiter", "vs_5_0");
@@ -225,7 +345,7 @@ struct WinPetApp {
         auto b_vsb = compile_hlsl("vs_bubble", "vs_5_0");
         auto b_psb = compile_hlsl("ps_bubble", "ps_5_0");
         auto b_pspix = compile_hlsl("ps_pixel2d", "ps_5_0");
-        if (!b_vsp || !b_psp || !b_vsf || !b_psf || !b_vsm || !b_psm ||
+        if (!b_vsp || !b_psp || !b_vsf || !b_psf || !b_vsm || !b_psm || !b_vsg || !b_psg ||
             !b_vsfull || !b_psamb || !b_vso || !b_pso || !b_vsb || !b_psb || !b_pspix) return false;
 
         dev->CreateVertexShader(b_vsp->GetBufferPointer(), b_vsp->GetBufferSize(), nullptr, &vs_prism);
@@ -234,6 +354,8 @@ struct WinPetApp {
         dev->CreatePixelShader(b_psf->GetBufferPointer(), b_psf->GetBufferSize(), nullptr, &ps_ferro);
         dev->CreateVertexShader(b_vsm->GetBufferPointer(), b_vsm->GetBufferSize(), nullptr, &vs_mobius);
         dev->CreatePixelShader(b_psm->GetBufferPointer(), b_psm->GetBufferSize(), nullptr, &ps_mobius);
+        dev->CreateVertexShader(b_vsg->GetBufferPointer(), b_vsg->GetBufferSize(), nullptr, &vs_gemini);
+        dev->CreatePixelShader(b_psg->GetBufferPointer(), b_psg->GetBufferSize(), nullptr, &ps_gemini);
         dev->CreateVertexShader(b_vsfull->GetBufferPointer(), b_vsfull->GetBufferSize(), nullptr, &vs_full);
         dev->CreatePixelShader(b_psamb->GetBufferPointer(), b_psamb->GetBufferSize(), nullptr, &ps_amb);
         dev->CreateVertexShader(b_vso->GetBufferPointer(), b_vso->GetBufferSize(), nullptr, &vs_orb);
@@ -315,27 +437,33 @@ struct WinPetApp {
         return true;
     }
 
-    void recreate_targets() {
+    bool recreate_targets() {
+        if (!dev || !swapchain || px_w <= 0 || px_h <= 0) return false;
         msaa_rtv.Reset();
         msaa_tex.Reset();
         depth_dsv.Reset();
-        swapchain->ResizeBuffers(2, px_w, px_h, DXGI_FORMAT_B8G8R8A8_UNORM, 0);
+        if (FAILED(swapchain->ResizeBuffers(2, static_cast<UINT>(px_w), static_cast<UINT>(px_h),
+                                            DXGI_FORMAT_B8G8R8A8_UNORM, 0))) {
+            return false;
+        }
 
         D3D11_TEXTURE2D_DESC td{};
-        td.Width = px_w; td.Height = px_h;
+        td.Width = static_cast<UINT>(px_w);
+        td.Height = static_cast<UINT>(px_h);
         td.MipLevels = 1; td.ArraySize = 1;
         td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         td.SampleDesc.Count = 4;
         td.Usage = D3D11_USAGE_DEFAULT;
         td.BindFlags = D3D11_BIND_RENDER_TARGET;
-        dev->CreateTexture2D(&td, nullptr, &msaa_tex);
-        dev->CreateRenderTargetView(msaa_tex.Get(), nullptr, &msaa_rtv);
+        if (FAILED(dev->CreateTexture2D(&td, nullptr, &msaa_tex)) || !msaa_tex) return false;
+        if (FAILED(dev->CreateRenderTargetView(msaa_tex.Get(), nullptr, &msaa_rtv)) || !msaa_rtv) return false;
 
         td.Format = DXGI_FORMAT_D32_FLOAT;
         td.BindFlags = D3D11_BIND_DEPTH_STENCIL;
         ComPtr<ID3D11Texture2D> dtex;
-        dev->CreateTexture2D(&td, nullptr, &dtex);
-        dev->CreateDepthStencilView(dtex.Get(), nullptr, &depth_dsv);
+        if (FAILED(dev->CreateTexture2D(&td, nullptr, &dtex)) || !dtex) return false;
+        if (FAILED(dev->CreateDepthStencilView(dtex.Get(), nullptr, &depth_dsv)) || !depth_dsv) return false;
+        return true;
     }
 
     const GpuMesh& get_mesh(PetId pet, bool hi) {
@@ -346,7 +474,8 @@ struct WinPetApp {
         MeshData md;
         if (pet == PetId::Prism) md = hi ? build_prism_mesh(44, 144) : build_prism_mesh(28, 96);
         else if (pet == PetId::Ferro) md = hi ? build_ferro_mesh(56, 72) : build_ferro_mesh(36, 48);
-        else md = hi ? build_mobius_mesh(168, 24, 24, 36) : build_mobius_mesh(108, 16, 18, 28);
+        else if (pet == PetId::Mobius) md = hi ? build_mobius_mesh(168, 24, 24, 36) : build_mobius_mesh(108, 16, 18, 28);
+        else md = hi ? build_gemini_mesh(34, 176) : build_gemini_mesh(22, 112);
 
         GpuMesh gm{};
         D3D11_BUFFER_DESC vbd{};
@@ -370,45 +499,58 @@ struct WinPetApp {
     void ensure_bubble_texture(const std::optional<BubbleSpec>& spec) {
         if (!spec) { cached_bubble.reset(); bub_srv.Reset(); return; }
         if (cached_bubble && *cached_bubble == *spec && bub_srv) return;
+        if (!dev || !d2d_factory || !dwrite_factory || px_w <= 0 || px_h <= 0) return;
         cached_bubble = spec;
 
         float scale = static_cast<float>(dpi) / 96.0f;
         std::wstring wtext = utf8_to_wide(spec->text);
         ComPtr<IDWriteTextFormat> fmt;
-        dwrite_factory->CreateTextFormat(
-            L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 10.5f * scale, L"zh-CN", &fmt);
+        if (FAILED(dwrite_factory->CreateTextFormat(
+                L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 10.5f * scale, L"zh-CN", &fmt)) || !fmt) {
+            return;
+        }
         fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        ComPtr<IDWriteInlineObject> ellipsis;
+        if (SUCCEEDED(dwrite_factory->CreateEllipsisTrimmingSign(fmt.Get(), &ellipsis)) && ellipsis) {
+            DWRITE_TRIMMING trimming{};
+            trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
+            fmt->SetTrimming(&trimming, ellipsis.Get());
+        }
 
         ComPtr<IDWriteTextLayout> layout;
-        float max_w = std::max(40.0f, static_cast<float>(px_w) - 16.0f * scale);
-        dwrite_factory->CreateTextLayout(wtext.c_str(), static_cast<UINT32>(wtext.size()), fmt.Get(), max_w, 36.0f * scale, &layout);
+        float pad_x = 9.0f * scale, pad_y = 4.5f * scale, margin = 4.0f * scale;
+        float max_w = std::max(40.0f, static_cast<float>(px_w) - (pad_x + margin) * 2.0f);
+        if (FAILED(dwrite_factory->CreateTextLayout(
+                wtext.c_str(), static_cast<UINT32>(wtext.size()), fmt.Get(), max_w, 36.0f * scale, &layout)) || !layout) {
+            return;
+        }
         DWRITE_TEXT_METRICS tm{};
         layout->GetMetrics(&tm);
 
-        float pad_x = 9.0f * scale, pad_y = 4.5f * scale, margin = 4.0f * scale;
-        int tw = std::min(px_w, static_cast<int>(std::ceil(tm.width + (pad_x + margin) * 2.0f)));
+        int tw = std::min(px_w, static_cast<int>(std::ceil(std::min(tm.width, max_w) + (pad_x + margin) * 2.0f)));
         int th = static_cast<int>(std::ceil(tm.height + (pad_y + margin) * 2.0f));
         bub_w = std::max(24, tw);
         bub_h = std::max(18, th);
 
         D3D11_TEXTURE2D_DESC td{};
-        td.Width = bub_w; td.Height = bub_h; td.MipLevels = 1; td.ArraySize = 1;
+        td.Width = static_cast<UINT>(bub_w); td.Height = static_cast<UINT>(bub_h); td.MipLevels = 1; td.ArraySize = 1;
         td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         td.SampleDesc.Count = 1;
         td.Usage = D3D11_USAGE_DEFAULT;
         td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
         ComPtr<ID3D11Texture2D> btex;
-        dev->CreateTexture2D(&td, nullptr, &btex);
+        if (FAILED(dev->CreateTexture2D(&td, nullptr, &btex)) || !btex) return;
 
         ComPtr<IDXGISurface> surf;
-        btex.As(&surf);
+        if (FAILED(btex.As(&surf)) || !surf) return;
         D2D1_RENDER_TARGET_PROPERTIES rtp = D2D1::RenderTargetProperties(
             D2D1_RENDER_TARGET_TYPE_DEFAULT,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
         ComPtr<ID2D1RenderTarget> rt;
-        d2d_factory->CreateDxgiSurfaceRenderTarget(surf.Get(), &rtp, &rt);
+        if (FAILED(d2d_factory->CreateDxgiSurfaceRenderTarget(surf.Get(), &rtp, &rt)) || !rt) return;
 
         auto rgba = [](float r, float g, float b, float a) { return D2D1::ColorF(r, g, b, a); };
         D2D1_COLOR_F bg = spec->dark ? rgba(0.09f, 0.11f, 0.15f, 0.95f) : rgba(1, 1, 1, 0.95f);
@@ -429,9 +571,11 @@ struct WinPetApp {
         }
 
         ComPtr<ID2D1SolidColorBrush> br_bg, br_bd, br_fg;
-        rt->CreateSolidColorBrush(bg, &br_bg);
-        rt->CreateSolidColorBrush(bd, &br_bd);
-        rt->CreateSolidColorBrush(fg, &br_fg);
+        if (FAILED(rt->CreateSolidColorBrush(bg, &br_bg)) ||
+            FAILED(rt->CreateSolidColorBrush(bd, &br_bd)) ||
+            FAILED(rt->CreateSolidColorBrush(fg, &br_fg))) {
+            return;
+        }
 
         rt->BeginDraw();
         rt->Clear(D2D1::ColorF(0, 0, 0, 0));
@@ -442,9 +586,11 @@ struct WinPetApp {
         rt->FillRoundedRectangle(rr, br_bg.Get());
         rt->DrawRoundedRectangle(rr, br_bd.Get(), (spec->tone == BubbleTone::Normal ? 1.0f : 1.4f) * scale);
         rt->DrawText(wtext.c_str(), static_cast<UINT32>(wtext.size()), fmt.Get(),
-                     D2D1::RectF(margin, margin, static_cast<float>(bub_w) - margin, static_cast<float>(bub_h) - margin),
-                     br_fg.Get());
-        rt->EndDraw();
+                     D2D1::RectF(margin + pad_x * 0.5f, margin,
+                                 static_cast<float>(bub_w) - margin - pad_x * 0.5f,
+                                 static_cast<float>(bub_h) - margin),
+                     br_fg.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        if (FAILED(rt->EndDraw())) return;
 
         bub_srv.Reset();
         dev->CreateShaderResourceView(btex.Get(), nullptr, &bub_srv);
@@ -459,17 +605,47 @@ struct WinPetApp {
         }
     }
 
+    void sample_cursor_gaze() {
+        bool is_pure_2d = (state.power_tier == PowerTier::Battery && !state.is_morphing());
+        if (!hwnd || hidden_for_fullscreen || state.dragging_orbit || is_pure_2d) {
+            state.update_cursor_gaze(0.0f, 0.0f, false);
+            return;
+        }
+        POINT cur{};
+        RECT wr{};
+        if (!GetCursorPos(&cur) || !GetWindowRect(hwnd, &wr)) {
+            state.update_cursor_gaze(0.0f, 0.0f, false);
+            return;
+        }
+        float scale = std::max(0.5f, static_cast<float>(dpi) / 96.0f);
+        float cx = static_cast<float>(wr.left) + static_cast<float>(wr.right - wr.left) * 0.5f;
+        float cy = static_cast<float>(wr.top) + static_cast<float>(wr.bottom - wr.top) * 0.58f;
+        float dx = static_cast<float>(cur.x - cx) / scale;
+        float dy = static_cast<float>(cy - cur.y) / scale; // Y-up for 3D gaze
+        float dist = std::hypot(dx, dy);
+        constexpr float radius = 120.0f;
+        if (dist < radius) {
+            float edge_fade = smoothstep(radius, radius * 0.42f, dist);
+            float nx = clampf(dx / 72.0f, -1.0f, 1.0f) * edge_fade;
+            float ny = clampf(dy / 72.0f, -1.0f, 1.0f) * edge_fade;
+            state.update_cursor_gaze(nx, ny, true);
+        } else {
+            state.update_cursor_gaze(0.0f, 0.0f, false);
+        }
+    }
+
     void render_frame() {
         auto now = std::chrono::steady_clock::now();
         float dt = std::min(0.05f, std::chrono::duration<float>(now - last_frame).count());
         last_frame = now;
+        sample_cursor_gaze();
         state.step(dt);
 
         float aspect = std::max(0.2f, static_cast<float>(px_w) / static_cast<float>(px_h));
         AmbientUniforms amb_u{};
         PetUniforms pet_u{};
         PixelUniforms pix_u{};
-        state.build_frame_uniforms(aspect, PET_CENTER_NDC_Y, true, amb_u, pet_u, &pix_u);
+        FrameDrawPlan plan = state.build_frame_uniforms(aspect, PET_CENTER_NDC_Y, true, amb_u, pet_u, &pix_u);
         state.compute_orbiters(aspect, PET_CENTER_NDC_Y, back_insts, front_insts);
         float morph = state.eased_pixel_morph();
 
@@ -479,6 +655,7 @@ struct WinPetApp {
         ensure_bubble_texture(state.active_bubble());
 
         const float clear[4] = {0, 0, 0, 0};
+        if (!ctx || !msaa_rtv || !depth_dsv || device_lost) return;
         ctx->ClearRenderTargetView(msaa_rtv.Get(), clear);
         ctx->ClearDepthStencilView(depth_dsv.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
 
@@ -514,11 +691,13 @@ struct WinPetApp {
         // Pass 2: Back orbiters
         draw_orbiters(back_insts);
 
-        // Pass 3a: Active 3D Pet (SKIPPED in steady Battery 2D Pixel mode for ultra-low power!)
+        // Pass 3a: Active 3D Pet (mutually exclusive with transition orb — zero depth fighting!)
         if (morph < 0.999f) {
-            const auto& mesh = get_mesh(state.pet, state.power_tier == PowerTier::Ac || morph < 0.999f);
+            bool hi = (state.power_tier == PowerTier::Ac || morph < 0.999f);
+            PetId mesh_pet = plan.show_orb_only ? PetId::Ferro : plan.draw_pet;
+            const auto& mesh = get_mesh(mesh_pet, hi);
             ctx->OMSetDepthStencilState(depth_write_state.Get(), 0);
-            ctx->RSSetState(state.pet == PetId::Ferro ? rs_back_ccw.Get() : rs_none_ccw.Get());
+            ctx->RSSetState((plan.show_orb_only || mesh_pet == PetId::Ferro) ? rs_back_ccw.Get() : rs_none_ccw.Get());
             ctx->IASetInputLayout(mesh_il.Get());
             UINT stride = sizeof(MeshVertex), off = 0;
             ID3D11Buffer* mv = mesh.vb.Get();
@@ -527,9 +706,19 @@ struct WinPetApp {
             ID3D11Buffer* pcb = pet_cb.Get();
             ctx->VSSetConstantBuffers(0, 1, &pcb);
             ctx->PSSetConstantBuffers(0, 1, &pcb);
-            if (state.pet == PetId::Prism) { ctx->VSSetShader(vs_prism.Get(), nullptr, 0); ctx->PSSetShader(ps_prism.Get(), nullptr, 0); }
-            else if (state.pet == PetId::Ferro) { ctx->VSSetShader(vs_ferro.Get(), nullptr, 0); ctx->PSSetShader(ps_ferro.Get(), nullptr, 0); }
-            else { ctx->VSSetShader(vs_mobius.Get(), nullptr, 0); ctx->PSSetShader(ps_mobius.Get(), nullptr, 0); }
+            if (plan.show_orb_only || mesh_pet == PetId::Ferro) {
+                ctx->VSSetShader(vs_ferro.Get(), nullptr, 0);
+                ctx->PSSetShader(ps_ferro.Get(), nullptr, 0);
+            } else if (mesh_pet == PetId::Prism) {
+                ctx->VSSetShader(vs_prism.Get(), nullptr, 0);
+                ctx->PSSetShader(ps_prism.Get(), nullptr, 0);
+            } else if (mesh_pet == PetId::Mobius) {
+                ctx->VSSetShader(vs_mobius.Get(), nullptr, 0);
+                ctx->PSSetShader(ps_mobius.Get(), nullptr, 0);
+            } else {
+                ctx->VSSetShader(vs_gemini.Get(), nullptr, 0);
+                ctx->PSSetShader(ps_gemini.Get(), nullptr, 0);
+            }
             ctx->DrawIndexed(mesh.index_count, 0, 0);
         }
 
@@ -572,9 +761,20 @@ struct WinPetApp {
 
         // Resolve 4x MSAA -> SwapChain backbuffer & present
         ComPtr<ID3D11Texture2D> back;
-        swapchain->GetBuffer(0, IID_PPV_ARGS(&back));
+        if (!swapchain || !msaa_tex || FAILED(swapchain->GetBuffer(0, IID_PPV_ARGS(&back))) || !back) {
+            return;
+        }
         ctx->ResolveSubresource(back.Get(), 0, msaa_tex.Get(), 0, DXGI_FORMAT_B8G8R8A8_UNORM);
-        swapchain->Present(1, 0);
+        HRESULT hr = swapchain->Present(1, 0);
+        if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+            if (!device_lost) {
+                device_lost = true;
+                if (animating) { KillTimer(hwnd, TIMER_FRAME); animating = false; last_timer_ms = 0; }
+                std::printf("{\"event\":\"fallback_recommended\",\"reason\":\"d3d11_device_lost\"}\n");
+                std::fflush(stdout);
+                PostQuitMessage(0);
+            }
+        }
     }
 
     void refresh_display_hz() {
@@ -591,20 +791,88 @@ struct WinPetApp {
     }
 
     void wake() {
+        if (hidden_for_fullscreen) return;
         last_frame = std::chrono::steady_clock::now();
         render_frame();
         update_timer();
     }
 
-    void update_timer() {
-        if (state.can_zero_draw_sleep()) {
+    void update_fullscreen_avoidance() {
+        bool fs = detect_win_fullscreen_on_pet_monitor(hwnd);
+        if (fs == hidden_for_fullscreen) return;
+        hidden_for_fullscreen = fs;
+        if (fs) {
             if (animating) { KillTimer(hwnd, TIMER_FRAME); animating = false; }
+            ShowWindow(hwnd, SW_HIDE);
+        } else {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            wake();
+        }
+    }
+
+    void update_timer() {
+        if (device_lost) return;
+        if (state.can_zero_draw_sleep()) {
+            if (animating) { KillTimer(hwnd, TIMER_FRAME); animating = false; last_timer_ms = 0; }
             return;
         }
-        int fps = std::max(12, state.target_fps());
+        int fps = std::max(8, state.target_fps());
         UINT ms = std::max<UINT>(1, static_cast<UINT>(1000 / fps));
-        SetTimer(hwnd, TIMER_FRAME, ms, nullptr);
-        animating = true;
+        if (!animating || ms != last_timer_ms) {
+            SetTimer(hwnd, TIMER_FRAME, ms, nullptr);
+            animating = true;
+            last_timer_ms = ms;
+        }
+    }
+
+    void save_window_state() const {
+        if (!hwnd) return;
+        RECT rc{};
+        if (!GetWindowRect(hwnd, &rc)) return;
+        wchar_t appdata[MAX_PATH]{};
+        DWORD n = GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
+        if (n == 0 || n >= MAX_PATH) return;
+        std::filesystem::path dir = std::filesystem::path(appdata) / L"antigravity-plugin";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        std::filesystem::path target = dir / L"pet-window.json";
+        std::filesystem::path tmp = dir / L"pet-window.json.tmp";
+        {
+            std::ofstream out(tmp, std::ios::trunc);
+            if (!out) return;
+            out << "{\"x\":" << rc.left << ",\"y\":" << rc.top << ",\"size\":" << state.size_idx << "}\n";
+            out.flush();
+            if (!out.good()) return;
+        }
+        MoveFileExW(tmp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    }
+
+    static bool load_window_state(int& out_x, int& out_y, int& out_size) {
+        wchar_t appdata[MAX_PATH]{};
+        DWORD n = GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
+        if (n == 0 || n >= MAX_PATH) return false;
+        std::ifstream in(std::filesystem::path(appdata) / L"antigravity-plugin" / L"pet-window.json");
+        if (!in) return false;
+        std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        auto read_int = [&](const char* key, int& dst) -> bool {
+            std::string pat = std::string("\"") + key + "\"";
+            auto p = content.find(pat);
+            if (p == std::string::npos) return false;
+            p = content.find(':', p + pat.size());
+            if (p == std::string::npos) return false;
+            char* endp = nullptr;
+            long v = std::strtol(content.c_str() + p + 1, &endp, 10);
+            if (endp == content.c_str() + p + 1) return false;
+            dst = static_cast<int>(v);
+            return true;
+        };
+        int sx = 0, sy = 0, ssz = 1;
+        if (!read_int("x", sx) || !read_int("y", sy)) return false;
+        read_int("size", ssz);
+        out_x = sx;
+        out_y = sy;
+        out_size = std::clamp(ssz, 0, static_cast<int>(SIZE_PRESETS.size()) - 1);
+        return true;
     }
 
     void apply_size(int idx) {
@@ -617,33 +885,52 @@ struct WinPetApp {
         px_w = nw; px_h = nh;
         SetWindowPos(hwnd, HWND_TOPMOST, cx - nw / 2, cy - nh / 2, nw, nh, SWP_NOACTIVATE);
         recreate_targets();
-        state.show_temp_bubble(SIZE_PRESETS[state.size_idx].label, 1.3f);
+        state.show_temp_bubble(size_label(state.size_idx, state.locale), 1.3f);
+        save_window_state();
         wake();
     }
 
     void show_context_menu(POINT screen_pt) {
+        PetLocale loc = state.locale;
         HMENU m = CreatePopupMenu();
-        AppendMenuW(m, state.pet == PetId::Prism  ? MF_CHECKED : 0, ID_PET_PRISM,  L"星拱灵");
-        AppendMenuW(m, state.pet == PetId::Ferro  ? MF_CHECKED : 0, ID_PET_FERRO,  L"流光灵珠");
-        AppendMenuW(m, state.pet == PetId::Mobius ? MF_CHECKED : 0, ID_PET_MOBIUS, L"莫比乌斯环");
+        AppendMenuW(m, state.pet == PetId::Prism  ? MF_CHECKED : 0, ID_PET_PRISM,  utf8_to_wide(pet_display_name(PetId::Prism, loc)).c_str());
+        AppendMenuW(m, state.pet == PetId::Gemini ? MF_CHECKED : 0, ID_PET_GEMINI, utf8_to_wide(pet_display_name(PetId::Gemini, loc)).c_str());
+        AppendMenuW(m, state.pet == PetId::Ferro  ? MF_CHECKED : 0, ID_PET_FERRO,  utf8_to_wide(pet_display_name(PetId::Ferro, loc)).c_str());
+        AppendMenuW(m, state.pet == PetId::Mobius ? MF_CHECKED : 0, ID_PET_MOBIUS, utf8_to_wide(pet_display_name(PetId::Mobius, loc)).c_str());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
 
         HMENU sz = CreatePopupMenu();
-        AppendMenuW(sz, state.size_idx == 0 ? MF_CHECKED : 0, ID_SZ_0, L"小尺寸");
-        AppendMenuW(sz, state.size_idx == 1 ? MF_CHECKED : 0, ID_SZ_1, L"标准尺寸");
-        AppendMenuW(sz, state.size_idx == 2 ? MF_CHECKED : 0, ID_SZ_2, L"大尺寸");
-        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(sz), L"桌宠尺寸");
+        AppendMenuW(sz, state.size_idx == 0 ? MF_CHECKED : 0, ID_SZ_0, utf8_to_wide(size_label(0, loc)).c_str());
+        AppendMenuW(sz, state.size_idx == 1 ? MF_CHECKED : 0, ID_SZ_1, utf8_to_wide(size_label(1, loc)).c_str());
+        AppendMenuW(sz, state.size_idx == 2 ? MF_CHECKED : 0, ID_SZ_2, utf8_to_wide(size_label(2, loc)).c_str());
+        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(sz),
+            loc == PetLocale::En ? L"Pet Size" : (loc == PetLocale::ZhHant ? L"桌寵尺寸" : L"桌宠尺寸"));
 
         HMENU pm = CreatePopupMenu();
-        AppendMenuW(pm, !state.power_manual ? MF_CHECKED : 0, ID_POWER_AUTO,
-            state.power_tier == PowerTier::Ac ? L"跟随系统（当前 3D）" : L"跟随系统（当前 2D）");
-        AppendMenuW(pm, (state.power_manual && state.power_tier == PowerTier::Ac) ? MF_CHECKED : 0, ID_POWER_3D, L"3D 光影模式");
-        AppendMenuW(pm, (state.power_manual && state.power_tier == PowerTier::Battery) ? MF_CHECKED : 0, ID_POWER_2D, L"2D 像素省电");
-        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(pm), L"渲染模式");
-        if (state.pet == PetId::Prism) AppendMenuW(m, 0, ID_FLIP_ANGLE, L"切换 侧视角 ↔ Gemini 视角");
+        const wchar_t* auto_lbl = (loc == PetLocale::En)
+            ? (state.power_tier == PowerTier::Ac ? L"System (3D)" : L"System (2D)")
+            : (loc == PetLocale::ZhHant
+                ? (state.power_tier == PowerTier::Ac ? L"跟隨系統（目前 3D）" : L"跟隨系統（目前 2D）")
+                : (state.power_tier == PowerTier::Ac ? L"跟随系统（当前 3D）" : L"跟随系统（当前 2D）"));
+        int hz = std::max(60, state.display_hz);
+        std::wstring ac_lbl = (loc == PetLocale::En)
+            ? (L"3D Graphics (" + std::to_wstring(hz) + L"Hz)")
+            : (L"3D 光影（" + std::to_wstring(hz) + L"Hz）");
+        const wchar_t* bat_lbl = (loc == PetLocale::En) ? L"2D Pixel Saver" : (loc == PetLocale::ZhHant ? L"2D 像素省電" : L"2D 像素省电");
+        AppendMenuW(pm, !state.power_manual ? MF_CHECKED : 0, ID_POWER_AUTO, auto_lbl);
+        AppendMenuW(pm, (state.power_manual && state.power_tier == PowerTier::Ac) ? MF_CHECKED : 0, ID_POWER_3D, ac_lbl.c_str());
+        AppendMenuW(pm, (state.power_manual && state.power_tier == PowerTier::Battery) ? MF_CHECKED : 0, ID_POWER_2D, bat_lbl);
+        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(pm), loc == PetLocale::En ? L"Render Mode" : L"渲染模式");
+        if (state.pet == PetId::Prism) {
+            AppendMenuW(m, 0, ID_FLIP_ANGLE,
+                loc == PetLocale::En ? L"Switch Side \u2194 Gemini View"
+                : (loc == PetLocale::ZhHant ? L"切換 側視角 \u2194 Gemini 視角" : L"切换 侧视角 \u2194 Gemini 视角"));
+        }
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(m, 0, ID_OPEN_HOST, L"打开 Antigravity");
-        AppendMenuW(m, 0, ID_QUIT, L"退出桌宠");
+        AppendMenuW(m, 0, ID_OPEN_HOST,
+            loc == PetLocale::En ? L"Open Antigravity" : (loc == PetLocale::ZhHant ? L"開啟 Antigravity" : L"打开 Antigravity"));
+        AppendMenuW(m, 0, ID_QUIT,
+            loc == PetLocale::En ? L"Quit Pet" : (loc == PetLocale::ZhHant ? L"結束桌寵" : L"退出桌宠"));
 
         SetForegroundWindow(hwnd);
         UINT cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen_pt.x, screen_pt.y, 0, hwnd, nullptr);
@@ -651,21 +938,27 @@ struct WinPetApp {
 
         switch (cmd) {
             case ID_PET_PRISM:
-                state.pet = PetId::Prism;
-                state.show_temp_bubble("星拱灵", 1.4f);
+                state.switch_to_pet(PetId::Prism, false);
+                state.show_temp_bubble(pet_display_name(PetId::Prism, state.locale), 1.4f);
                 std::printf("{\"event\":\"pet_changed\",\"pet\":\"prism\"}\n");
                 std::fflush(stdout);
                 break;
             case ID_PET_FERRO:
-                state.pet = PetId::Ferro;
-                state.show_temp_bubble("流光灵珠", 1.4f);
+                state.switch_to_pet(PetId::Ferro, false);
+                state.show_temp_bubble(pet_display_name(PetId::Ferro, state.locale), 1.4f);
                 std::printf("{\"event\":\"pet_changed\",\"pet\":\"ferro\"}\n");
                 std::fflush(stdout);
                 break;
             case ID_PET_MOBIUS:
-                state.pet = PetId::Mobius;
-                state.show_temp_bubble("莫比乌斯环", 1.4f);
+                state.switch_to_pet(PetId::Mobius, false);
+                state.show_temp_bubble(pet_display_name(PetId::Mobius, state.locale), 1.4f);
                 std::printf("{\"event\":\"pet_changed\",\"pet\":\"mobius\"}\n");
+                std::fflush(stdout);
+                break;
+            case ID_PET_GEMINI:
+                state.switch_to_pet(PetId::Gemini, false);
+                state.show_temp_bubble(pet_display_name(PetId::Gemini, state.locale), 1.4f);
+                std::printf("{\"event\":\"pet_changed\",\"pet\":\"gemini\"}\n");
                 std::fflush(stdout);
                 break;
             case ID_SZ_0:       apply_size(0); return;
@@ -674,27 +967,27 @@ struct WinPetApp {
             case ID_POWER_AUTO:
                 state.power_manual = false;
                 state.power_tier = detect_win_on_battery() ? PowerTier::Battery : PowerTier::Ac;
-                state.show_temp_bubble(state.power_tier == PowerTier::Ac ? "跟随系统 · 3D光影" : "跟随系统 · 像素2D", 1.8f);
+                state.show_temp_bubble(power_mode_bubble(true, state.power_tier, state.locale), 1.8f);
                 std::printf("{\"event\":\"power_changed\",\"tier\":\"%s\",\"mode\":\"auto\",\"manual\":false}\n", state.power_tier == PowerTier::Ac ? "ac" : "battery");
                 std::fflush(stdout);
                 break;
             case ID_POWER_3D:
                 state.power_manual = true;
                 state.power_tier = PowerTier::Ac;
-                state.show_temp_bubble("3D 光影模式", 1.8f);
+                state.show_temp_bubble(power_mode_bubble(false, PowerTier::Ac, state.locale), 1.8f);
                 std::printf("{\"event\":\"power_changed\",\"tier\":\"ac\",\"mode\":\"ac\",\"manual\":true}\n");
                 std::fflush(stdout);
                 break;
             case ID_POWER_2D:
                 state.power_manual = true;
                 state.power_tier = PowerTier::Battery;
-                state.show_temp_bubble("2D 像素省电", 1.8f);
+                state.show_temp_bubble(power_mode_bubble(false, PowerTier::Battery, state.locale), 1.8f);
                 std::printf("{\"event\":\"power_changed\",\"tier\":\"battery\",\"mode\":\"battery\",\"manual\":true}\n");
                 std::fflush(stdout);
                 break;
             case ID_FLIP_ANGLE:
                 state.set_angle_preset(state.angle_preset == AnglePreset::Gemini ? AnglePreset::Paws : AnglePreset::Gemini);
-                state.show_temp_bubble(state.angle_preset == AnglePreset::Gemini ? "Gemini 四角星" : "侧视角", 1.6f);
+                state.show_temp_bubble(angle_bubble(state.angle_preset, state.locale), 1.6f);
                 break;
             case ID_OPEN_HOST:
                 std::printf("{\"event\":\"activate_host\",\"reason\":\"menu\"}\n");
@@ -722,6 +1015,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (!app) return DefWindowProcW(hwnd, msg, wp, lp);
 
     switch (msg) {
+        case WM_MOUSEACTIVATE:
+            return MA_NOACTIVATE;
         case WM_NCHITTEST: {
             POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(hwnd, &pt);
@@ -733,7 +1028,16 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return (dx * dx + dy * dy <= r * r) ? HTCLIENT : HTTRANSPARENT;
         }
         case WM_TIMER:
+            if (wp == TIMER_FULLSCREEN) {
+                app->update_fullscreen_avoidance();
+                return 0;
+            }
             if (wp == TIMER_FRAME) {
+                if (app->hidden_for_fullscreen) {
+                    KillTimer(hwnd, TIMER_FRAME);
+                    app->animating = false;
+                    return 0;
+                }
                 if (app->state.can_zero_draw_sleep()) {
                     app->state.rot_x = app->state.target_rot_x;
                     app->state.rot_y = app->state.target_rot_y;
@@ -747,25 +1051,68 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_POWERBROADCAST:
-            if (wp == PBT_APMPOWERSTATUSCHANGE && !app->state.power_manual) {
-                PowerTier next = detect_win_on_battery() ? PowerTier::Battery : PowerTier::Ac;
+            if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) {
+                app->last_frame = std::chrono::steady_clock::now();
+                if (!app->state.power_manual) {
+                    PowerTier next = detect_win_power_tier();
+                    if (next != app->state.power_tier) {
+                        app->state.power_tier = next;
+                        std::printf("{\"event\":\"power_changed\",\"tier\":\"%s\"}\n", next == PowerTier::Ac ? "ac" : "battery");
+                        std::fflush(stdout);
+                    }
+                }
+                app->wake();
+            } else if (wp == PBT_APMPOWERSTATUSCHANGE && !app->state.power_manual) {
+                PowerTier next = detect_win_power_tier();
                 if (next != app->state.power_tier) {
                     app->state.power_tier = next;
                     std::printf("{\"event\":\"power_changed\",\"tier\":\"%s\"}\n", next == PowerTier::Ac ? "ac" : "battery");
                     std::fflush(stdout);
-                    app->state.show_temp_bubble(next == PowerTier::Ac ? "外接·3D光影" : "离电·像素2D", 1.8f);
+                    app->state.show_temp_bubble(power_hint_bubble(next, app->state.locale), 1.8f);
                     app->wake();
                 }
             }
             return TRUE;
-        case WM_DPICHANGED:
+        case WM_DPICHANGED: {
             app->dpi = HIWORD(wp);
             app->refresh_display_hz();
-            app->apply_size(app->state.size_idx);
+            auto* suggested = reinterpret_cast<const RECT*>(lp);
+            if (suggested) {
+                float s = static_cast<float>(app->dpi) / 96.0f;
+                int nw = static_cast<int>(std::round(SIZE_PRESETS[app->state.size_idx].w * s));
+                int nh = static_cast<int>(std::round(SIZE_PRESETS[app->state.size_idx].h * s));
+                app->px_w = nw;
+                app->px_h = nh;
+                SetWindowPos(hwnd, HWND_TOPMOST, suggested->left, suggested->top, nw, nh, SWP_NOACTIVATE);
+                app->recreate_targets();
+                app->wake();
+            } else {
+                app->apply_size(app->state.size_idx);
+            }
             return 0;
-        case WM_WINDOWPOSCHANGED:
+        }
+        case WM_WINDOWPOSCHANGED: {
+            auto* wpos = reinterpret_cast<const WINDOWPOS*>(lp);
+            if (wpos && !(wpos->flags & SWP_NOMOVE)) {
+                if (app->has_last_win_pos) {
+                    float scale = std::max(0.5f, static_cast<float>(app->dpi) / 96.0f);
+                    float dx = static_cast<float>(wpos->x - app->last_win_x) / scale;
+                    float dy = static_cast<float>(app->last_win_y - wpos->y) / scale; // Y-up for 3D whip
+                    if (std::hypot(dx, dy) > 0.5f) {
+                        app->state.inject_drag_impulse(dx, dy);
+                        app->wake();
+                    }
+                }
+                app->last_win_x = wpos->x;
+                app->last_win_y = wpos->y;
+                app->has_last_win_pos = true;
+            }
             app->refresh_display_hz();
             return DefWindowProcW(hwnd, msg, wp, lp);
+        }
+        case WM_EXITSIZEMOVE:
+            app->save_window_state();
+            return 0;
         case WM_LBUTTONDOWN:
             app->down_pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             app->last_pt = app->down_pt;
@@ -798,31 +1145,56 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 app->right_dragged = true;
                 app->state.dragging_orbit = true;
                 app->wake();
+            } else if (app->state.power_tier == PowerTier::Ac || app->state.is_morphing()) {
+                if (!app->tracking_mouse) {
+                    TRACKMOUSEEVENT tme{};
+                    tme.cbSize = sizeof(tme);
+                    tme.dwFlags = TME_LEAVE;
+                    tme.hwndTrack = hwnd;
+                    TrackMouseEvent(&tme);
+                    app->tracking_mouse = true;
+                }
+                app->sample_cursor_gaze();
+                app->wake();
             }
             return 0;
         }
+        case WM_MOUSELEAVE:
+            app->tracking_mouse = false;
+            app->state.update_cursor_gaze(0.0f, 0.0f, false);
+            if (app->state.power_tier == PowerTier::Ac || app->state.is_morphing()) {
+                app->wake();
+            }
+            return 0;
         case WM_LBUTTONUP:
             ReleaseCapture();
             if (app->state.dragging_orbit) {
                 app->state.dragging_orbit = false;
             } else if (app->left_down) {
                 app->left_down = false;
+                POINT up_pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                float cx = app->px_w * 0.5f, cy = app->px_h * 0.58f;
+                float r = std::max(1.0f, std::min(app->px_w, app->px_h) * 0.36f);
+                float nx = clampf((static_cast<float>(up_pt.x) - cx) / r, -1.0f, 1.0f);
+                float ny = clampf((cy - static_cast<float>(up_pt.y)) / r, -1.0f, 1.0f);
                 ULONGLONG now = GetTickCount64();
                 bool dbl = (now - app->last_click_ms) < 320;
                 app->last_click_ms = now;
-                if (dbl && app->state.pet == PetId::Prism) {
-                    AnglePreset next = (app->state.angle_preset == AnglePreset::Gemini) ? AnglePreset::Paws : AnglePreset::Gemini;
-                    app->state.set_angle_preset(next);
-                    app->state.show_temp_bubble(next == AnglePreset::Gemini ? "Gemini 四角星" : "侧视角", 1.6f);
-                } else if (is_persistent_bubble(app->state.state)) {
-                    std::printf("{\"event\":\"activate_host\",\"reason\":\"%s\"}\n", agent_state_str(app->state.state));
+                if (dbl) {
+                    std::printf("{\"event\":\"activate_host\",\"reason\":\"double_click\",\"state\":\"%s\"}\n", agent_state_str(app->state.state));
                     std::fflush(stdout);
                     activate_antigravity_win();
-                    app->state.trigger_pat();
+                    app->state.trigger_pat(nx, ny, false);
+                } else if (is_persistent_bubble(app->state.state)) {
+                    std::printf("{\"event\":\"activate_host\",\"reason\":\"%s\",\"state\":\"%s\"}\n",
+                                agent_state_str(app->state.state), agent_state_str(app->state.state));
+                    std::fflush(stdout);
+                    activate_antigravity_win();
+                    app->state.trigger_pat(nx, ny, false);
                 } else {
                     std::printf("{\"event\":\"pat\",\"pet\":\"%s\",\"state\":\"%s\"}\n", pet_id_str(app->state.pet), agent_state_str(app->state.state));
                     std::fflush(stdout);
-                    app->state.trigger_pat();
+                    app->state.trigger_pat(nx, ny, true);
                 }
                 app->wake();
             }
@@ -845,44 +1217,51 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             app->right_dragged = false;
             return 0;
         case WM_KEYDOWN:
+            // Never quit on single keys (Esc/Q) to prevent accidental dismissal; use context menu Quit.
             switch (wp) {
-                case VK_ESCAPE: case 'Q':
-                    std::printf("{\"event\":\"user_quit\"}\n");
-                    std::fflush(stdout);
-                    PostQuitMessage(0);
-                    return 0;
-                case VK_TAB:
-                    app->state.pet = next_pet(app->state.pet);
-                    app->state.show_temp_bubble(pet_display_name(app->state.pet), 1.4f);
-                    std::printf("{\"event\":\"pet_changed\",\"pet\":\"%s\"}\n", pet_id_str(app->state.pet));
+                case VK_TAB: {
+                    PetId np = next_pet(app->state.pet);
+                    app->state.switch_to_pet(np, false);
+                    app->state.show_temp_bubble(pet_display_name(np, app->state.locale), 1.4f);
+                    std::printf("{\"event\":\"pet_changed\",\"pet\":\"%s\"}\n", pet_id_str(np));
                     std::fflush(stdout);
                     break;
+                }
                 case '1':
-                    app->state.pet = PetId::Prism;
-                    app->state.show_temp_bubble("星拱灵", 1.4f);
+                    app->state.switch_to_pet(PetId::Prism, false);
+                    app->state.show_temp_bubble(pet_display_name(PetId::Prism, app->state.locale), 1.4f);
                     std::printf("{\"event\":\"pet_changed\",\"pet\":\"prism\"}\n");
                     std::fflush(stdout);
                     break;
                 case '2':
-                    app->state.pet = PetId::Ferro;
-                    app->state.show_temp_bubble("流光灵珠", 1.4f);
-                    std::printf("{\"event\":\"pet_changed\",\"pet\":\"ferro\"}\n");
+                    app->state.switch_to_pet(PetId::Gemini, false);
+                    app->state.show_temp_bubble(pet_display_name(PetId::Gemini, app->state.locale), 1.4f);
+                    std::printf("{\"event\":\"pet_changed\",\"pet\":\"gemini\"}\n");
                     std::fflush(stdout);
                     break;
                 case '3':
-                    app->state.pet = PetId::Mobius;
-                    app->state.show_temp_bubble("莫比乌斯环", 1.4f);
+                    app->state.switch_to_pet(PetId::Ferro, false);
+                    app->state.show_temp_bubble(pet_display_name(PetId::Ferro, app->state.locale), 1.4f);
+                    std::printf("{\"event\":\"pet_changed\",\"pet\":\"ferro\"}\n");
+                    std::fflush(stdout);
+                    break;
+                case '4':
+                    app->state.switch_to_pet(PetId::Mobius, false);
+                    app->state.show_temp_bubble(pet_display_name(PetId::Mobius, app->state.locale), 1.4f);
                     std::printf("{\"event\":\"pet_changed\",\"pet\":\"mobius\"}\n");
                     std::fflush(stdout);
                     break;
                 case 'G':
                     app->state.set_angle_preset(app->state.angle_preset == AnglePreset::Gemini ? AnglePreset::Paws : AnglePreset::Gemini);
-                    app->state.show_temp_bubble(app->state.angle_preset == AnglePreset::Gemini ? "Gemini 四角星" : "侧视角", 1.6f);
+                    app->state.show_temp_bubble(angle_bubble(app->state.angle_preset, app->state.locale), 1.6f);
                     break;
                 case 'P':
                     app->state.power_manual = true;
                     app->state.power_tier = (app->state.power_tier == PowerTier::Ac) ? PowerTier::Battery : PowerTier::Ac;
-                    std::printf("{\"event\":\"power_changed\",\"tier\":\"%s\",\"manual\":true}\n", app->state.power_tier == PowerTier::Ac ? "ac" : "battery");
+                    app->state.show_temp_bubble(power_mode_bubble(false, app->state.power_tier, app->state.locale), 1.8f);
+                    std::printf("{\"event\":\"power_changed\",\"tier\":\"%s\",\"mode\":\"%s\",\"manual\":true}\n",
+                                app->state.power_tier == PowerTier::Ac ? "ac" : "battery",
+                                app->state.power_tier == PowerTier::Ac ? "ac" : "battery");
                     std::fflush(stdout);
                     break;
                 case VK_OEM_4: app->apply_size(app->state.size_idx - 1); return 0; // '['
@@ -893,24 +1272,65 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_APP_IPC: {
             auto* line = reinterpret_cast<std::string*>(lp);
-            bool keep_running = apply_ipc_line(app->state, *line);
+            bool keep_running = apply_ipc_line(app->state, *line, detect_win_power_tier);
             delete line;
             if (!keep_running) PostQuitMessage(0);
             else app->wake();
             return 0;
         }
         case WM_DESTROY:
+            app->save_window_state();
             PostQuitMessage(0);
             return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     WinPetApp app;
-    app.state.power_tier = detect_win_on_battery() ? PowerTier::Battery : PowerTier::Ac;
+    app.state.locale = detect_win_locale();
+    app.state.power_tier = detect_win_power_tier();
+
+    // Optional CLI startup flags: --pet / --state / --subagents / --power / --locale
+    if (cmdLine && cmdLine[0]) {
+        std::vector<std::string> args;
+        const wchar_t* p = cmdLine;
+        while (*p) {
+            while (*p == L' ' || *p == L'\t') ++p;
+            if (!*p) break;
+            std::wstring wtok;
+            bool in_q = (*p == L'"');
+            if (in_q) ++p;
+            while (*p && (in_q ? (*p != L'"') : (*p != L' ' && *p != L'\t'))) {
+                wtok.push_back(*p++);
+            }
+            if (in_q && *p == L'"') ++p;
+            if (!wtok.empty()) args.push_back(wide_to_utf8(wtok));
+        }
+        for (size_t i = 0; i + 1 < args.size(); ++i) {
+            if (args[i] == "--pet") {
+                if (auto pid = parse_pet_id(args[i + 1])) app.state.switch_to_pet(*pid, true);
+                ++i;
+            } else if (args[i] == "--state") {
+                if (auto st_id = parse_agent_state(args[i + 1])) app.state.set_state(*st_id);
+                ++i;
+            } else if (args[i] == "--subagents") {
+                app.state.subagents = std::clamp(std::atoi(args[i + 1].c_str()), 0, 10);
+                ++i;
+            } else if (args[i] == "--power") {
+                if (args[i + 1] == "ac") { app.state.power_manual = true; app.state.power_tier = PowerTier::Ac; }
+                else if (args[i + 1] == "battery") { app.state.power_manual = true; app.state.power_tier = PowerTier::Battery; }
+                else if (args[i + 1] == "auto") { app.state.power_manual = false; app.state.power_tier = detect_win_power_tier(); }
+                ++i;
+            } else if (args[i] == "--locale") {
+                app.state.locale = parse_locale(args[i + 1]);
+                ++i;
+            }
+        }
+    }
+
     app.state.sync_pixel_morph_immediate();
     app.state.dark = detect_win_dark_mode();
 
@@ -926,27 +1346,56 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     app.dpi = GetDpiForSystem();
     float scale = static_cast<float>(app.dpi) / 96.0f;
-    app.px_w = static_cast<int>(std::round(SIZE_PRESETS[1].w * scale));
-    app.px_h = static_cast<int>(std::round(SIZE_PRESETS[1].h * scale));
+    int saved_x = 0, saved_y = 0, saved_size = 1;
+    bool has_saved = WinPetApp::load_window_state(saved_x, saved_y, saved_size);
+    app.state.size_idx = has_saved ? saved_size : 1;
+    app.px_w = static_cast<int>(std::round(SIZE_PRESETS[app.state.size_idx].w * scale));
+    app.px_h = static_cast<int>(std::round(SIZE_PRESETS[app.state.size_idx].h * scale));
     int x = work.right - app.px_w - static_cast<int>(24 * scale);
     int y = work.bottom - app.px_h - static_cast<int>(28 * scale);
+    if (has_saved) {
+        POINT center{saved_x + app.px_w / 2, saved_y + app.px_h / 2};
+        HMONITOR mon = MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        RECT bounds = (mon && GetMonitorInfoW(mon, &mi)) ? mi.rcWork : work;
+        int max_x = std::max(bounds.left, bounds.right - app.px_w);
+        int max_y = std::max(bounds.top, bounds.bottom - app.px_h);
+        x = std::clamp(saved_x, static_cast<int>(bounds.left), max_x);
+        y = std::clamp(saved_y, static_cast<int>(bounds.top), max_y);
+    }
 
     app.hwnd = CreateWindowExW(
-        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
         wc.lpszClassName, L"Antigravity Pet", WS_POPUP,
         x, y, app.px_w, app.px_h, nullptr, nullptr, hInst, &app);
-    if (!app.hwnd || !app.init_d3d()) return 1;
+    if (!app.hwnd || !app.init_d3d()) {
+        std::printf("{\"event\":\"fallback_recommended\",\"reason\":\"d3d11_init_failed\"}\n");
+        std::fflush(stdout);
+        return 1;
+    }
 
     app.refresh_display_hz();
     ShowWindow(app.hwnd, SW_SHOWNOACTIVATE);
+    SetTimer(app.hwnd, TIMER_FULLSCREEN, 1000, nullptr);
+    app.update_fullscreen_avoidance();
 
     // Background stdin NDJSON reader wakes GetMessageW from 0.0% CPU sleep immediately!
+    // When attached to a host pipe, EOF means the host exited or crashed -> close cleanly.
     HWND target_hwnd = app.hwnd;
-    std::thread([target_hwnd]() {
+    const bool stdin_is_pipe = (GetFileType(GetStdHandle(STD_INPUT_HANDLE)) == FILE_TYPE_PIPE);
+    std::thread([target_hwnd, stdin_is_pipe]() {
         std::string line;
         while (std::getline(std::cin, line)) {
             if (line.empty()) continue;
-            PostMessageW(target_hwnd, WM_APP_IPC, 0, reinterpret_cast<LPARAM>(new std::string(line)));
+            auto* payload = new std::string(line);
+            if (!PostMessageW(target_hwnd, WM_APP_IPC, 0, reinterpret_cast<LPARAM>(payload))) {
+                delete payload;
+                break;
+            }
+        }
+        if (stdin_is_pipe) {
+            PostMessageW(target_hwnd, WM_CLOSE, 0, 0);
         }
     }).detach();
 
@@ -959,7 +1408,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
                 arch, app.state.power_tier == PowerTier::Ac ? "ac" : "battery");
     std::fflush(stdout);
 
-    app.state.show_temp_bubble(app.state.power_tier == PowerTier::Ac ? "外接·3D光影" : "离电·像素2D", 2.0f);
+    app.state.show_temp_bubble(power_hint_bubble(app.state.power_tier, app.state.locale), 2.0f);
     app.wake();
 
     MSG msg{};

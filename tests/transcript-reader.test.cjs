@@ -728,3 +728,34 @@ test('parseTranscriptContent computes per-turn end-to-end duration, model/tool b
   assert.equal(parsed.turnDurations[2].waitMs, 120000);
   assert.equal(parsed.turnDurations[2].steps, 2);
 });
+
+test('readTranscriptStats falls back to compact transcript.jsonl when transcript_full.jsonl exceeds 32 MB', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agpa-tr-large-'));
+  const brainDir = path.join(tmpRoot, 'brain');
+  const convId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const logsDir = path.join(brainDir, convId, '.system_generated', 'logs');
+  fs.mkdirSync(logsDir, { recursive: true });
+
+  try {
+    // Sparse 35 MB transcript_full.jsonl (exceeds 32 MB threshold)
+    const fullPath = path.join(logsDir, 'transcript_full.jsonl');
+    fs.writeFileSync(fullPath, '');
+    fs.truncateSync(fullPath, 35 * 1024 * 1024);
+
+    // Compact transcript.jsonl with valid speed & usage metadata
+    const lines = [
+      { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-17T00:00:00Z', content: 'long session test' },
+      { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-17T00:00:01Z', model: 'gemini-4-neon-high', input_tokens: 30000, cache_read_tokens: 10000, output_tokens: 400, content: 'done' },
+      { step_index: 2, type: 'GENERIC', created_at: '2026-12-17T00:00:05Z', content: 'ok' },
+    ].map(JSON.stringify).join('\n');
+    fs.writeFileSync(path.join(logsDir, 'transcript.jsonl'), lines, 'utf8');
+
+    const stats = readTranscriptStats(`/c/${convId}`, { brainDir });
+    assert.ok(stats, 'must fall back to compact transcript.jsonl instead of returning null');
+    assert.equal(stats.steps, 1);
+    assert.equal(stats.apiTokens, 40400);
+    assert.equal(stats.latestTokPerSec, 100);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

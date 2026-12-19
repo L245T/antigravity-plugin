@@ -5,7 +5,7 @@ const os = require("node:os");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const run = promisify(execFile);
-const { validate } = require("../common/app-preferences.cjs");
+const { validate, LANGUAGES } = require("../common/app-preferences.cjs");
 
 const AUTOSTART_LABEL = "com.antigravity-plugin.autostart";
 
@@ -36,6 +36,8 @@ function renderAutostartPlist({ runtime, launcher }) {
     <key>ELECTRON_RUN_AS_NODE</key>
     <string>1</string>
   </dict>
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
@@ -237,7 +239,7 @@ function createController({
     return save({ autostart: value });
   }
   async function setLanguage(value) {
-    if (!["system", "zh", "zh-TW", "en"].includes(value))
+    if (!LANGUAGES.includes(value))
       throw Error("Unsupported language preference.");
     return save({ language: value });
   }
@@ -250,6 +252,11 @@ function createController({
     if (typeof value !== "boolean")
       throw Error("Invalid title language sync preference.");
     return save({ syncTitleLanguage: value });
+  }
+  async function setAutoTranslateThinking(value) {
+    if (typeof value !== "boolean")
+      throw Error("Invalid auto-translate thinking preference.");
+    return save({ autoTranslateThinking: value });
   }
   async function setGeminiPrewarm(value) {
     if (typeof value !== "boolean")
@@ -398,6 +405,7 @@ function createController({
     setLanguage,
     setSyncPlanningLanguage,
     setSyncTitleLanguage,
+    setAutoTranslateThinking,
     setGeminiPrewarm,
     setGeminiSidebarLimit,
     setGeminiRestyle,

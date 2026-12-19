@@ -1,7 +1,7 @@
 /* Synced Gemini conversations section mounted in the native left sidebar. */
 (() => {
   "use strict";
-  const VERSION = "1.0.17";
+  const VERSION = "1.0.22";
   const i18n = globalThis.__AGPAI18n;
   const initialLimit = globalThis.__AGPA_GEMINI_SIDEBAR_LIMIT__;
   const initialCache = globalThis.__AGPA_GEMINI_SIDEBAR_CACHE__;
@@ -13,6 +13,14 @@
     return;
   }
   globalThis.__AGGeminiSidebar?.destroy();
+  const handoff = globalThis.__AGPA_GEMINI_SIDEBAR_HANDOFF__;
+  delete globalThis.__AGPA_GEMINI_SIDEBAR_HANDOFF__;
+  const validHandoff =
+    handoff &&
+    typeof handoff === "object" &&
+    Date.now() - (handoff.at || 0) < 5000
+      ? handoff
+      : null;
   if (!i18n) return;
 
   const CACHE_KEY = "agpa.gemini.sidebar.cache.v1";
@@ -59,7 +67,28 @@
       if (Number.isFinite(h) && h >= 54 && h <= 800) savedHeight = h;
     }
   } catch {}
-  let snapshot = { signedOut: false, activeId: "", items: [], ready: false };
+  const GEMINI_AGENT_URL =
+    /^https:\/\/gemini\.google\.com\/(?:u\/\d+\/)?agent(?:\/|$)/i;
+  const sanitizeAgentHref = (raw) =>
+    typeof raw === "string" && GEMINI_AGENT_URL.test(raw) ? raw : null;
+  const sanitizeAgent = (raw, signedOut = false) => {
+    if (signedOut || !raw || typeof raw !== "object") {
+      return { available: false, active: false, href: null };
+    }
+    const available = !!raw.available;
+    return {
+      available,
+      active: available && !!raw.active,
+      href: available ? sanitizeAgentHref(raw.href) : null,
+    };
+  };
+  let snapshot = {
+    signedOut: false,
+    activeId: "",
+    items: [],
+    ready: false,
+    agent: { available: false, active: false, href: null },
+  };
   const diskCachedItems = sanitizeCachedItems(initialCache?.items);
   if (diskCachedItems.length) {
     snapshot.items = diskCachedItems;
@@ -67,21 +96,85 @@
     try {
       const raw = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
       snapshot.items = sanitizeCachedItems(raw?.items);
+      if (raw?.agentAvailable === true) {
+        snapshot.agent = {
+          available: true,
+          active: false,
+          href: sanitizeAgentHref(raw?.agentHref),
+        };
+      }
     } catch {}
   }
+  if (typeof initialCache?.agentAvailable === "boolean") {
+    snapshot.agent = initialCache.agentAvailable
+      ? {
+          available: true,
+          active: false,
+          href: sanitizeAgentHref(initialCache.agentHref),
+        }
+      : { available: false, active: false, href: null };
+  }
   let hasLiveSync = false;
+  if (
+    validHandoff?.snapshot &&
+    (validHandoff.snapshot.items?.length ||
+      validHandoff.snapshot.signedOut ||
+      validHandoff.snapshot.agent?.available)
+  ) {
+    snapshot = {
+      signedOut: !!validHandoff.snapshot.signedOut,
+      activeId:
+        typeof validHandoff.snapshot.activeId === "string"
+          ? validHandoff.snapshot.activeId
+          : "",
+      items: Array.isArray(validHandoff.snapshot.items)
+        ? validHandoff.snapshot.items
+        : [],
+      ready: !!validHandoff.snapshot.ready,
+      agent: sanitizeAgent(
+        validHandoff.snapshot.agent,
+        !!validHandoff.snapshot.signedOut,
+      ),
+    };
+    hasLiveSync = !!validHandoff.hasLiveSync;
+    if (typeof validHandoff.collapsed === "boolean")
+      collapsed = validHandoff.collapsed;
+    if (
+      validHandoff.savedHeight === null ||
+      (Number.isInteger(validHandoff.savedHeight) &&
+        validHandoff.savedHeight >= 54 &&
+        validHandoff.savedHeight <= 800)
+    ) {
+      savedHeight = validHandoff.savedHeight;
+    }
+  }
   const liveInitial = globalThis.__AGGeminiInline?.getSnapshot?.();
   if (
     liveInitial?.ready &&
-    (liveInitial.items?.length || liveInitial.signedOut)
+    (liveInitial.items?.length ||
+      liveInitial.signedOut ||
+      liveInitial.agent?.available)
   ) {
-    snapshot = liveInitial;
+    snapshot = {
+      signedOut: !!liveInitial.signedOut,
+      activeId: typeof liveInitial.activeId === "string" ? liveInitial.activeId : "",
+      items: Array.isArray(liveInitial.items) ? liveInitial.items : [],
+      ready: true,
+      agent: sanitizeAgent(liveInitial.agent, !!liveInitial.signedOut),
+    };
     hasLiveSync = true;
-  } else if (liveInitial?.activeId) {
-    snapshot.activeId = liveInitial.activeId;
+  } else {
+    if (liveInitial?.activeId) snapshot.activeId = liveInitial.activeId;
+    if (liveInitial?.agent?.available) {
+      snapshot.agent = sanitizeAgent(liveInitial.agent, false);
+    }
   }
 
   let lastPersistedItemsSig = JSON.stringify(snapshot.items.slice(0, 50));
+  let lastPersistedAgentSig = JSON.stringify([
+    !!snapshot.agent?.available,
+    snapshot.agent?.href || null,
+  ]);
   function persistCache(patch) {
     try {
       if (Object.hasOwn(patch, "collapsed")) {
@@ -91,10 +184,30 @@
         if (patch.height === null) localStorage.removeItem(HEIGHT_KEY);
         else localStorage.setItem(HEIGHT_KEY, String(patch.height));
       }
-      if (Object.hasOwn(patch, "items")) {
+      if (
+        Object.hasOwn(patch, "items") ||
+        Object.hasOwn(patch, "agentAvailable") ||
+        Object.hasOwn(patch, "agentHref")
+      ) {
+        let existing = {};
+        try {
+          const parsed = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+          if (parsed && typeof parsed === "object") existing = parsed;
+        } catch {}
         localStorage.setItem(
           CACHE_KEY,
-          JSON.stringify({ updatedAt: Date.now(), items: patch.items }),
+          JSON.stringify({
+            updatedAt: Date.now(),
+            items: Object.hasOwn(patch, "items")
+              ? patch.items
+              : existing.items || [],
+            agentAvailable: Object.hasOwn(patch, "agentAvailable")
+              ? !!patch.agentAvailable
+              : !!existing.agentAvailable,
+            agentHref: Object.hasOwn(patch, "agentHref")
+              ? patch.agentHref
+              : existing.agentHref || null,
+          }),
         );
       }
     } catch {}
@@ -114,6 +227,7 @@
   let syncSafetyTimer = null;
   let syncMinUntil = 0;
   let syncEndTimer = null;
+  let agentHoverTimer = null;
   let pointerDownInList = false;
   let pendingPaint = false;
   const listeners = [];
@@ -157,13 +271,23 @@
   const style = document.createElement("style");
   style.id = "agpa-gemini-sidebar-styles";
   style.textContent = `
-    .agpa-gemini-sidebar{flex-shrink:0;display:flex;flex-direction:column;margin:2px 8px 0;padding-bottom:0;color:var(--foreground,#0a0a0c);font-family:inherit;user-select:none}
+    [role="navigation"] > div:has(+ [data-agpa-gemini-sidebar]:not([hidden])){margin-top:2px!important}
+    [data-agpa-gemini-sidebar]:not([hidden]) + div{padding-top:2px!important}
+    [data-agpa-gemini-sidebar]:not([hidden]) + div > div.py-3{padding-top:2px!important}
+    .agpa-gemini-sidebar{flex-shrink:0;display:flex;flex-direction:column;margin:0 8px 0;padding-bottom:0;color:var(--foreground,#0a0a0c);font-family:inherit;user-select:none}
     .agpa-gemini-sidebar[data-collapsed="true"]{padding-bottom:4px;border-bottom:1px solid color-mix(in srgb,var(--border,rgba(128,128,128,.22)) 85%,transparent)}
     .agpa-gemini-sidebar[hidden]{display:none!important}
-    .agpa-gs-resizer{position:relative;flex-shrink:0;height:9px;margin:2px 0 0;cursor:row-resize;touch-action:none}
+    .agpa-gs-resizer{position:relative;flex-shrink:0;height:7px;margin:0;cursor:row-resize;touch-action:none}
     .agpa-gs-resizer::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;transform:translateY(-50%);background:color-mix(in srgb,var(--border,rgba(128,128,128,.22)) 85%,transparent);transition:height .12s ease,background-color .12s ease,opacity .12s ease}
     .agpa-gs-resizer:hover::after,.agpa-gs-resizer[data-dragging="true"]::after{height:2px;background:var(--primary,#2f75c3);opacity:.75}
     .agpa-gemini-sidebar[data-collapsed="true"] .agpa-gs-resizer{display:none}
+    .agpa-gs-agent-wrap{display:flex;flex-direction:column;padding:0 0 3px;margin:0 0 1px;border-bottom:1px solid color-mix(in srgb,var(--border,rgba(128,128,128,.22)) 75%,transparent)}
+    .agpa-gs-agent-wrap[hidden]{display:none!important}
+    .agpa-gs-agent{display:flex;align-items:center;gap:6px;width:100%;height:30px;padding:0 6px;border:0;border-radius:7px;background:transparent;color:var(--foreground,#0a0a0c);font-family:inherit;font-size:13px;font-weight:400;line-height:1.35;text-align:left;cursor:pointer;transition:background .12s,color .12s}
+    .agpa-gs-agent:hover{background:color-mix(in srgb,var(--foreground,#0a0a0c) 5.5%,transparent)}
+    .agpa-gs-agent[data-active="true"]{background:color-mix(in srgb,var(--foreground,#0a0a0c) 9%,transparent);font-weight:500}
+    .agpa-gs-agent-title{display:inline-flex;align-items:center;gap:6px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .agpa-gs-agent-title::after{content:var(--agpa-plugin-badge,"(plugin)") / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3);flex-shrink:0}
     .agpa-gs-header{display:flex;align-items:center;justify-content:space-between;gap:4px;height:32px;padding:0 4px 0 6px}
     .agpa-gs-toggle{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground,#71717a);font-family:inherit;font-size:13px;font-weight:400;line-height:1.35;text-align:left;cursor:pointer;transition:color .15s}
     .agpa-gs-toggle:hover{color:var(--foreground,#0a0a0c)}
@@ -179,7 +303,7 @@
     .agpa-gs-header:is(:hover,:focus-within) .agpa-gs-refresh,.agpa-gs-refresh[data-spinning="true"]{opacity:1}
     .agpa-gs-refresh[data-spinning="true"] svg{animation:agpa-gs-spin .75s linear infinite}
     @keyframes agpa-gs-spin{to{transform:rotate(360deg)}}
-    .agpa-gs-icon-btn:focus-visible,.agpa-gs-toggle:focus-visible,.agpa-gs-row-btn:focus-visible,.agpa-gs-empty:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:1px}
+    .agpa-gs-icon-btn:focus-visible,.agpa-gs-toggle:focus-visible,.agpa-gs-agent:focus-visible,.agpa-gs-row-btn:focus-visible,.agpa-gs-empty:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:1px}
     .agpa-gs-body{display:flex;flex-direction:column;gap:2px;margin-top:0}
     .agpa-gemini-sidebar[data-collapsed="true"] .agpa-gs-body{display:none}
     .agpa-gs-list{display:flex;flex-direction:column;gap:1px;max-height:84px;overflow-y:auto;overscroll-behavior:contain;padding-right:1px}
@@ -213,6 +337,23 @@
   const root = document.createElement("section");
   root.className = "agpa-gemini-sidebar";
   root.setAttribute("data-agpa-gemini-sidebar", "");
+
+  const agentWrap = document.createElement("div");
+  agentWrap.className = "agpa-gs-agent-wrap";
+  agentWrap.setAttribute("data-agpa-gs-agent-wrap", "");
+  agentWrap.hidden = true;
+
+  const agentBtn = document.createElement("button");
+  agentBtn.type = "button";
+  agentBtn.className = "agpa-gs-agent";
+  agentBtn.setAttribute("data-agpa-gs-agent", "");
+  i18n.set(agentBtn, "Open Gemini Agent", {}, "aria-label");
+  i18n.set(agentBtn, "Open Gemini Agent", {}, "title");
+  const agentTitleSpan = document.createElement("span");
+  agentTitleSpan.className = "agpa-gs-agent-title";
+  i18n.set(agentTitleSpan, "Gemini Agent");
+  agentBtn.append(agentTitleSpan);
+  agentWrap.append(agentBtn);
 
   const header = document.createElement("div");
   header.className = "agpa-gs-header";
@@ -268,7 +409,7 @@
   resizer.setAttribute("data-agpa-gs-resizer", "");
 
   body.append(list, notice);
-  root.append(header, body, resizer);
+  root.append(agentWrap, header, body, resizer);
 
   function applyListHeight() {
     if (savedHeight !== null) {
@@ -555,6 +696,33 @@
     globalThis.__AGGeminiInline?.newChat?.();
   });
 
+  on(agentBtn, "click", () => {
+    if (agentHoverTimer) {
+      clearTimeout(agentHoverTimer);
+      agentHoverTimer = null;
+    }
+    globalThis.__AGGeminiInline?.openAgent?.({
+      href: snapshot.agent?.href || undefined,
+    });
+  });
+
+  on(agentBtn, "pointerenter", () => {
+    if (stopped || isGeminiVisible() || !snapshot.agent?.available) return;
+    if (agentHoverTimer) clearTimeout(agentHoverTimer);
+    agentHoverTimer = setTimeout(() => {
+      agentHoverTimer = null;
+      if (stopped || isGeminiVisible() || !snapshot.agent?.available) return;
+      globalThis.__AGGeminiInline?.prewarmAgent?.();
+    }, 180);
+  });
+
+  on(agentBtn, "pointerleave", () => {
+    if (agentHoverTimer) {
+      clearTimeout(agentHoverTimer);
+      agentHoverTimer = null;
+    }
+  });
+
   on(list, "pointerdown", () => {
     pointerDownInList = true;
   });
@@ -623,6 +791,13 @@
     }
 
     const geminiOpen = isGeminiVisible();
+    const agentAvailable =
+      limit !== 0 && !snapshot.signedOut && !!snapshot.agent?.available;
+    const agentActive = agentAvailable && geminiOpen && !!snapshot.agent?.active;
+    agentWrap.hidden = !agentAvailable;
+    if (agentActive) agentBtn.setAttribute("data-active", "true");
+    else agentBtn.removeAttribute("data-active");
+
     const emptyKey = snapshot.signedOut
       ? "Sign in to Gemini to sync chats"
       : syncing
@@ -637,7 +812,7 @@
       loadingMore: loadingMore && limit === -1,
       items: visibleItems.map((it) => [it.id, it.title, it.pinned ? 1 : 0]),
     });
-    const renderSig = `${itemsSig}|${geminiOpen ? 1 : 0}|${snapshot.activeId}`;
+    const renderSig = `${itemsSig}|${geminiOpen ? 1 : 0}|${agentActive ? "" : snapshot.activeId}|${agentAvailable ? 1 : 0}|${agentActive ? 1 : 0}`;
     if (renderSig === lastRenderSig && list.childElementCount > 0) {
       return;
     }
@@ -652,7 +827,10 @@
       for (const row of list.querySelectorAll(".agpa-gs-row")) {
         const id = row.getAttribute("data-agpa-gs-id") || "";
         const isActive =
-          geminiOpen && !!snapshot.activeId && id === snapshot.activeId;
+          geminiOpen &&
+          !agentActive &&
+          !!snapshot.activeId &&
+          id === snapshot.activeId;
         if (isActive) row.setAttribute("data-active", "true");
         else row.removeAttribute("data-active");
       }
@@ -685,7 +863,10 @@
       row.setAttribute("role", "listitem");
       row.setAttribute("data-agpa-gs-id", item.id || "");
       const isActive =
-        geminiOpen && !!snapshot.activeId && item.id === snapshot.activeId;
+        geminiOpen &&
+        !agentActive &&
+        !!snapshot.activeId &&
+        item.id === snapshot.activeId;
       if (isActive) row.setAttribute("data-active", "true");
 
       const btn = document.createElement("button");
@@ -743,6 +924,14 @@
       '[data-sidebar-scroll-container="true"]',
     );
     if (scrollContainer) {
+      const nav = scrollContainer.closest('[role="navigation"]');
+      if (nav) {
+        let host = scrollContainer;
+        while (host.parentElement && host.parentElement !== nav) {
+          host = host.parentElement;
+        }
+        if (host.parentElement === nav) return { mode: "before", anchor: host };
+      }
       const flexHost = scrollContainer.closest(".flex-1") || scrollContainer;
       if (flexHost.parentElement) return { mode: "before", anchor: flexHost };
     }
@@ -838,8 +1027,19 @@
       if (!next || typeof next !== "object") return;
       const items = Array.isArray(next.items) ? next.items : [];
       const signedOut = !!next.signedOut;
-      const isReady = !!next.ready || items.length > 0 || signedOut;
-      const activeId = typeof next.activeId === "string" ? next.activeId : "";
+      const hasAgentField = Object.hasOwn(next, "agent");
+      const nextAgent = hasAgentField
+        ? sanitizeAgent(next.agent, signedOut)
+        : signedOut
+          ? { available: false, active: false, href: null }
+          : snapshot.agent;
+      const isReady =
+        !!next.ready || items.length > 0 || nextAgent.available || signedOut;
+      const activeId = nextAgent.active
+        ? ""
+        : typeof next.activeId === "string"
+          ? next.activeId
+          : "";
       if (!items.length && !signedOut && !isReady) {
         if (activeId && activeId !== snapshot.activeId) {
           snapshot = { ...snapshot, activeId };
@@ -847,14 +1047,30 @@
         }
         return;
       }
-      // On cold startup with disk-cached chats, never wipe the cache due to a slow
-      // empty hydrate; only clear on explicit sign-out or after a live list was seen.
-      if (
-        !items.length &&
-        !signedOut &&
-        !hasLiveSync &&
-        snapshot.items.length > 0
-      ) {
+      // Never wipe an existing non-empty chat list due to a transient empty DOM
+      // hydrate (e.g. during reload, Agent view, or drawer collapse); only clear
+      // on explicit sign-out.
+      if (!items.length && !signedOut && snapshot.items.length > 0) {
+        const agentChanged =
+          hasAgentField &&
+          (nextAgent.available !== snapshot.agent?.available ||
+            nextAgent.active !== snapshot.agent?.active ||
+            nextAgent.href !== snapshot.agent?.href);
+        if (agentChanged || activeId !== snapshot.activeId) {
+          snapshot = { ...snapshot, activeId, agent: nextAgent };
+          const nextAgentSig = JSON.stringify([
+            !!nextAgent.available,
+            nextAgent.href || null,
+          ]);
+          if (nextAgentSig !== lastPersistedAgentSig) {
+            lastPersistedAgentSig = nextAgentSig;
+            persistCache({
+              agentAvailable: !!nextAgent.available,
+              agentHref: nextAgent.available ? nextAgent.href : null,
+            });
+          }
+          paint();
+        }
         setSyncing(false);
         return;
       }
@@ -870,12 +1086,16 @@
       snapshot = {
         signedOut,
         activeId,
-        items,
+        items:
+          !items.length && !signedOut && nextAgent.available && snapshot.items.length > 0
+            ? snapshot.items
+            : items,
         ready: true,
+        agent: nextAgent,
       };
       const cacheItems = signedOut
         ? []
-        : items.slice(0, 50).map((it) => ({
+        : snapshot.items.slice(0, 50).map((it) => ({
             id: it.id,
             href: it.href,
             title: it.title,
@@ -883,13 +1103,28 @@
             index: it.index,
           }));
       const nextSig = JSON.stringify(cacheItems);
+      const nextAgentSig = JSON.stringify([
+        !!nextAgent.available,
+        nextAgent.href || null,
+      ]);
+      const cachePatch = {};
       if (nextSig !== lastPersistedItemsSig) {
         lastPersistedItemsSig = nextSig;
-        persistCache({ items: cacheItems });
+        cachePatch.items = cacheItems;
+      }
+      if (nextAgentSig !== lastPersistedAgentSig) {
+        lastPersistedAgentSig = nextAgentSig;
+        cachePatch.agentAvailable = !!nextAgent.available;
+        cachePatch.agentHref = nextAgent.available ? nextAgent.href : null;
+      }
+      if (Object.keys(cachePatch).length > 0) {
+        persistCache(cachePatch);
       }
       paint();
     },
     status() {
+      const agentAvailable =
+        limit !== 0 && !snapshot.signedOut && !!snapshot.agent?.available;
       return {
         version: VERSION,
         mounted: root.isConnected,
@@ -907,9 +1142,24 @@
               : Math.min(limit, snapshot.items.length),
         signedOut: snapshot.signedOut,
         ready: snapshot.ready,
+        agentAvailable,
+        agentActive: agentAvailable && isGeminiVisible() && !!snapshot.agent?.active,
       };
     },
     destroy() {
+      if (
+        snapshot.items.length ||
+        snapshot.signedOut ||
+        snapshot.agent?.available
+      ) {
+        globalThis.__AGPA_GEMINI_SIDEBAR_HANDOFF__ = {
+          at: Date.now(),
+          snapshot,
+          hasLiveSync,
+          collapsed,
+          savedHeight,
+        };
+      }
       stopped = true;
       if (noticeTimer) {
         clearTimeout(noticeTimer);
@@ -922,6 +1172,10 @@
       if (syncEndTimer) {
         clearTimeout(syncEndTimer);
         syncEndTimer = null;
+      }
+      if (agentHoverTimer) {
+        clearTimeout(agentHoverTimer);
+        agentHoverTimer = null;
       }
       if (loadingMoreTimer) {
         clearTimeout(loadingMoreTimer);

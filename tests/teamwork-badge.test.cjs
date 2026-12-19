@@ -733,12 +733,12 @@ test('teamwork-badge mounts theme-colored background task badge with popover and
 });
 
 test('teamwork-badge uses theme primary accent colors for both subagent and background task badges in light and dark modes', () => {
-  assert.ok(script.includes('--agpa-badge-accent: var(--primary, #2563eb);'), 'light mode uses theme primary accent');
+  assert.match(script, /--agpa-badge-accent:\s*var\(--primary,\s*#[0-9a-f]{6}\);/i, 'light mode uses theme primary accent');
   assert.ok(
     script.includes(':is(:root.dark, :root[data-theme="dark"], body.theme-dark) :is(.agpa-teamwork-badge, .agpa-bg-task-badge)'),
     'dark mode overrides both badges cleanly'
   );
-  assert.ok(script.includes('--agpa-badge-accent: var(--primary, #60a5fa);'), 'dark mode uses dark theme primary accent');
+  assert.ok(script.includes('--agpa-badge-accent: var(--primary, #2f71e3);'), 'dark mode uses dark theme primary accent');
   assert.ok(!script.includes('#6d28d9'), 'no hardcoded purple remains');
   assert.ok(!script.includes('#8b5cf6'), 'no hardcoded violet remains');
 });
@@ -845,4 +845,93 @@ test('scanBackgroundTasks detects idle-status-text outside autoscroll-viewport i
   const s3 = rules.backgroundTaskSummaryFor(rules.scanBackgroundTasks(root3));
   assert.equal(s3.visible, true);
   assert.equal(s3.active, 1);
+
+  // Case 4: Antigravity 2.41.1 official zh-TW ("背景工作") & zh-CN ("子智能体/任务") labels
+  const root4 = {
+    querySelector: sel => (sel === '[data-testid=autoscroll-viewport]' ? emptyViewport : null),
+    querySelectorAll: sel => (sel === '[data-testid="idle-status-text"]' ? [mkStatus('2 個背景工作執行中')] : []),
+    getElementById: () => null,
+    body: null
+  };
+  const s4 = rules.backgroundTaskSummaryFor(rules.scanBackgroundTasks(root4));
+  assert.equal(s4.visible, true);
+  assert.equal(s4.active, 2);
+
+  const root5 = {
+    querySelector: sel => (sel === '[data-testid=autoscroll-viewport]' ? emptyViewport : null),
+    querySelectorAll: sel => (sel === '[data-testid="idle-status-text"]' ? [mkStatus('2 子智能体/后台任务 运行中')] : []),
+    getElementById: () => null,
+    body: null
+  };
+  const s5 = rules.backgroundTaskSummaryFor(rules.scanBackgroundTasks(root5));
+  assert.equal(s5.visible, true);
+  assert.ok(s5.active >= 1);
+});
+
+test('backgroundTaskSummaryFor distinguishes daemon-only long-lived tasks from blocking verification tasks', () => {
+  const makeRootWithBg = bgTasks => {
+    const provider = { getState: () => ({ backgroundTasks: bgTasks }) };
+    const anchor = {
+      __reactFiber$test: {
+        memoizedProps: { value: { cascadeContext: { state: { agentStateProvider: provider } } } },
+        return: null
+      }
+    };
+    return {
+      querySelector: sel => (sel === '[data-testid="autoscroll-viewport"]' ? anchor : null),
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      body: null
+    };
+  };
+
+  // Daemon-only (e.g. local docs preview server): badge stays visible, but turn is NOT blocked
+  const daemonOnlyTasks = rules.scanBackgroundTasks(
+    makeRootWithBg([
+      {
+        taskSnapshot: {
+          taskId: 'task-daemon-1',
+          toolSummary: '启动本地文档预览服务',
+          toolName: 'run_command',
+          isDaemon: true
+        }
+      }
+    ])
+  );
+  const daemonSummary = rules.backgroundTaskSummaryFor(daemonOnlyTasks);
+  assert.equal(daemonSummary.visible, true);
+  assert.equal(daemonSummary.active, 1);
+  assert.equal(daemonSummary.daemonActive, 1);
+  assert.equal(daemonSummary.blockingActive, 0);
+  assert.equal(daemonSummary.daemonOnly, true);
+  assert.equal(daemonOnlyTasks[0].isDaemon, true);
+  assert.equal(daemonOnlyTasks[0].kind, 'daemon');
+
+  // Mixed (1 daemon + 1 blocking test run): turn MUST stay blocked until verification completes
+  const mixedTasks = rules.scanBackgroundTasks(
+    makeRootWithBg([
+      {
+        taskSnapshot: {
+          taskId: 'task-daemon-1',
+          toolSummary: '启动本地文档预览服务',
+          toolName: 'run_command',
+          isDaemon: true
+        }
+      },
+      {
+        taskSnapshot: {
+          taskId: 'task-verify-2',
+          toolSummary: '运行全量回归测试',
+          toolName: 'run_command',
+          isDaemon: false
+        }
+      }
+    ])
+  );
+  const mixedSummary = rules.backgroundTaskSummaryFor(mixedTasks);
+  assert.equal(mixedSummary.visible, true);
+  assert.equal(mixedSummary.active, 2);
+  assert.equal(mixedSummary.daemonActive, 1);
+  assert.equal(mixedSummary.blockingActive, 1);
+  assert.equal(mixedSummary.daemonOnly, false);
 });

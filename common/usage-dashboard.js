@@ -1,7 +1,7 @@
 /* Local usage analytics: minimalist home overview card and full usage dashboard. */
 (() => {
   "use strict";
-  const VERSION = "1.0.11";
+  const VERSION = "1.0.13";
   if (globalThis.__AGUsageDashboard?.version === VERSION) return;
   globalThis.__AGUsageDashboard?.destroy();
 
@@ -41,6 +41,9 @@
     providerStatusFetchedAt = 0,
     quotaGroups = null,
     quotaLoading = false,
+    availableModels = null,
+    availableModelsLoading = false,
+    availableModelsFetchedAt = 0,
     dashboardOpen = false,
     dashboardOpenedUrl = "",
     dashboardPanel = null,
@@ -191,6 +194,111 @@
         analyticsLoading = false;
         resolve(analyticsData);
       }
+    });
+  }
+
+  function refreshAvailableModels(force = false) {
+    if (stopped) return Promise.resolve(availableModels);
+    if (
+      !force &&
+      availableModels &&
+      Date.now() - availableModelsFetchedAt < 60000 &&
+      !availableModelsLoading
+    ) {
+      return Promise.resolve(availableModels);
+    }
+    const fetcher = globalThis.__AGModelUI?.getAvailableModels;
+    if (typeof fetcher !== "function") {
+      return Promise.resolve(availableModels);
+    }
+    availableModelsLoading = true;
+    return Promise.resolve()
+      .then(() => fetcher(force))
+      .then((list) => {
+        availableModelsLoading = false;
+        if (Array.isArray(list) && list.length) {
+          availableModels = list;
+          availableModelsFetchedAt = Date.now();
+          if (dashboardOpen) renderDashboard();
+        }
+        return availableModels;
+      })
+      .catch(() => {
+        availableModelsLoading = false;
+        return availableModels;
+      });
+  }
+
+  function buildDynamicModelHealth(rawHealthList) {
+    const source = Array.isArray(rawHealthList) ? rawHealthList : [];
+    const catalog = Array.isArray(availableModels) && availableModels.length
+      ? availableModels
+      : null;
+    if (!catalog) {
+      return source.map((h) => ({
+        ...h,
+        label: formatModelName(h.name),
+      }));
+    }
+    const stripVariant = (raw) =>
+      String(raw || "")
+        .toLowerCase()
+        .replace(/^models\//, "")
+        .replace(
+          /-(?:tiered-)?(?:extra-high|xhigh|extra|high|medium|low|minimal|thinking|r)$/i,
+          "",
+        )
+        .trim();
+    const buckets = catalog.map((entry) => ({
+      entry,
+      name: entry.baseId || entry.displayName,
+      label: entry.displayName,
+      total: 0,
+      ok: 0,
+      errors: 0,
+      recent: [],
+    }));
+    const findBucket = (rawName) => {
+      const lower = String(rawName || "").toLowerCase().replace(/^models\//, "");
+      const stripped = stripVariant(lower);
+      const formatted = formatModelName(rawName).toLowerCase();
+      return (
+        buckets.find((b) => (b.entry.ids || []).includes(lower)) ||
+        buckets.find(
+          (b) =>
+            (b.entry.baseIds || []).includes(stripped) ||
+            (b.entry.baseIds || []).includes(lower),
+        ) ||
+        buckets.find(
+          (b) => String(b.label || "").toLowerCase() === formatted,
+        ) ||
+        null
+      );
+    };
+    for (const h of source) {
+      const bucket = findBucket(h.name);
+      if (!bucket) continue;
+      bucket.ok += h.ok || 0;
+      bucket.errors += h.errors || 0;
+      bucket.total += h.total || 0;
+      if (Array.isArray(h.recent) && h.recent.length) {
+        bucket.recent.push(...h.recent);
+      }
+    }
+    return buckets.map((b) => {
+      const sortedRecent = b.recent
+        .slice()
+        .sort((a, c) => (a?.t || 0) - (c?.t || 0))
+        .slice(-40);
+      return {
+        name: b.name,
+        label: b.label,
+        total: b.total,
+        ok: b.ok,
+        errors: b.errors,
+        rate: b.total > 0 ? Math.round((b.ok / b.total) * 100) : null,
+        recent: sortedRecent,
+      };
     });
   }
 
@@ -873,10 +981,10 @@
     if (viewport) {
       const hasMessages = Boolean(
         viewport.querySelector(
-          "[data-testid*=user-input],[data-testid*=message-content],article,[role=article]",
+          '[data-testid*=user-input],[data-testid*=message-content],[data-testid="cascade-system-message-toolbar"],article,[role=article]',
         ) ||
           viewport.querySelector(
-            'button[aria-label*="Good response" i],button[aria-label*="Copy" i]',
+            'button[aria-pressed],button[aria-label*="Good response" i],button[aria-label="答得好"],button[aria-label*="Copy" i],button[aria-label="复制"],button[aria-label="複製"]',
           ),
       );
       if (hasMessages) return false;
@@ -1735,8 +1843,9 @@
       heatCard.append(heatHead, buildHeatmap(agg.daily, 53, dashHeatMetric));
       inner.append(heatCard);
 
-      // Model Health Timeline Card (filtered by range & project, exact full-period rates + last 40 chronological outcomes)
-      const healthEntries = (agg.modelHealth || []).slice(0, 8);
+      // Model Health Timeline Card (auto-follows live available models catalog when available,
+      // merging effort/tiered variants and keeping exact full-period rates + last 40 chronological outcomes)
+      const healthEntries = buildDynamicModelHealth(agg.modelHealth || []);
       const healthCard = el("div", {
         class: "agpa-dash-card agpa-dash-section",
       });
@@ -1747,7 +1856,7 @@
       const overallOk = healthEntries.reduce((sum, h) => sum + (h.ok || 0), 0);
       const overallRate = overallTotal
         ? Math.round((overallOk / overallTotal) * 100)
-        : 100;
+        : null;
       healthCard.append(
         el(
           "div",
@@ -1758,7 +1867,8 @@
           }),
           el("span", {
             class: "agpa-dash-scope-note",
-            text: `${overallRate}% ${t("succeeded")}`,
+            text:
+              overallRate === null ? "—" : `${overallRate}% ${t("succeeded")}`,
           }),
         ),
       );
@@ -1794,20 +1904,24 @@
               }),
             );
           }
+          const displayLabel = h.label || formatModelName(h.name);
+          const hasRequests = (h.total || 0) > 0;
           list.append(
             el(
               "div",
               { class: "agpa-health-row" },
               el("span", {
                 class: "agpa-health-model",
-                title: formatModelName(h.name),
-                text: formatModelName(h.name),
+                title: displayLabel,
+                text: displayLabel,
               }),
               bars,
               el("span", {
                 class: "agpa-health-rate",
-                title: `${formatNumber(h.ok)} / ${formatNumber(h.total)}`,
-                text: `${h.rate}%`,
+                title: hasRequests
+                  ? `${formatNumber(h.ok)} / ${formatNumber(h.total)}`
+                  : t("No local requests yet"),
+                text: hasRequests ? `${h.rate}%` : "—",
               }),
             ),
           );
@@ -1952,6 +2066,7 @@
     requestAnalytics(false);
     requestProviderStatus(false);
     refreshQuota(false);
+    refreshAvailableModels(false);
     renderAll();
   }
 
@@ -2251,6 +2366,7 @@
       requestAnalytics(true);
       requestProviderStatus(true);
       refreshQuota(true);
+      refreshAvailableModels(true);
     },
     getHomeEnabled: () => homeEnabled,
     setHomeEnabled: (val) => {

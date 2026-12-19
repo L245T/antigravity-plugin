@@ -95,6 +95,77 @@ function cleanEnvironment() {
   return env;
 }
 
+function findFreeLoopbackPort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      srv.close((err) => {
+        if (err || !port) reject(err || Error("No loopback port available."));
+        else resolve(port);
+      });
+    });
+  });
+}
+
+async function discoverInspectorEndpoint(
+  port,
+  { attempts = 80, delayMs = 150, fetchImpl = fetch } = {},
+) {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetchImpl(`http://127.0.0.1:${port}/json/list`, {
+        signal: AbortSignal.timeout(800),
+      });
+      if (res.ok) {
+        const list = await res.json();
+        const ws = Array.isArray(list)
+          ? list.find((item) =>
+              /^ws:\/\/127\.0\.0\.1:\d+\//.test(
+                String(item?.webSocketDebuggerUrl || ""),
+              ),
+            )?.webSocketDebuggerUrl
+          : null;
+        if (ws) return ws;
+      }
+    } catch {}
+    if (i < attempts - 1) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+  return null;
+}
+
+function buildLaunchSpec({ appExe, nativeIconsSupported = true, inspectPort = 0 }) {
+  const appArgs = [
+    "--remote-debugging-address=127.0.0.1",
+    "--remote-debugging-port=0",
+  ];
+  if (nativeIconsSupported !== false) {
+    appArgs.push(
+      inspectPort > 0 ? `--inspect=127.0.0.1:${inspectPort}` : "--inspect=127.0.0.1:0",
+    );
+  }
+  const bundle = appBundleFromExecutable(appExe);
+  if (bundle) {
+    return {
+      command: "/usr/bin/open",
+      args: ["-a", bundle, "--args", ...appArgs],
+      usesLaunchServices: true,
+      inspectPort: nativeIconsSupported !== false ? inspectPort : 0,
+    };
+  }
+  return {
+    command: appExe,
+    args: appArgs,
+    usesLaunchServices: false,
+    inspectPort: 0,
+  };
+}
+
 async function launch() {
   if (launching) return launching;
   launching = (async () => {
@@ -117,12 +188,59 @@ async function launch() {
       log("Focused existing Antigravity; no process was restarted.");
       return;
     }
-    const args = [
-      "--remote-debugging-address=127.0.0.1",
-      "--remote-debugging-port=0",
-    ];
-    if (data.nativeIconsSupported !== false) args.push("--inspect=127.0.0.1:0");
-    const child = spawn(data.appExe, args, {
+    const wantInspect = data.nativeIconsSupported !== false;
+    const bundle = appBundleFromExecutable(data.appExe);
+    let inspectPort = 0;
+    if (bundle && wantInspect) {
+      try {
+        inspectPort = await findFreeLoopbackPort();
+      } catch (error) {
+        log("Loopback port probe failed: " + error.message);
+      }
+    }
+    const spec = buildLaunchSpec({
+      appExe: data.appExe,
+      nativeIconsSupported: wantInspect && (!bundle || inspectPort > 0),
+      inspectPort,
+    });
+    if (spec.usesLaunchServices) {
+      // Launch via macOS LaunchServices (`open -a`) so Antigravity receives a genuine
+      // Aqua GUI app context, Interactive QoS, TCC responsible process, and CoreAudio VPIO
+      // voice-isolation pipeline identical to launching stock Antigravity.app.
+      const child = spawn(spec.command, spec.args, {
+        env: cleanEnvironment(),
+        stdio: "ignore",
+        detached: true,
+      });
+      child.unref();
+      child.on("error", (error) =>
+        log("Application launch failed: " + error.code),
+      );
+      await new Promise((resolve) => {
+        child.once("spawn", resolve);
+        child.once("error", resolve);
+      });
+      if (spec.inspectPort > 0) {
+        void discoverInspectorEndpoint(spec.inspectPort)
+          .then(async (wsUrl) => {
+            if (!wsUrl) {
+              log("Native icon setup unavailable: Inspector endpoint did not appear.");
+              return;
+            }
+            try {
+              await attachNative(wsUrl, paths);
+              log("Native icon controller attached; inspector cleanup scheduled.");
+            } catch (error) {
+              log("Native icon setup unavailable: " + error.message);
+            }
+          })
+          .catch((error) =>
+            log("Native icon setup unavailable: " + error.message),
+          );
+      }
+      return;
+    }
+    const child = spawn(spec.command, spec.args, {
       env: cleanEnvironment(),
       stdio: ["ignore", "ignore", "pipe"],
       detached: true,
@@ -290,4 +408,9 @@ if (require.main === module) {
   });
 }
 
-module.exports = { appBundleFromExecutable, cleanEnvironment };
+module.exports = {
+  appBundleFromExecutable,
+  buildLaunchSpec,
+  cleanEnvironment,
+  discoverInspectorEndpoint,
+};

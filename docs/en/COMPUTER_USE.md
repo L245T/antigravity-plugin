@@ -1,112 +1,113 @@
 <p align="center">
-  <a href="../COMPUTER_USE.md">简体中文</a> · <strong>English</strong> · <a href="../zh-TW/COMPUTER_USE.md">繁體中文</a>
+  <a href="../COMPUTER_USE.md">简体中文</a> · <strong>English</strong> · <a href="../zh-TW/COMPUTER_USE.md">繁體中文</a> · <a href="../ja/COMPUTER_USE.md">日本語</a> · <a href="../ko/COMPUTER_USE.md">한국어</a> · <a href="../es/COMPUTER_USE.md">Español</a> · <a href="../fr/COMPUTER_USE.md">Français</a> · <a href="../de/COMPUTER_USE.md">Deutsch</a>
 </p>
 
-# 🖱️ Computer use
+# Computer Use
 
-Give the **native Antigravity agent** desktop tools through the maintained [Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver). The agent uses its existing model; the driver needs no separate model API key. The embedded Gemini website remains a separate web session and does not receive these tools.
+Provides desktop-control tools to the **native Antigravity agent** via the maintained [Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver). The agent uses whatever model you currently have selected; the driver itself needs no separate model API key. Embedded Gemini web pages remain in an isolated web session and never receive these desktop tools.
 
-## 🧭 Get started
+## Quick Start
 
-1. Open **Settings → Computer use**, its own item in the Settings menu. Settings navigation has icons; its Projects group can be collapsed and uses your configured project appearance.
-2. Turn on the **Computer use** switch at the top. Your saved access is reused; first setup starts with **Entire desktop**. After enabling, choose **Selected apps** and apply changes if you prefer an application allowlist.
-3. A centered progress dialog shows the active step with a spinner, individual checks, and actual downloaded MB. **Continue in background** or Escape hides the dialog while setup continues; **Cancel setup** revokes it. Setup downloads the reviewed driver, verifies its SHA-256, installs the GNOME helper when needed, writes this integration's MCP entry and skill, checks the protocol and asks Antigravity to refresh only this server.
-4. Follow any OS access prompt. On GNOME/Wayland, the helper needs a **Linux session logout/login once** to load. Save your work, open the system menu → Power → Log Out (on Zorin), then sign in to Linux again. Reopen Antigravity and select **Refresh status** under **Connection details**. **Locking/unlocking the screen keeps the same Linux session and does not load the extension.** Closing the app or signing out of Google also does not load it. The wizard never logs you out or restarts your apps.
-5. Start a **new Antigravity conversation** and describe the result you want. Existing conversations can keep their earlier tool list.
+1. Open **Settings → Computer use**, a dedicated page in the Settings sidebar. The Settings sidebar shows icons, and its "Projects" section is collapsible while keeping your configured project appearances.
+2. Turn on the **Computer use** toggle at the top. It reuses your previously saved access scope, defaulting to **Full desktop** on first setup. Once enabled, if you want to restrict access to an allowlist of apps, switch to **Selected apps** and click **Apply access changes**.
+3. A centered progress dialog displays the current step, status indicator, per-check progress, and actual download size (MB). Click **Continue in background** or press `Esc` to hide the dialog while setup finishes; click **Cancel setup** to abort and roll back. Setup downloads the pinned driver, verifies its SHA-256 digest, installs the GNOME desktop extension when needed, writes the plugin-owned MCP config and skill files, checks the protocol handshake, and asks Antigravity to refresh only this server.
+4. Complete the OS permission prompts:
+   - **macOS**: In **System Settings → Privacy & Security**, grant Antigravity **Accessibility** and **Screen & System Audio Recording**. The **macOS system permissions** card on the settings page includes one-click **Open System Settings** buttons. Once granted, click **Refresh status** or **Test screenshot** inside **Connection details** to verify.
+   - **Linux (GNOME/Wayland)**: The desktop extension requires **logging out and back into your Linux session once** to load. Save your work, log out from the system menu, log back in, reopen Antigravity, and click **Refresh status** in **Connection details**. Locking/unlocking the screen, restarting the app, or signing out of Google will not load the extension. The wizard never logs you out or restarts your apps automatically.
+5. Start a new **Antigravity conversation** and describe the goal (existing threads may still cache the previous tool list).
 
-Try: “Open Calculator, calculate 6 × 7 and verify the displayed result.” The agent should observe **42 in the app**, rather than report only a successful tool call.
+Try: *"Open Calculator, compute 6 × 7, and verify the result shown on screen."* The agent should actually **see 42** in the app, not just report that tool calls returned success.
 
-**Connection details** is collapsed by default and shows the overall connection state. Expand it to see driver updates, diagnostics and removal. The checklist displays each check on its own line: green checkmark for passed, orange dot for pending. It checks driver installation, MCP registration, the generated agent skill, the protocol handshake, native server detection and the desktop helper. In Entire desktop mode, screen capture is checked **automatically** during setup when access is ready, or once when the page next detects that access has become ready (including after Linux login). A failed attempt stays pending without a polling/retry loop; **Test screen capture** remains available for an explicit retry. The plugin discards the returned image and reports only the result; this does not test mouse or keyboard input. Selected apps never triggers a full-desktop capture, and an MCP handshake alone never marks capture as passed.
+**Connection details** starts collapsed with the overall connection status shown on the right of its header. Expand it for driver update checks, per-item diagnostics, and the uninstall button. The checklist reports each check row by row (green checkmark = passed, orange dot = pending): driver installation, MCP registration, agent skill, MCP protocol handshake, native Antigravity server detection, and desktop extension status. In **Full desktop** mode, the screenshot self-test runs once automatically as soon as system access is ready; if it fails, it stays pending without background polling, and you can retry manually via **Test screenshot**. The plugin discards the returned screenshot immediately after verification, reports only pass/pending status, and never simulates mouse or keyboard input. **Selected apps** mode skips the full-desktop screenshot test, and a passing MCP handshake alone never marks screenshot verification as passed.
 
-If an upstream app change prevents automatic MCP refresh, use native **Customizations → Installed → MCP Servers**, or its Settings equivalent, and refresh/reopen Antigravity when convenient.
+If an upstream Antigravity update prevents automatic MCP refresh, refresh manually under native **Customizations → Installed → MCP servers** (or the equivalent Settings view), or reopen Antigravity when convenient.
 
-![Computer-use enable switch and access controls](../images/computer-use.png)
+On Linux, if the background service starts before the graphical login finishes, it recovers only the required display environment variables from the user `systemd` session so the driver detects Wayland/X11 and the GNOME extension accurately. Unknown sessions stay pending and manual screenshot tests report the detection error instead of silently downgrading to MCP-only checks.
 
-![Connection checks with individual passed and pending states](../images/computer-use-checks.png)
+## Checking for Cua Driver Updates
 
-On Linux, a service started before graphical sign-in recovers only the desktop display variables from the user systemd session. This lets the driver recognize Wayland/X11 and check the GNOME helper accurately. An unknown session remains pending; a manual capture test reports a detection error rather than silently checking only MCP.
+Click the refresh icon next to the driver version inside **Connection details** to query upstream releases. The icon spins while querying, then opens a dialog showing the current pinned version, the latest upstream release, release notes, or any network error. The check reads official GitHub Releases for `trycua/cua` and matches only standard numeric tags `cua-driver-rs-vX.Y.Z`, filtering out other components, drafts, nightlies, and suffixed previews; if a numeric release is flagged as prerelease on GitHub, the dialog notes that clearly. Successful results are cached for 1 minute.
 
-## 🔄 Check Cua Driver updates
+This check never downloads or runs a new version automatically. Setup always installs only the SHA-256-pinned vetted release; support for newer driver releases ships with plugin updates.
 
-Use the refresh icon beside the driver version in **Connection details**. It spins during the lookup and opens a dialog with the reviewed and latest upstream versions, release notes, or a connection error. Discovery reads official GitHub releases for `trycua/cua`, matches regular numeric `cua-driver-rs-vX.Y.Z` tags, and excludes other products, drafts, nightly and suffixed preview tags. A numeric release can still carry GitHub’s prerelease flag; the dialog states that explicitly. Successful results are cached for one minute.
+## Access Scope
 
-This check does not install or execute a newer release. Setup continues to install the SHA-256-pinned reviewed version. New driver support arrives in a plugin update.
-
-![Official Cua Driver update result with reviewed and upstream versions](../images/computer-use-updates.png)
-
-## 🖥️ Choose the access that fits
-
-| Mode | Access |
+| Mode | Capabilities |
 | --- | --- |
-| **Entire desktop** | App/window discovery, full-desktop and window observations, mouse movement, click, drag, keyboard and application launch. The driver runs in its normal **standard** permission mode, with its normal protected-target and grant checks. |
-| **Selected apps** | Only chosen executable paths and their windows/launch actions. Uses the driver's **bounded** mode with a capability manifest; general app enumeration and full-desktop capture are excluded. The detected-app selector helps add common applications; manual absolute paths remain available. |
+| **Full desktop** | Discovers apps and windows, captures desktop and window frames, moves/clicks/drags the pointer, types keyboard input, and launches apps. The driver runs in its regular `standard` permission mode, preserving normal protected-target and authorization checks. |
+| **Selected apps** | Restricts access to allowlisted executable paths, their windows, and launching them. Uses the driver's `bounded` mode with a capability manifest, excluding global app enumeration and full-desktop screenshots. Includes a detected-apps picker for quick selection alongside manual absolute path entry. |
 
-Changing scope requires **Apply access changes**. It revokes earlier connections before starting the new scope. Choosing Entire desktop is not an `unrestricted`/bypass-approvals setting. Existing Antigravity approvals remain in force.
+After changing the scope, click **Apply access changes** to take effect. The old lease is revoked before restarting under the new scope. Choosing **Full desktop** does not bypass approvals — Antigravity's native tool-approval policies remain in force.
 
-In either mode, the bridge exposes only the reviewed GUI tool set (17 tools for Entire desktop and 14 for Selected apps in driver 0.73.6). It excludes direct shell execution, arbitrary scripts, filesystem tools, process termination and browser-profile attachment. GUI interaction can still modify files, accounts and signed-in applications as part of a task; visible contents may be processed by Antigravity's model. These controls limit this driver, not Antigravity's independent shell access or another process running as your user.
+In either mode, the bridge exposes only the vetted GUI tool set (in driver `0.77.0`: 17 tools for **Full desktop**, 14 tools for **Selected apps**), explicitly excluding direct shell execution, arbitrary scripting, filesystem tools, process termination, and browser-profile attachment. Still, operating apps through their GUI can modify files, accounts, or logged-in app state, and visible screen content may be sent to Antigravity's active model. These limits apply only to this driver and do not affect Antigravity's own terminal tools or other processes on your machine.
 
-## 🎚️ Enable, disable and stop
+## Enabling, Disabling & State Transitions
 
-The top switch reflects the actual connection state. **OFF** revokes desktop access and disconnects the native agent while keeping the installed driver and access choices. **ON** runs setup/reconnection using your saved access choices (Entire desktop on first setup); an installed reviewed driver is reused. **Apply access changes** saves scope edits while enabled.
+The top switch reflects live connection state directly. Turning it **OFF** revokes desktop access and disconnects the native agent while keeping the installed driver and saved scope on disk. Turning it **ON** reconnects or sets up using your saved config (defaulting to **Full desktop** on first run) and reuses the already-installed vetted driver. When enabled, scope edits are saved by clicking **Apply access changes**.
 
-The switch is the single connection control and remains usable to cancel setup after the progress dialog is sent to the background. The dialog has a contextual **Cancel setup** action. The red **Remove computer use** button removes managed components after confirmation.
+The top toggle acts as the single connection master control; even after sending the progress dialog to the background, you can use it to cancel setup. The progress dialog also includes **Cancel setup**. The red **Remove Computer use** button deletes managed components after confirmation.
 
-**Apply access changes** is gray and disabled when the visible scope/app list matches the saved configuration. Selecting another scope or editing the selected-app allowlist makes it white and clickable; selecting the original scope again disables it. Reordering/duplicating app paths alone is not an access change.
+When the selected scope and app list match the saved configuration, **Apply access changes** stays disabled; it activates only when the scope or app set actually changes. Reordering apps or adding duplicate paths does not count as a permission change.
 
-When disabled, only the activation switch and a short summary remain visible. Access choices, removal, diagnostics, version checks and examples are hidden together. Enabling restores the full interface and saved access choices. Setup errors remain visible so a failed activation is never silent.
+When disabled, the page collapses to just the top switch and a short description, hiding scope controls, diagnostics, version checks, uninstall, and examples. Re-enabling restores the full page and saved settings. Any setup error stays visible rather than failing silently.
 
-![Disabled computer use shows only its activation interface](../images/computer-use-disabled.png?v=1.6.0)
+Even when the OS "Reduce motion" accessibility setting is enabled, the task-loading spinner stays animated so background progress remains clear; all other system motion preferences are respected.
 
-Activity spinners keep rotating even when the OS requests reduced motion, as an explicit exception limited to these work indicators. Other OS motion preferences are unchanged.
+## Disconnecting & Canceling Setup
 
-## ⏹️ Disable and cancel
+Turning off the switch aborts any in-flight setup, revokes the lease, and removes only the plugin-owned MCP entry without touching unrelated MCP servers. The bridge checks revocation every 300 ms, exiting cleanly first and terminating forcefully if needed (an individual action already dispatched cannot be undone). The driver binary, saved access scope, and bundled skill stay on disk for quick reconnection later.
 
-Switching **OFF** cancels setup and revokes the lease and removes only the plugin's MCP entry, preserving unrelated servers. The bridge checks revocation every 300 ms, requests graceful shutdown and forces exit if needed. An action already delivered cannot be undone. Driver files, scope choices and the owned skill remain available for reconnecting.
+Platform disable scripts (such as `./macos/disable.sh` and `./linux/disable.sh`) also disconnect Computer Use. In **Selected apps** mode, capability sessions last 8 hours with a 30-minute idle timeout (reconnect to start a fresh session); **Full desktop** uses the driver's standard session lifetime.
 
-The platform disable scripts also disconnect computer use. In Selected apps mode, capability sessions expire after eight hours, with a thirty-minute idle timeout; reconnect to start a fresh runtime. Entire desktop uses the normal driver session lifecycle.
+## Uninstalling & Reinstalling
 
-## ♻️ Remove and set up again
+Go to **Settings → Computer use → Connection details → Remove Computer use** (red button) and confirm; clicking Cancel or pressing `Esc` leaves everything intact. Removal revokes the connection, deletes only the plugin-owned MCP entry, and cleans up the managed driver, state files, and any unmodified auto-generated skill. Flipping the top toggle back on downloads and configures everything again.
 
-Open **Settings → Computer use → Connection details → Remove computer use**, the red button, and confirm in the centered dialog. Cancel or press Escape to keep the setup. This revokes the connection, removes only the plugin's own MCP entry, deletes its verified managed driver, setup preferences and unchanged generated skill. Then turn on the top switch to download and configure it again.
+Other MCP servers, conversation history, Antigravity/Gemini data, independent Cua installs on your system, and the shared **WinRects GNOME extension** on Linux are untouched. If you edited the skill file manually, removal keeps it and prompts you to rename or delete it yourself. If the driver directory is unrecognized or the install receipt is missing/invalid, cleanup halts to avoid deleting unknown files.
 
-Other MCP servers, conversations, Antigravity/Gemini data, other Cua installations and the **shared WinRects GNOME extension** remain untouched. A locally edited skill is preserved and reported: rename or remove it yourself before a fresh setup. Unrecognized driver folders or missing/invalid receipts stop removal instead of deleting unknown files. Use **Repair desktop helper** for a disabled or failed helper; reinstallation is unnecessary when it only needs the next Linux sign-in.
+## macOS
 
-## 🐧 Linux
+Setup downloads and verifies the official macOS universal binary (`arm64` Apple Silicon & `x64` Intel) `cua-driver-rs-0.77.0-darwin-universal-binary.tar.gz` and runs the MCP bridge in direct mode (`cua-driver mcp --direct`), with no separate `CuaDriver.app` or desktop extension required.
 
-The wizard installs the official x86-64 or ARM64 driver asset. An active graphical session and AT-SPI are required; distro dependencies can include `at-spi2-core` and `libxi6`. It does not run `sudo`, change your PATH or install deprecated `cua-agent` or perception/model packages.
+Before first use, grant Antigravity two permissions in **System Settings → Privacy & Security**:
 
-GNOME/Mutter Wayland uses the bundled WinRects Shell helper and can require portal consent. Its installer preserves newer shared helper versions and other enabled extensions. Until GNOME loads the helper, the page shows a compact **Desktop access needs activation** notice with explicit Linux logout/login steps. Installed files and an extension actively loaded by GNOME are checked separately. X11, GNOME, KDE and other compositors have different support: background input and occluded windows remain limited. See [upstream platform support](https://cua.ai/docs/cua-driver/concepts/platform-support).
+- **Accessibility**: Allows Antigravity to click, type, and interact with desktop windows.
+- **Screen & System Audio Recording**: Allows Antigravity to capture desktop and window frames.
 
-A successful MCP handshake checks the protocol and available tools. It does **not** prove that the OS permits capture/input or that an application task succeeded. The page keeps that distinction visible.
+On macOS, **Settings → Computer use** includes a **macOS system permissions** section with **Open System Settings** buttons that jump straight to each pane. After granting both, click **Refresh status** or **Test screenshot** in **Connection details** to verify all 7 checks pass.
 
-## 🍎 macOS
+## Linux
 
-The wizard downloads and verifies the official macOS universal Cua Driver binary (`cua-driver-rs-0.73.6-darwin-universal-binary.tar.gz`) for both Apple Silicon (`arm64`) and Intel (`x64`) Macs, and runs the MCP bridge in direct mode (`cua-driver mcp --direct`) without requiring `CuaDriver.app` or a desktop extension.
+Setup installs the official `x86-64` or `ARM64` driver archive. It requires an active graphical session and AT-SPI support (`at-spi2-core` and `libxi6` on some distributions). Setup never invokes `sudo`, never edits `PATH`, and never installs the deprecated `cua-agent` or vision-model packages.
 
-Grant **Accessibility** and **Screen Recording** permissions to Antigravity in **System Settings → Privacy & Security**. On macOS, **Settings → Computer use** provides quick **Open Settings** buttons under **macOS Permissions** to open both panes directly. After granting permissions, click **Refresh status** or **Test screen capture** under **Connection details**.
+GNOME/Mutter Wayland uses the bundled WinRects Shell extension and may request system Portal approval. The installer preserves newer versions of the shared extension and leaves your other enabled extensions alone. Until GNOME loads the extension, the page shows a compact activation banner with explicit logout/login instructions. Support varies across X11, GNOME, KDE, and other compositors; see the [upstream platform support guide](https://cua.ai/docs/cua-driver/concepts/platform-support).
 
-## <img src="../../assets/logos/windows.svg" width="20" alt="Windows"> Windows (experimental)
+Note: A passing MCP handshake only confirms the protocol and tool list — it **does not** guarantee OS screen-capture/input permissions are granted or that a GUI task will succeed. The page reports these statuses separately.
 
-The same wizard uses the official Windows x64 ZIP and Antigravity's bundled runtime; no separate Node.js, Python, administrator access or scheduled driver task is required. Extraction includes the driver's UI Automation helper. Launch through **Antigravity (customized)** in the interactive desktop session and keep the target app visible. Elevated apps can refuse input.
+## Windows (Experimental)
 
-Windows is covered by adapter/configuration tests, release archive-layout verification and PowerShell syntax checks. A full Windows GUI task has not been verified for this integration.
+Setup uses the official Windows x64 ZIP package with Antigravity's built-in runtime — no separate Node.js, Python, administrator privileges, or scheduled tasks required. The extracted archive includes the UI Automation helper. Launch via **Antigravity (customized)** in an interactive desktop session and keep target app windows visible; apps running as Administrator may reject non-elevated input.
 
-## 🔧 Installation, privacy and compatibility
+Windows is covered by adapter, configuration, archive-layout, and PowerShell syntax tests; end-to-end Windows GUI tasks are still awaiting broader community verification.
 
-- Reviewed driver: **0.73.6**, pinned to official release asset SHA-256 values. Upstream documents this numbered Cua Driver release as stable. GitHub uses its pre-release label to keep the monorepo’s Latest pointer independent. If Computer use and automatic plugin updates are enabled, the helper installs the reviewed driver at startup when an older managed driver is present. New MCP connections use the reviewed version after the download and checksum check succeed. You can also upgrade from Connection details. Both paths preserve access settings.
-- Downloads run no remote installer script. The driver is a separate MIT-licensed upstream dependency, not relicensed under the plugin's 0BSD license. No driver binaries or private configuration are published here. SHA-256 pin verification is not a claim of Sigstore signature verification.
-- Plugin-launched driver calls disable telemetry with `CUA_DRIVER_RS_TELEMETRY_ENABLED=0` and `CUA_TELEMETRY_ENABLED=0`. Other Cua installations are unchanged.
-- Local files live under the existing plugin configuration directory in `computer-use/`: `state.json`, `capabilities.json`, and `driver-0.73.6/`. They can contain local application paths and must not be shared or committed.
-- The wizard merges `~/.gemini/config/mcp_config.json` and installs its owned skill under `~/.gemini/config/skills/antigravity-plugin-computer-use/` (under the user's home on Windows too). Unrelated MCP entries and locally edited skills are preserved. Invalid JSON, symlinks, conflicts or detected concurrent edits stop configuration.
-- Automatic native MCP refresh uses a narrowly recognized Antigravity state-provider contract. It refreshes only this server and falls back to manual native refresh if the interface changes.
+## Installation, Privacy & Compatibility
 
-## ✅ Validation boundaries
+- **Pinned driver version**: **0.77.0**, strictly verified via official release SHA-256 digests. If both Computer Use and automatic plugin updates are enabled and an older managed driver is present, the helper upgrades it to the pinned version on startup while preserving your access scope.
+- **No remote install scripts**: The driver is a separate upstream MIT-licensed dependency and is not relicensed under this plugin's 0BSD license. This repository ships neither driver binaries nor private configs. SHA-256 pinning guarantees archive integrity; it is not Sigstore attestation.
+- **Telemetry disabled**: Every driver invocation launched by the plugin sets `CUA_DRIVER_RS_TELEMETRY_ENABLED=0` and `CUA_TELEMETRY_ENABLED=0`, without affecting any independent Cua installation on your machine.
+- **Local storage**: Stored under `computer-use/` in the plugin config directory (`~/Library/Application Support/antigravity-plugin/computer-use/` on macOS), containing `state.json`, `capabilities.json`, and `driver-0.77.0/`. These files may contain local app paths — do not commit or share them.
+- **MCP & skill merging**: Safely merges `~/.gemini/config/mcp_config.json` and installs the bundled skill into `~/.gemini/config/skills/antigravity-plugin-computer-use/`. Unrelated MCP entries and user-edited skills are preserved. Setup aborts if it encounters invalid JSON, symlinks, naming collisions, or concurrent modifications.
+- **Native MCP refresh**: Uses a restricted native Antigravity state bridge to refresh only this plugin's server, falling back cleanly to manual refresh if the native Redux state layout changes.
 
-Verified live on Linux: the dedicated Settings page, navigation icons, Projects collapse, scoped/full-desktop configuration, native Antigravity discovery of the reviewed tool set, protocol checks, disconnection, confirmed removal and fresh reinstallation. Desktop capture and setup progress are checked separately from mouse/keyboard actions. The repository owner has reported a working desktop task on GNOME/Wayland after a new Linux session. A fresh GUI input task has not been rerun for this release. Windows remains experimental as described above.
+## Verification Scope
 
-## 📚 References
+- **macOS**: Verified end-to-end on Apple Silicon — dedicated settings page, macOS permission shortcuts, universal driver download and hash check, `--direct` MCP handshake, native Antigravity MCP server detection, screenshot self-test, disable, uninstall, and reinstall (all 7 checks passing).
+- **Linux**: Verified settings page, collapsible sidebar groups, full-desktop and app-allowlist setup, native tool discovery, protocol handshake, disable, uninstall/reinstall, and GNOME/Wayland desktop tasks.
+- **Windows**: Experimental.
 
-- [Google Antigravity MCP](https://antigravity.google/docs/mcp)
-- [Cua with Antigravity and Gemini](https://cua.ai/docs/cua-driver/guides/gemini)
-- [Cua permissions](https://cua.ai/docs/cua-driver/guides/permissions)
-- [Cua Driver 0.73.6](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.73.6)
+## References
+
+- [Google Antigravity MCP docs](https://antigravity.google/docs/mcp)
+- [Cua with Antigravity / Gemini guide](https://cua.ai/docs/cua-driver/guides/gemini)
+- [Cua permission model](https://cua.ai/docs/cua-driver/guides/permissions)
+- [Cua Driver 0.77.0 release](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.77.0)

@@ -373,3 +373,108 @@ func buildMobiusMesh(uSteps: Int, vSteps: Int, coreRings: Int, coreSegs: Int) ->
 
     return MeshData(vertices: vertices, indices: indices)
 }
+
+@inline(__always)
+private func geminiSparkRadius(_ theta: Float) -> Float {
+    // Rounded 4-pointed superellipse matching Google Gemini Agent's plump gummy spark silhouette
+    let p: Float = 0.52
+    let eps: Float = 0.074
+    let ca = abs(cos(theta))
+    let sa = abs(sin(theta))
+    let term: (Float) -> Float = { pow($0 * $0 + eps * eps, p * 0.5) }
+    let raw = pow(term(ca) + term(sa), -1.0 / p)
+    let norm = pow(term(1.0) + term(0.0), -1.0 / p)
+    return raw / norm
+}
+
+/// Pet #4: 果冻星灵 (Plump 3D Glazed-Gummy Gemini 4-Point Spark)
+func buildGeminiMesh(rSteps: Int, aSteps: Int) -> MeshData {
+    let halfCount = (rSteps + 1) * (aSteps + 1)
+    let strideA = aSteps + 1
+    var vertices: [MeshVertex] = []
+    var indices: [UInt32] = []
+    vertices.reserveCapacity(halfCount * 2)
+    indices.reserveCapacity(rSteps * aSteps * 12)
+
+    let maxHalfDepth: Float = 0.34
+    for side: Float in [1.0, -1.0] {
+        let base = UInt32(vertices.count)
+        for ir in 0...rSteps {
+            // Smooth radial spacing denser near rounded rim bevel
+            let t = Float(ir) / Float(rSteps)
+            let s = sin(t * Float.pi * 0.5)
+            // C2-smooth radial blend: strictly isotropic dome at center (zero pole pinch!)
+            let radialBlend = smoothstep(0.12, 0.72, s)
+            for ia in 0...aSteps {
+                let theta = (Float(ia) / Float(aSteps)) * Float.pi * 2.0
+                let rMax = geminiSparkRadius(theta)
+                let u = s * rMax * cos(theta)
+                let v = s * rMax * sin(theta)
+                let r = min(1.0, hypot(u, v))
+
+                // Plump inflated dome profile + smooth arm-tip volume retention (zero ridge crease)
+                let edgeRem = max(0.0, 1.0 - s * s)
+                let dome: Float = (ir == rSteps) ? 0.0 : pow(edgeRem, 0.44)
+                let armKeep: Float = 1.0 + radialBlend * (0.14 * smoothstep(0.38, 0.94, rMax) - 0.06)
+                let centerPillow: Float = 0.84 + 0.16 * exp(-r * r * 1.35)
+                let z = side * maxHalfDepth * dome * armKeep * centerPillow
+
+                // attr.xy = intrinsic 2D shape coords, attr.z = side, attr.w = edge proximity (1 center -> 0 rim)
+                vertices.append(MeshVertex(
+                    pos: SIMD3<Float>(u, v, z),
+                    norm: .zero,
+                    attr: SIMD4<Float>(u, v, side, 1.0 - s)
+                ))
+            }
+        }
+        for ir in 0..<rSteps {
+            for ia in 0..<aSteps {
+                let i00 = base + UInt32(ir * strideA + ia)
+                let i10 = base + UInt32((ir + 1) * strideA + ia)
+                let i01 = base + UInt32(ir * strideA + ia + 1)
+                let i11 = base + UInt32((ir + 1) * strideA + ia + 1)
+                if side > 0 {
+                    indices.append(contentsOf: [i00, i10, i11, i00, i11, i01])
+                } else {
+                    indices.append(contentsOf: [i00, i11, i10, i00, i01, i11])
+                }
+            }
+        }
+    }
+
+    // Smooth vertex normals + weld center poles, azimuthal seams & rim seam
+    for i in stride(from: 0, to: indices.count, by: 3) {
+        let a = Int(indices[i]), b = Int(indices[i + 1]), c = Int(indices[i + 2])
+        let ab = vertices[b].pos - vertices[a].pos
+        let ac = vertices[c].pos - vertices[a].pos
+        let n = simd_cross(ab, ac)
+        vertices[a].norm += n
+        vertices[b].norm += n
+        vertices[c].norm += n
+    }
+    for half in 0..<2 {
+        let off = half * halfCount
+        var sum = SIMD3<Float>.zero
+        for ia in 0...aSteps { sum += vertices[off + ia].norm }
+        for ia in 0...aSteps { vertices[off + ia].norm = sum }
+        for ir in 0...rSteps {
+            let k0 = off + ir * strideA
+            let k1 = k0 + aSteps
+            let s = vertices[k0].norm + vertices[k1].norm
+            vertices[k0].norm = s
+            vertices[k1].norm = s
+        }
+    }
+    for ia in 0...aSteps {
+        let kt = rSteps * strideA + ia
+        let kb = halfCount + rSteps * strideA + ia
+        let s = vertices[kt].norm + vertices[kb].norm
+        vertices[kt].norm = s
+        vertices[kb].norm = s
+    }
+    for i in 0..<vertices.count {
+        let l = simd_length(vertices[i].norm)
+        if l > 1e-6 { vertices[i].norm /= l }
+    }
+    return MeshData(vertices: vertices, indices: indices)
+}

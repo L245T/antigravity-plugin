@@ -1,12 +1,12 @@
 <p align="center">
-  <strong>简体中文</strong> · <a href="en/COMPUTER_USE.md">English</a> · <a href="zh-TW/COMPUTER_USE.md">繁體中文</a>
+  <strong>简体中文</strong> · <a href="en/COMPUTER_USE.md">English</a> · <a href="zh-TW/COMPUTER_USE.md">繁體中文</a> · <a href="ja/COMPUTER_USE.md">日本語</a> · <a href="ko/COMPUTER_USE.md">한국어</a> · <a href="es/COMPUTER_USE.md">Español</a> · <a href="fr/COMPUTER_USE.md">Français</a> · <a href="de/COMPUTER_USE.md">Deutsch</a>
 </p>
 
-# 🖱️ 电脑操作(Computer use)
+# 电脑操作（Computer Use）
 
 通过维护中的[Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver) 为**原生Antigravity智能体**提供桌面操作工具。智能体直接使用当前已选模型，驱动本身无需单独的模型API Key。内嵌的Gemini网页仍运行在独立的网页会话中，不会获得这些桌面工具权限。
 
-## 🧭 快速开始
+## 快速开始
 
 1. 打开**设置 → 电脑操作（Settings → Computer use）**，这是设置菜单中的独立页面。设置导航栏带有图标，其中的“项目”分组可折叠并沿用已配置的项目外观。
 2. 打开顶部的**电脑操作**开关。系统会复用之前保存的访问范围；首次配置时默认使用**整个桌面**。启用后，如果希望限制到指定应用白名单，可切换到**选定的应用**并点击**应用访问权限更改**。
@@ -22,21 +22,15 @@
 
 如果上游Antigravity更新导致无法自动刷新MCP状态，可在原生**自定义 → 已安装 → MCP服务器**（或设置中的对应页面）手动刷新，或在方便时重新打开Antigravity。
 
-![电脑操作开关与访问范围控制](images/computer-use.png)
-
-![逐项连接检查的通过与待完成状态](images/computer-use-checks.png)
-
 在Linux上，若后台服务在图形界面登录前启动，它仅会从用户systemd会话恢复必要的桌面显示变量，以便驱动正确识别Wayland/X11并准确检测GNOME扩展。未知会话将保持待完成状态，手动截图测试会报告检测错误，而不是静默退化为仅检查MCP。
 
-## 🔄 检查Cua Driver更新
+## 检查 Cua Driver 更新
 
 点击**连接详情**中驱动版本号旁的刷新图标即可查询上游版本。查询期间图标会旋转，完成后会弹出对话框显示当前经审核版本、上游最新版本、更新说明或网络错误。版本检测会读取`trycua/cua`的官方GitHub Releases，仅匹配标准的数字版本号标签`cua-driver-rs-vX.Y.Z`，排除其他组件、草稿、nightly和带后缀的预览版本；若数字版本在GitHub上标记为prerelease，弹窗也会明确注明。成功结果会缓存1分钟。
 
 该检查不会自动安装或执行新版本。配置流程始终只安装经SHA-256固定的审核版本；对新版驱动的支持会随插件更新一同发布。
 
-![官方Cua Driver更新检测结果](images/computer-use-updates.png)
-
-## 🖥️ 选择合适的访问范围
+## 访问范围选择
 
 | 模式 | 访问能力 |
 | --- | --- |
@@ -45,9 +39,9 @@
 
 切换访问范围后需点击**应用访问权限更改**使其生效。变更前会先撤销旧连接，再按新范围启动。选择**整个桌面**并非无限制跳过审批模式，Antigravity原生的操作审批策略仍然生效。
 
-无论哪种模式，桥接层都只暴露经审核的GUI工具集（在0.73.6驱动中，“整个桌面”为17个工具，“选定的应用”为14个工具），明确排除直接Shell执行、任意脚本、文件系统工具、进程终止与浏览器配置附加。不过，通过GUI操作应用仍可能修改文件、账号或已登录应用的状态，且界面可见内容可能会发送给Antigravity当前模型处理。这些限制仅作用于本驱动，不影响Antigravity自身的独立终端能力或系统中的其他进程。
+无论哪种模式，桥接层都只暴露经审核的GUI工具集（在0.77.0驱动中，“整个桌面”为17个工具，“选定的应用”为14个工具），明确排除直接Shell执行、任意脚本、文件系统工具、进程终止与浏览器配置附加。不过，通过GUI操作应用仍可能修改文件、账号或已登录应用的状态，且界面可见内容可能会发送给Antigravity当前模型处理。这些限制仅作用于本驱动，不影响Antigravity自身的独立终端能力或系统中的其他进程。
 
-## 🎚️ 启用、停用与停止
+## 启用、停用与状态切换
 
 顶部开关直接反映实际连接状态。关闭(**OFF**)会撤销桌面访问并断开原生智能体连接，但会保留已安装的驱动和访问范围配置；打开(**ON**)会按已保存的配置（首次默认为**整个桌面**）重新配置或连接，并直接复用已安装的审核版驱动。启用状态下修改范围后，点击**应用访问权限更改**即可保存。
 
@@ -57,25 +51,23 @@
 
 停用时，页面仅保留顶部开关与简短说明，隐藏访问范围、诊断、版本检查、卸载与示例；重新启用后会恢复完整界面和已保存设置。若启用失败，错误信息会保持可见，不会静默失败。
 
-![停用状态下的电脑操作设置页](images/computer-use-disabled.png?v=1.6.0)
-
 即使系统开启了“减弱动态效果”，任务加载旋转指示器仍会保留动画以提示后台任务正在运行，其余系统动画偏好均保持不变。
 
-## ⏹️ 停用与取消
+## 断开与取消配置
 
 关闭开关会中止当前设置、撤销租约并仅移除插件自有的MCP条目，不影响其他无关MCP服务器。桥接进程每300毫秒检查一次撤销状态，先尝试优雅退出，必要时强制结束（已发出的单个操作无法撤回）。驱动文件、访问范围设置和插件自带的技能文件会保留，方便日后重新连接。
 
 各平台的停用脚本（如`./macos/disable.sh`、`./linux/disable.sh`）同样会断开电脑操作连接。在**选定的应用**模式下，能力会话有效期为8小时，空闲30分钟后超时，重新连接即可建立新会话；**整个桌面**模式沿用驱动常规会话生命周期。
 
-## ♻️ 移除与重新配置
+## 卸载与重装
 
 打开**设置 → 电脑操作 → 连接详情 → 移除电脑操作功能**（红色按钮），在确认弹窗中确认即可；点击取消或按`Esc`保持现状。移除操作会撤销连接、仅删除插件自有的MCP条目、清理受管驱动、配置状态和未修改过的自动生成技能。之后重新打开顶部开关即可重新下载并配置。
 
 其他MCP服务器、对话记录、Antigravity/Gemini数据、系统中其他Cua安装以及Linux上共享的**WinRects GNOME扩展**均不受影响。若你手动编辑过技能文件，系统会保留它并提示你自行重命名或删除。如果驱动目录无法识别或安装回执缺失/无效，系统会停止清理，避免误删未知文件。
 
-## 🍎 macOS
+## macOS
 
-配置向导会自动下载并校验官方macOS通用架构（Apple Silicon `arm64`与Intel `x64`）Cua Driver二进制包(`cua-driver-rs-0.73.6-darwin-universal-binary.tar.gz`)，并以直连模式(`cua-driver mcp --direct`)运行MCP桥接进程，无需额外安装`CuaDriver.app`或桌面扩展。
+配置向导会自动下载并校验官方macOS通用架构（Apple Silicon `arm64`与Intel `x64`）Cua Driver二进制包(`cua-driver-rs-0.77.0-darwin-universal-binary.tar.gz`)，并以直连模式(`cua-driver mcp --direct`)运行MCP桥接进程，无需额外安装`CuaDriver.app`或桌面扩展。
 
 首次使用前，请在**系统设置 → 隐私与安全性**中为Antigravity授予以下两项权限：
 
@@ -84,7 +76,7 @@
 
 在macOS上，**设置 → 电脑操作**页面内置了**macOS系统权限**区块，可直接点击**打开系统设置**直达对应权限面板。授予权限后，在**连接详情**中点击**刷新状态**或**测试屏幕截图**即可验证全部7项检查通过。
 
-## 🐧 Linux
+## Linux
 
 向导会安装官方x86-64或ARM64驱动包，需要活动图形会话及AT-SPI支持（部分发行版需安装`at-spi2-core`与`libxi6`）。过程不会调用`sudo`、不会修改`PATH`，也不会安装已废弃的`cua-agent`或视觉模型包。
 
@@ -92,30 +84,30 @@ GNOME/Mutter Wayland使用内置的WinRects Shell扩展并可能需要系统Port
 
 请注意：MCP协议握手成功仅说明协议和工具列表正常，**并不等同于**操作系统已允许截屏/输入或任务必然成功，页面会将这两类状态分开展示。
 
-## <img src="../assets/logos/windows.svg" width="20" alt="Windows"> Windows（实验性）
+## Windows（实验性）
 
 向导同样使用官方Windows x64 ZIP包与Antigravity自带运行时，无需单独安装Node.js、Python，也不需要管理员权限或计划任务。解压包内含UI Automation辅助组件。请通过**Antigravity (customized)**在交互式桌面会话中启动，并保持目标应用窗口可见；以管理员权限运行的应用可能会拒绝常规权限输入。
 
 Windows目前已覆盖适配器、配置、压缩包结构和PowerShell语法测试，完整Windows GUI实测任务仍有待社区验证。
 
-## 🔧 安装、隐私与兼容性
+## 安装、隐私与兼容性
 
-- **经审核驱动版本**：**0.73.6**，采用官方发布包SHA-256严格校验。如果同时启用了电脑操作和插件自动更新，且检测到旧版受管驱动，后台助手会在启动时升级到当前审核版本，同时保留原有访问范围设置。
+- **经审核驱动版本**：**0.77.0**，采用官方发布包SHA-256严格校验。如果同时启用了电脑操作和插件自动更新，且检测到旧版受管驱动，后台助手会在启动时升级到当前审核版本，同时保留原有访问范围设置。
 - **不执行远程安装脚本**：驱动是独立的上游MIT许可依赖，不随本插件的0BSD许可重授权。本仓库不分发驱动二进制或私人配置。SHA-256固定校验用于确保文件完整性，不等同于Sigstore签名校验。
 - **禁用遥测**：由插件启动的驱动调用均强制设置`CUA_DRIVER_RS_TELEMETRY_ENABLED=0`与`CUA_TELEMETRY_ENABLED=0`，且不影响用户独立安装的其他Cua组件。
-- **本地存储路径**：相关文件保存在插件配置目录下的`computer-use/`（macOS为`~/Library/Application Support/antigravity-plugin/computer-use/`），包含`state.json`、`capabilities.json`与`driver-0.73.6/`，可能含有本地应用路径，切勿提交或分享。
+- **本地存储路径**：相关文件保存在插件配置目录下的`computer-use/`（macOS为`~/Library/Application Support/antigravity-plugin/computer-use/`），包含`state.json`、`capabilities.json`与`driver-0.77.0/`，可能含有本地应用路径，切勿提交或分享。
 - **MCP与技能合并**：向导安全合并`~/.gemini/config/mcp_config.json`，并将自带技能安装到`~/.gemini/config/skills/antigravity-plugin-computer-use/`。无关MCP条目与本地编辑过的技能均会保留；若发现无效JSON、符号链接、命名冲突或并发修改，配置会自动中止。
 - **原生MCP状态刷新**：通过受限的Antigravity原生状态接口仅刷新本插件服务器，并在原生Redux状态结构变化时兼容检测或回退至手动刷新。
 
-## ✅ 验证范围
+## 验证范围
 
 - **macOS**：已在Apple Silicon Mac上实测通过：独立设置页、macOS权限快捷入口、通用架构驱动下载与校验、`--direct` MCP握手、Antigravity原生MCP服务器检测、屏幕截图自检、停用、卸载与重装全部7项检查均已实测通过。
 - **Linux**：已实测验证设置页、分组折叠、全桌面/应用白名单配置、原生发现工具集、协议握手、停用、卸载重装与GNOME/Wayland桌面任务。
 - **Windows**：仍处于实验性阶段。
 
-## 📚 参考链接
+## 参考链接
 
 - [Google Antigravity MCP文档](https://antigravity.google/docs/mcp)
 - [Cua与Antigravity / Gemini使用指南](https://cua.ai/docs/cua-driver/guides/gemini)
 - [Cua权限模型说明](https://cua.ai/docs/cua-driver/guides/permissions)
-- [Cua Driver 0.73.6发布页](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.73.6)
+- [Cua Driver 0.77.0发布页](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.77.0)

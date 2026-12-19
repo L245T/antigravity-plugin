@@ -1,7 +1,7 @@
 'use strict';
 const shortcuts=require('./shortcut-config.cjs');
-const LANGUAGES=['system','zh','zh-TW','en'];
-const PET_STYLES=['prism','ferro','mobius'];
+const LANGUAGES=['system','zh','zh-TW','en','ja','fr','de','es','it'];
+const PET_STYLES=['prism','gemini','ferro','mobius'];
 const PET_POWER_MODES=['auto','ac','battery'];
 function normalizeDesktopPet(raw){
  if(raw===undefined)return {enabled:true,pet:'prism',powerMode:'auto'};
@@ -21,6 +21,7 @@ function validate(data){
  if(data.autostart!==undefined&&typeof data.autostart!=='boolean')throw Error('Invalid autostart preference.');
  if(data.syncPlanningLanguage!==undefined&&typeof data.syncPlanningLanguage!=='boolean')throw Error('Invalid planning language sync preference.');
  if(data.syncTitleLanguage!==undefined&&typeof data.syncTitleLanguage!=='boolean')throw Error('Invalid title language sync preference.');
+ if(data.autoTranslateThinking!==undefined&&typeof data.autoTranslateThinking!=='boolean')throw Error('Invalid auto-translate thinking preference.');
  if(data.geminiPrewarm!==undefined&&typeof data.geminiPrewarm!=='boolean')throw Error('Invalid Gemini prewarm preference.');
  const geminiSidebarLimit=data.geminiSidebarLimit===undefined?-1:data.geminiSidebarLimit;
  if(!Number.isInteger(geminiSidebarLimit)||geminiSidebarLimit<-1||geminiSidebarLimit>100)throw Error('Invalid Gemini sidebar limit preference.');
@@ -32,6 +33,6 @@ function validate(data){
  const desktopPet=normalizeDesktopPet(data.desktopPet);
  const language=data.language===undefined?'system':data.language;
  if(!LANGUAGES.includes(language))throw Error('Unsupported language preference.');
- return {version:2,taskbarIcon:data.taskbarIcon,startupView,autostart:data.autostart??false,language,syncPlanningLanguage:data.syncPlanningLanguage??true,syncTitleLanguage:data.syncTitleLanguage??false,geminiPrewarm:data.geminiPrewarm??true,geminiSidebarLimit,geminiRestyle:data.geminiRestyle??true,nativeWorkarounds:data.nativeWorkarounds??true,nativeFunctionalWorkarounds:data.nativeFunctionalWorkarounds??true,batteryPowerSave:data.batteryPowerSave??true,contextIndicatorOverride:data.contextIndicatorOverride??true,desktopPet,toggleShortcut:shortcuts.normalize(data.toggleShortcut===undefined?shortcuts.defaultShortcut:data.toggleShortcut)};
+ return {version:2,taskbarIcon:data.taskbarIcon,startupView,autostart:data.autostart??false,language,syncPlanningLanguage:data.syncPlanningLanguage??true,syncTitleLanguage:data.syncTitleLanguage??false,autoTranslateThinking:data.autoTranslateThinking??false,geminiPrewarm:data.geminiPrewarm??true,geminiSidebarLimit,geminiRestyle:data.geminiRestyle??true,nativeWorkarounds:data.nativeWorkarounds??true,nativeFunctionalWorkarounds:data.nativeFunctionalWorkarounds??true,batteryPowerSave:data.batteryPowerSave??true,contextIndicatorOverride:data.contextIndicatorOverride??true,desktopPet,toggleShortcut:shortcuts.normalize(data.toggleShortcut===undefined?shortcuts.defaultShortcut:data.toggleShortcut)};
 }
 module.exports={validate,LANGUAGES,PET_STYLES,PET_POWER_MODES};

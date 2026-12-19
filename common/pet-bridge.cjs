@@ -3,7 +3,7 @@
 // NDJSON over stdin/stdout bridge and state-machine mapper for the native 3D/2D desktop pet.
 const { spawn } = require("node:child_process");
 
-const PET_STYLES = Object.freeze(["prism", "ferro", "mobius"]);
+const PET_STYLES = Object.freeze(["prism", "gemini", "ferro", "mobius"]);
 const POWER_MODES = Object.freeze(["auto", "ac", "battery"]);
 const PET_STATES = Object.freeze([
   "idle",
@@ -230,13 +230,45 @@ function shortWindowLabel(raw) {
   return clean.length > 12 ? clean.slice(0, 12) + "…" : clean;
 }
 
-function formatMultiWindowBubble(state, label, customBubble) {
+function normalizePetLocale(raw) {
+  const low = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/_/g, "-");
+  if (!low) return "";
+  if (
+    low === "zh-tw" ||
+    low === "zh-hk" ||
+    low === "zh-mo" ||
+    low === "zh-hant" ||
+    low.includes("hant")
+  ) {
+    return "zh-TW";
+  }
+  if (low === "zh" || low.startsWith("zh-")) return "zh";
+  const base = low.split("-")[0];
+  if (["ja", "fr", "de", "es", "it"].includes(base)) return base;
+  return "en";
+}
+
+const PET_BUBBLE_TEMPLATES = Object.freeze({
+  zh: { attention: "等你确认", celebrate: "任务已完成", error: "执行报错" },
+  "zh-TW": { attention: "等你確認", celebrate: "任務已完成", error: "執行錯誤" },
+  en: { attention: "Needs input", celebrate: "Task complete", error: "Tool error" },
+  ja: { attention: "確認待ち", celebrate: "タスク完了", error: "実行エラー" },
+  fr: { attention: "Validation requise", celebrate: "Tâche terminée", error: "Erreur d’outil" },
+  de: { attention: "Eingabe nötig", celebrate: "Aufgabe erledigt", error: "Tool-Fehler" },
+  es: { attention: "Requiere confirmación", celebrate: "Tarea completada", error: "Error de herramienta" },
+  it: { attention: "In attesa di conferma", celebrate: "Attività completata", error: "Errore strumento" },
+});
+
+function formatMultiWindowBubble(state, label, customBubble, locale = "zh") {
   if (customBubble) return customBubble;
   if (!label) return undefined;
-  if (state === "attention") return `等你确认 · ${label}`;
-  if (state === "celebrate") return `任务已完成 · ${label}`;
-  if (state === "error") return `执行报错 · ${label}`;
-  return undefined;
+  const loc = normalizePetLocale(locale) || "zh";
+  const dict = PET_BUBBLE_TEMPLATES[loc] || PET_BUBBLE_TEMPLATES.en;
+  const prefix = dict[state];
+  return prefix ? `${prefix} · ${label}` : undefined;
 }
 
 /**
@@ -523,7 +555,8 @@ function createPetOrchestrator() {
     }
   }
 
-  function reconcile(entries = [], now = Date.now()) {
+  function reconcile(entries = [], now = Date.now(), options = {}) {
+    const locale = normalizePetLocale(options?.locale) || "zh";
     const seenIds = new Set();
     for (const entry of entries) {
       if (!entry || !entry.windowId || !entry.snapshot) continue;
@@ -596,6 +629,7 @@ function createPetOrchestrator() {
             "attention",
             owner.windowLabel,
             owner.attentionBubble,
+            locale,
           )
         : owner.attentionBubble;
     }
@@ -632,6 +666,7 @@ function createPetOrchestrator() {
           "celebrate",
           owner.windowLabel,
           owner.celebrateBubble,
+          locale,
         );
       }
     }
@@ -664,6 +699,7 @@ function createPetOrchestrator() {
           "error",
           owner.windowLabel,
           owner.errorBubble,
+          locale,
         );
       }
     }
@@ -720,6 +756,7 @@ function createPetOrchestrator() {
               "error",
               owner.windowLabel,
               owner.errorBubble,
+              locale,
             )
           : owner.errorBubble;
       }
@@ -738,6 +775,7 @@ function createPetOrchestrator() {
               "celebrate",
               owner.windowLabel,
               owner.celebrateBubble,
+              locale,
             )
           : owner.celebrateBubble;
       }
@@ -773,12 +811,21 @@ function createPetOrchestrator() {
   };
 }
 
-function buildCliArgs({ platform = process.platform, pet, powerMode } = {}) {
+function buildCliArgs({
+  platform = process.platform,
+  pet,
+  powerMode,
+  locale,
+} = {}) {
   const args = [];
   if (platform === "darwin") {
     args.push("--pet", normalizeStyle(pet));
     if (powerMode === "ac" || powerMode === "battery") {
       args.push("--power", powerMode);
+    }
+    const normLoc = normalizePetLocale(locale);
+    if (normLoc) {
+      args.push("--locale", normLoc);
     }
   }
   return args;
@@ -803,6 +850,7 @@ function createPetBridge({
   let pet = "prism";
   let powerMode = "auto";
   let powerTier = "ac";
+  let locale = "";
   let fallbackReason = "";
   let lastError = "";
   let stdoutBuf = "";
@@ -849,6 +897,9 @@ function createPetBridge({
   }
 
   function sendInitialConfig({ dark, geminiView } = {}) {
+    if (locale) {
+      send({ cmd: "set_locale", locale });
+    }
     send({ cmd: "set_pet", pet });
     if (powerMode === "ac" || powerMode === "battery") {
       send({ cmd: "set_power", tier: powerMode });
@@ -924,9 +975,13 @@ function createPetBridge({
         log("pet.user_quit_failed", error),
       );
     } else if (msg.event === "activate_host") {
-      Promise.resolve(
-        onActivateHost({ reason: String(msg.reason || "") }),
-      ).catch((error) => log("pet.activate_host_failed", error));
+      const payload = { reason: String(msg.reason || "") };
+      if (typeof msg.state === "string" && msg.state) {
+        payload.state = msg.state;
+      }
+      Promise.resolve(onActivateHost(payload)).catch((error) =>
+        log("pet.activate_host_failed", error),
+      );
     } else if (msg.event === "fallback_recommended") {
       fallbackReason = String(msg.reason || "unsupported");
       log("pet.fallback_recommended", { reason: fallbackReason });
@@ -942,6 +997,7 @@ function createPetBridge({
     binaryPath: nextBinary,
     pet: nextPet = pet,
     powerMode: nextPowerMode = powerMode,
+    locale: nextLocale = locale,
     dark,
     geminiView,
   } = {}) {
@@ -961,6 +1017,7 @@ function createPetBridge({
     binaryPath = nextBinary;
     pet = normalizeStyle(nextPet);
     powerMode = normalizePowerMode(nextPowerMode);
+    locale = normalizePetLocale(nextLocale);
     stopping = false;
     ready = false;
     lastError = "";
@@ -970,7 +1027,7 @@ function createPetBridge({
     if (typeof dark === "boolean") lastSent.dark = dark;
     if (typeof geminiView === "boolean") lastSent.geminiView = geminiView;
 
-    const args = buildCliArgs({ platform, pet, powerMode });
+    const args = buildCliArgs({ platform, pet, powerMode, locale });
     const proc = spawnImpl(binaryPath, args, {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
@@ -1004,18 +1061,29 @@ function createPetBridge({
     });
     proc.on?.("exit", (code, signal) => {
       const wasStopping = stopping;
+      const expected = wasStopping || !!fallbackReason;
+      const tail = stderrTail.trim();
       if (child === proc) {
         child = null;
         ready = false;
       }
-      if (!wasStopping && !fallbackReason && code !== 0) {
-        crashTimes.push(Date.now());
+      const now = Date.now();
+      crashTimes = crashTimes.filter((t) => now - t < CRASH_WINDOW_MS);
+      if (!expected) {
+        crashTimes.push(now);
         lastError =
-          stderrTail.trim() ||
+          tail ||
           `Desktop pet exited unexpectedly (code=${code ?? "null"}, signal=${signal ?? "none"}).`;
       }
       try {
-        onExit({ code, signal, expected: wasStopping || !!fallbackReason });
+        onExit({
+          code,
+          signal,
+          expected,
+          stderr: tail,
+          crashCount: crashTimes.length,
+          maxCrashes: MAX_CRASHES_IN_WINDOW,
+        });
       } catch {}
     });
 
@@ -1151,6 +1219,15 @@ function createPetBridge({
     }
   }
 
+  function setLocale(nextLocale) {
+    const normalized = normalizePetLocale(nextLocale);
+    if (!normalized || normalized === locale) return;
+    locale = normalized;
+    if (child && child.exitCode === null) {
+      send({ cmd: "set_locale", locale });
+    }
+  }
+
   async function setPowerMode(nextMode) {
     const normalized = normalizePowerMode(nextMode);
     const prev = powerMode;
@@ -1163,7 +1240,14 @@ function createPetBridge({
       // Restart cleanly so the native OS power monitor (IOKit / WM_POWERBROADCAST) takes back control
       const dark = lastSent.dark ?? undefined;
       const geminiView = lastSent.geminiView ?? undefined;
-      await start({ binaryPath, pet, powerMode: "auto", dark, geminiView });
+      await start({
+        binaryPath,
+        pet,
+        powerMode: "auto",
+        locale,
+        dark,
+        geminiView,
+      });
     }
   }
 
@@ -1201,6 +1285,7 @@ function createPetBridge({
     send,
     sync,
     setPet,
+    setLocale,
     setPowerMode,
     pat,
     clearErrors,
@@ -1222,6 +1307,8 @@ module.exports = {
   clampSubagents,
   normalizeStyle,
   normalizePowerMode,
+  normalizePetLocale,
+  formatMultiWindowBubble,
   shortWindowLabel,
   derivePetState,
   createPetOrchestrator,

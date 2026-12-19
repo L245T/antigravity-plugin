@@ -6,6 +6,12 @@ const MAX_ITEMS = 50;
 const MAX_FILE_BYTES = 65536;
 const GEMINI_APP_URL =
   /^https:\/\/gemini\.google\.com\/(?:u\/\d+\/)?app\/[a-zA-Z0-9_-]{4,}$/;
+const GEMINI_AGENT_URL =
+  /^https:\/\/gemini\.google\.com\/(?:u\/\d+\/)?agent(?:\/|$)/i;
+
+function sanitizeAgentHref(raw) {
+  return typeof raw === "string" && GEMINI_AGENT_URL.test(raw) ? raw : null;
+}
 
 function sanitizeItem(raw, fallbackIndex) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -45,6 +51,8 @@ function signature(state) {
     collapsed: state.collapsed,
     height: state.height,
     items: state.items,
+    agentAvailable: !!state.agentAvailable,
+    agentHref: state.agentHref || null,
   });
 }
 
@@ -55,6 +63,8 @@ function createStore(file) {
     collapsed: false,
     height: null,
     items: [],
+    agentAvailable: false,
+    agentHref: null,
   };
 
   async function save(next) {
@@ -77,6 +87,8 @@ function createStore(file) {
       collapsed: src.collapsed,
       height: src.height,
       items: src.items.map((it) => ({ ...it })),
+      agentAvailable: src.agentAvailable === true,
+      agentHref: sanitizeAgentHref(src.agentHref),
     };
   }
 
@@ -103,6 +115,8 @@ function createStore(file) {
           collapsed: raw.collapsed === true,
           height: height === undefined ? null : height,
           items,
+          agentAvailable: raw.agentAvailable === true,
+          agentHref: sanitizeAgentHref(raw.agentHref),
         };
       } catch (error) {
         if (error?.code !== "ENOENT") return clone(state);
@@ -133,6 +147,20 @@ function createStore(file) {
           throw Error("Invalid Gemini sidebar height.");
         }
         next.height = height;
+      }
+      if (Object.hasOwn(patch, "agentAvailable")) {
+        if (typeof patch.agentAvailable !== "boolean") {
+          throw Error("Invalid Gemini sidebar agent state.");
+        }
+        next.agentAvailable = patch.agentAvailable;
+        if (!patch.agentAvailable) next.agentHref = null;
+      }
+      if (Object.hasOwn(patch, "agentHref")) {
+        if (patch.agentHref !== null && typeof patch.agentHref !== "string") {
+          throw Error("Invalid Gemini sidebar agent URL.");
+        }
+        next.agentHref =
+          patch.agentHref === null ? null : sanitizeAgentHref(patch.agentHref);
       }
       if (signature(next) === signature(state)) {
         return clone(state);

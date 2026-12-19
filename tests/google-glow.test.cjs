@@ -466,3 +466,165 @@ test("gemini-switch.css and flow-image.js preserve transparent Gemini pill, WCV 
   assert.match(flowJs, /\.agpa-flow-banner:not\(\[data-tone="warn"\]\)::after/);
   assert.match(flowJs, /agpa-flow-ribbon/);
 });
+
+test("google-glow extends battery fade-out across top edge, tracks shifted buttons, and binds accent colors to --primary", () => {
+  const env = createMockDom();
+  vm.runInContext(glowSource, env.context);
+
+  const styleNode = env.head.children.find(
+    (n) => n.id === "agpa-google-glow-styles",
+  );
+  assert.match(
+    styleNode.textContent,
+    /@keyframes agpa-svg-comet-power-save\s*\{\s*from\s*\{\s*stroke-dashoffset:\s*28;\s*\}\s*to\s*\{\s*stroke-dashoffset:\s*-106;\s*\}\s*\}/,
+  );
+  assert.match(styleNode.textContent, /transition:\s*opacity 550ms ease-out/);
+  assert.doesNotMatch(styleNode.textContent, /rgba\(66,\s*133,\s*244/);
+  assert.match(
+    styleNode.textContent,
+    /@keyframes agpa-click-ring-pulse[\s\S]*var\(--primary/,
+  );
+
+  // Verify battery hover fade-out waits BURST_MS (1050) then uses extended 550ms fade-out
+  env.context.__AGGoogleGlow.setPowerState({ onBattery: true });
+  const btn = env.createElement("button");
+  btn.setAttribute("class", "agpa-app-switch");
+  let rect = { left: 400, top: 20, width: 96, height: 28 };
+  btn.getBoundingClientRect = () => ({ ...rect });
+  env.body.append(btn);
+
+  env.dispatchDoc("pointerover", { target: btn, relatedTarget: null });
+  env.flushTimers(300);
+  const layer = env.body.children.find(
+    (n) => n.id === "agpa-google-glow-layer",
+  );
+  const svg = layer.children.find(
+    (n) => n.getAttribute("data-agpa-comet-palette") === "google",
+  );
+  assert.ok(svg);
+  assert.equal(svg.style.left, "400px");
+
+  // Simulate sudden Subagent badge insertion shifting Gemini button left by 140px
+  rect = { left: 260, top: 20, width: 96, height: 28 };
+  env.context.__AGGoogleGlow.syncNow();
+  assert.equal(svg.style.left, "260px");
+  assert.equal(svg.style.top, "20px");
+
+  // After burst (1050ms), is-active is removed and 550ms fade timer is armed
+  env.flushTimers(1050);
+  assert.equal(svg.classList.contains("is-active"), false);
+  const [fadeTimer] = [...env.scheduledTimers.values()];
+  assert.equal(fadeTimer.delay, 550);
+  env.flushTimers(550);
+  assert.equal(env.context.__AGGoogleGlow.status().activeCount, 0);
+
+  env.context.__AGGoogleGlow.destroy();
+});
+
+test("REQ-008 plugin accent blues bind to var(--primary) across modules", () => {
+  const checked = [
+    ["../common/model-ui.js", /\[data-agpa-permission=auto\]\{--agpa-permission:var\(--primary/],
+    ["../common/gemini-inline.js", /@keyframes agpa-inline-click-pulse[\s\S]*var\(--primary/],
+    ["../common/native-i18n.js", /\.agpa-thinking-translate-btn\[data-state="translated"\][\s\S]*var\(--primary/],
+    ["../common/app-settings.js", /\.agpa-autostart-row input:checked \{background:var\(--primary,/],
+    ["../common/app-settings.js", /\.agpa-pet-status-dot\[data-state=ready\] \{background:var\(--primary/],
+    ["../common/computer-use-settings.js", /\.agpa-cu-enable-switch\[aria-checked=true\] \.agpa-cu-switch-track\{background:var\(--primary,/],
+    ["../common/flow-image.js", /\.agpa-flow-banner\{[\s\S]*var\(--primary/],
+    ["../common/renderer.js", /\.agpa-rail-button:focus-visible \{outline:2px solid var\(--primary/],
+    ["../common/library-ui.js", /\.agpa-library button:focus-visible[\s\S]*var\(--primary/],
+    ["../common/gemini-origin.js", /\.agpa-guest-identity button:focus-visible\{outline:2px solid var\(--primary/],
+  ];
+  for (const [rel, pattern] of checked) {
+    const src = fs.readFileSync(path.join(__dirname, rel), "utf8");
+    assert.match(src, pattern, `Expected ${rel} to bind accent color to var(--primary)`);
+  }
+});
+
+test("REQ-015 active persistent or hover comet sweep is never interrupted by hover, click, or :active scale resize", () => {
+  const env = createMockDom();
+  vm.runInContext(glowSource, env.context);
+
+  const layer = env.body.children.find(
+    (n) => n.id === "agpa-google-glow-layer",
+  );
+  const bgBadge = env.createElement("button");
+  bgBadge.setAttribute("class", "agpa-bg-task-badge");
+  bgBadge.setAttribute("data-active", "true");
+  let rect = { left: 320, top: 12, width: 124, height: 28 };
+  bgBadge.getBoundingClientRect = () => ({ ...rect });
+  env.body.append(bgBadge);
+
+  env.context.__AGGoogleGlow.setPersistentGlow(bgBadge, true, "accent");
+  const svg = layer.children.find(
+    (n) => n.getAttribute("data-agpa-comet-palette") === "accent",
+  );
+  assert.ok(svg);
+  assert.equal(svg.classList.contains("is-running"), true);
+
+  let removeRunningCalls = 0;
+  const origRemove = svg.classList.remove.bind(svg.classList);
+  svg.classList.remove = (...cls) => {
+    if (cls.includes("is-running")) removeRunningCalls += 1;
+    return origRemove(...cls);
+  };
+
+  // 1. Hovering onto an already-cruising persistent badge must NOT restart animation
+  env.dispatchDoc("pointerover", {
+    target: bgBadge,
+    relatedTarget: null,
+    clientX: 360,
+    clientY: 22,
+  });
+  env.flushTimers(300);
+  assert.equal(removeRunningCalls, 0);
+
+  // 2. Pressing (:active scale 0.97) shrinks rect -> syncGeometry updates size without restarting sweep
+  rect = { left: 322, top: 12.5, width: 120.3, height: 27.1 };
+  env.context.__AGGoogleGlow.syncNow();
+  assert.equal(svg.style.width, "120.3px");
+  assert.equal(removeRunningCalls, 0);
+
+  // 3. Releasing click restores rect -> still zero restarts
+  rect = { left: 320, top: 12, width: 124, height: 28 };
+  env.dispatchDoc("click", { target: bgBadge });
+  env.context.__AGGoogleGlow.syncNow();
+  assert.equal(svg.style.width, "124px");
+  assert.equal(removeRunningCalls, 0);
+
+  // 4. Leaving persistent badge keeps it running uninterrupted
+  env.dispatchDoc("pointerout", { target: bgBadge, relatedTarget: null });
+  assert.equal(svg.classList.contains("is-running"), true);
+  assert.equal(svg.classList.contains("is-active"), true);
+  assert.equal(removeRunningCalls, 0);
+
+  // 5. Clicking .agpa-app-switch while hover sweep is already running does NOT restart mid-sweep
+  const geminiBtn = env.createElement("button");
+  geminiBtn.setAttribute("class", "agpa-app-switch");
+  let gemRect = { left: 480, top: 12, width: 92, height: 28, right: 572, bottom: 40 };
+  geminiBtn.getBoundingClientRect = () => ({ ...gemRect });
+  env.body.append(geminiBtn);
+
+  env.dispatchDoc("pointerover", {
+    target: geminiBtn,
+    relatedTarget: null,
+    clientX: 500,
+    clientY: 22,
+  });
+  env.flushTimers(300);
+  const gemSvg = layer.children.find(
+    (n) => n.getAttribute("data-agpa-comet-palette") === "google",
+  );
+  assert.ok(gemSvg);
+  let gemRestarts = 0;
+  const origGemRemove = gemSvg.classList.remove.bind(gemSvg.classList);
+  gemSvg.classList.remove = (...cls) => {
+    if (cls.includes("is-running")) gemRestarts += 1;
+    return origGemRemove(...cls);
+  };
+  gemRect = { left: 480, top: 12, width: 112, height: 28 };
+  env.dispatchDoc("click", { target: geminiBtn });
+  assert.equal(gemSvg.style.width, "112px");
+  assert.equal(gemRestarts, 0);
+
+  env.context.__AGGoogleGlow.destroy();
+});

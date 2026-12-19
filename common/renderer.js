@@ -1,7 +1,7 @@
 /* Local project appearance. No conversation, project metadata, or tool mutations. */
 (() => {
   'use strict';
-  const VERSION = '1.11.9';
+  const VERSION = '1.11.10';
   const i18n=globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_CONFIG__ || { projects: {} };
   delete globalThis.__AGPA_CONFIG__;
@@ -54,7 +54,7 @@
     .agpa-rail-button:hover,.agpa-rail-button[aria-current=page] {background:var(--sidebar-secondary,#303030);color:var(--foreground,#eee)}
     .agpa-rail-button[aria-current=page]::before {content:'';position:absolute;left:1px;width:2px;height:17px;border-radius:3px;background:currentColor}
     .agpa-rail-button > svg {width:20px;height:20px}
-    .agpa-rail-button:focus-visible {outline:2px solid #398bdb;outline-offset:1px}
+    .agpa-rail-button:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:1px}
     .agpa-rail-divider {width:25px;height:1px;min-height:1px;background:var(--border,#383838);margin:7px 0}
     .agpa-rail-projects {display:flex;flex-direction:column;align-items:center;gap:5px;overflow-y:auto;overflow-x:hidden;min-height:0;width:100%;scrollbar-width:none;flex:1}
     [data-agpa-menu-edit]:hover,[data-agpa-menu-edit]:focus {background:var(--secondary,#404040);color:var(--foreground,#eee)}
@@ -78,7 +78,7 @@
     .agpa-clear {margin-left:auto;background:var(--secondary,#444)}
     .agpa-search,.agpa-hex,.agpa-emoji-input {font:inherit;color:var(--foreground,#eee);background:var(--card,#303030);border:1px solid var(--border,#555);border-radius:7px;outline:none}
     .agpa-search {display:block;width:100%;height:32px;padding:5px 9px;margin-bottom:12px}
-    .agpa-search:focus,.agpa-hex:focus,.agpa-emoji-input:focus {border-color:#398bdb;box-shadow:0 0 0 1px #398bdb}
+    .agpa-search:focus,.agpa-hex:focus,.agpa-emoji-input:focus {border-color:var(--primary,#2f75c3);box-shadow:0 0 0 1px var(--primary,#2f75c3)}
     .agpa-colors {display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:6px 0 13px;padding:2px}
     .agpa-swatch {width:24px;height:24px;min-width:24px;border-radius:50%;padding:0;background:var(--agpa-swatch)!important;box-shadow:0 0 0 3px transparent}
     .agpa-swatch[aria-pressed=true] {box-shadow:0 0 0 3px var(--card,#444),0 0 0 5px var(--agpa-swatch)}
@@ -96,7 +96,7 @@
     .agpa-save:disabled {opacity:.45;cursor:wait}
     .agpa-status {font-size:12px;min-height:17px;margin:12px 0 -5px;color:var(--muted-foreground,#aaa)}
     .agpa-status[data-error] {color:#ff777c}
-    .agpa-dialog button:focus-visible {outline:2px solid #398bdb;outline-offset:2px}
+    .agpa-dialog button:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
     @media(max-width:500px){.agpa-colors{gap:10px}.agpa-dialog{padding:16px}.agpa-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
   `});
   document.getElementById('agpa-styles')?.remove();

@@ -161,3 +161,122 @@ test("visibility events throttle only hidden windows and trigger an immediate ch
   await visibility(true);
   expect(client.hidden).toBe(false);
 });
+
+test("docked Gemini dialog and Settings hidden controls do not enter a microtask observer loop", async ({
+  page,
+}) => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(__dirname, "../../common");
+  const state = require("../../common/renderer-state.cjs");
+  const locales = JSON.parse(
+    fs.readFileSync(path.join(root, "locales.json"), "utf8"),
+  );
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await page.setContent(`
+    <div data-testid="pane-titlebar-toolbar"><div class="flex items-center gap-1"></div></div>
+    <div role="dialog">
+      <div class="sidebar">
+        <div><button data-testid="settings-nav-item-General"><span>General</span></button></div>
+        <div><button data-testid="settings-nav-item-Appearance"><span>Appearance</span></button></div>
+        <div><button data-testid="settings-nav-item-Browser"><span>Browser</span></button></div>
+      </div>
+      <div data-testid="settings-main-scroller" class="flex w-full h-full overflow-auto min-h-0">
+        <div class="p-6"><h2>General</h2><div class="agy-card"><div><span>Theme</span><button role="switch" aria-checked="true"><span></span></button></div></div></div>
+      </div>
+    </div>
+  `);
+
+  await page.evaluate(() => {
+    const counts = { microtasks: 0, observers: 0 };
+    window.__agpaLoopDiag = counts;
+    const origQM = window.queueMicrotask.bind(window);
+    window.queueMicrotask = (fn) => {
+      counts.microtasks++;
+      if (counts.microtasks > 150) return;
+      return origQM(fn);
+    };
+    const OrigMO = window.MutationObserver;
+    window.MutationObserver = class extends OrigMO {
+      constructor(cb) {
+        super((records, obs) => {
+          counts.observers++;
+          if (counts.observers > 150) return;
+          return cb(records, obs);
+        });
+      }
+    };
+  });
+
+  await page.evaluate(state.installRegionFilter);
+  await page.evaluate(
+    ({ locales }) => {
+      globalThis.__AGPA_TRANSLATIONS__ = locales;
+      globalThis.__AGPA_LANGUAGE__ = "zh";
+      globalThis.__AGPA_SWITCH_ASSETS__ = {
+        gemini: "data:image/svg+xml,<svg/>",
+        antigravity: "data:image/svg+xml,<svg/>",
+      };
+      globalThis.__AGPA_GEMINI_CSS__ = "";
+      globalThis.__AGPA_APP_SETTINGS__ = {
+        version: 2,
+        platform: "darwin",
+        language: "zh",
+        taskbarIcon: "antigravity",
+        startupView: "antigravity",
+        geminiSidebarLimit: 0,
+        geminiPrewarm: true,
+        desktopPet: { enabled: false, pet: "prism", powerMode: "auto" },
+        desktopPetStatus: {
+          supported: true,
+          installed: true,
+          running: false,
+          error: "runtime error",
+        },
+      };
+      globalThis.__AGPA_APP_ICON_ASSETS__ = {
+        antigravity: "data:image/svg+xml,<svg/>",
+        gemini: "data:image/svg+xml,<svg/>",
+      };
+      globalThis.__agpaAppSettings = () => {};
+      globalThis.__agpaPluginUpdate = () => {};
+      globalThis.__agpaComputerUse = () => {};
+      globalThis.__AGPAComputerUseControlState = () => ({
+        working: false,
+        switchOn: false,
+      });
+      globalThis.__AGPAComputerUseChecks = () => [];
+      globalThis.__AGPAComputerUseAccessChanged = () => false;
+    },
+    { locales },
+  );
+
+  for (const file of [
+    "i18n.js",
+    "gemini-switch.js",
+    "settings-navigation.js",
+    "app-settings.js",
+    "plugin-update-settings.js",
+    "computer-use-settings.js",
+  ]) {
+    await page.addScriptTag({
+      content: fs.readFileSync(path.join(root, file), "utf8"),
+    });
+  }
+
+  await page.evaluate(() => {
+    globalThis.__AGGeminiSwitch.open({ mode: "docked" });
+    globalThis.__AGGeminiSwitch.hide();
+    document
+      .querySelector("[role=dialog] .p-6")
+      .append(document.createElement("span"));
+  });
+
+  await page.waitForTimeout(150);
+  const diag = await page.evaluate(() => window.__agpaLoopDiag);
+  expect(errors).toEqual([]);
+  expect(diag.microtasks).toBeLessThan(60);
+  expect(diag.observers).toBeLessThan(60);
+});

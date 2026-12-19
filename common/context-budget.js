@@ -1,7 +1,7 @@
 /* Visual Context Budget indicator and /compact recommendation. */
 (() => {
   'use strict';
-  const VERSION = '1.5.20';
+  const VERSION = '1.5.27';
   const initialOverride = globalThis.__AGPA_CONTEXT_OVERRIDE__ !== false;
   if (globalThis.__AGContextBudget?.version === VERSION) {
     globalThis.__AGContextBudget.setOverrideNative?.(initialOverride);
@@ -59,7 +59,10 @@
 
   function setSpeedPollCadence(fast = false) {
     if (stopped || typeof setInterval !== 'function') return;
-    const delay = fast ? SPEED_TICK_ACTIVE_MS : SPEED_TICK_IDLE_MS;
+    const batterySave = document.documentElement?.getAttribute?.('data-agpa-battery-power-save') === 'true';
+    const delay = fast
+      ? (batterySave ? 1500 : SPEED_TICK_ACTIVE_MS)
+      : (batterySave ? SPEED_TICK_IDLE_MS * 2 : SPEED_TICK_IDLE_MS);
     if (speedPollTimer && speedPollDelay === delay) return;
     if (speedPollTimer && typeof clearInterval === 'function') {
       clearInterval(speedPollTimer);
@@ -113,14 +116,15 @@
         if (st === 1 || stStr === 'IDLE' || stStr.endsWith('_IDLE')) return false;
       }
     } catch {}
-    // Tier 2: Explicit stop button (exclude generic Cancel/取消 buttons and voice-wave multi-rect icons)
+    // Tier 2: Explicit stop/cancel button (language-agnostic data-testid/class first, plus localized aria-labels)
     if (document.querySelector(
-      '.agy-stop-button, button[aria-label="Stop"], button[aria-label="Stopping\u2026"], button[aria-label="Stop generating"], button[aria-label="Stop generation"], button[aria-label="停止"], button[aria-label="停止生成"], [data-testid="stop-button"]'
+      '.agy-stop-button, .agy-stop-and-send-button, [data-testid="chat-composer-stop"], [data-testid="chat-composer-stop-and-send"], [data-testid="input-cancel-button"], [data-testid="stop-button"], button[aria-label="Stop"], button[aria-label="Stopping\u2026"], button[aria-label="Stop generating"], button[aria-label="Stop generation"], button[aria-label="Cancel (\u2303C)"], button[aria-label="Cancel (Ctrl+D)"], button[aria-label="停止"], button[aria-label="停止生成"], button[aria-label="正在停止\u2026"], button[aria-label="取消 (\u2303C)"], button[aria-label="取消 (Ctrl+D)"]'
     )) return true;
     const footer = document.querySelector('[data-agpa-composer-footer], [class*="input-footer"]');
     if (footer) {
       for (const btn of footer.querySelectorAll('button')) {
         if (btn.closest?.('[data-agpa-context-ui],[data-agpa-effort-ui],[data-agpa-model-ui]')) continue;
+        if (btn.getAttribute?.('data-tooltip-id') === 'input-send-button-record-tooltip') continue;
         if (btn.querySelector('[class*="bg-red"], [class*="text-red"], [class*="fill-red"], [class*="destructive"]')) {
           const rects = btn.querySelectorAll('rect[width][height]');
           if (rects.length === 1 && !btn.querySelector('path')) return true;
@@ -414,17 +418,35 @@
 
   function collectResponseBars(vp) {
     if (!vp) return [];
+    const bars = [];
+    const seen = new Set();
+
+    // Primary (language-agnostic, Antigravity 2.40+/2.41+ with official i18n):
+    const daemonOnlyBg = document.documentElement?.getAttribute?.('data-agpa-bg-daemon-only') === 'true';
+    const nativeToolbars = vp.querySelectorAll?.('[data-testid="cascade-system-message-toolbar"]') || [];
+    for (const tb of nativeToolbars) {
+      if (tb.closest?.('[data-agpa-context-ui]')) continue;
+      if (!daemonOnlyBg && tb.querySelector?.('[data-testid="idle-status-text"]')) continue;
+      const actionBtn = tb.querySelector?.(
+        'button[aria-pressed], button[aria-label="Good response"], button[aria-label="答得好"], button[aria-label="Copy"], button[aria-label="复制"], button[aria-label="複製"]'
+      ) || tb.querySelector?.('button');
+      const bar = actionBtn?.parentElement;
+      if (bar && !seen.has(bar)) {
+        seen.add(bar);
+        bars.push(bar);
+      }
+    }
+    if (bars.length) return bars;
+
     let buttons = vp.querySelectorAll?.('button[aria-label="Good response"]') || [];
     let fallbackMode = false;
     if (!buttons.length) {
-      buttons = vp.querySelectorAll?.('button[aria-label*="good" i], button[title*="Good response" i], button[data-testid*="good-response"], button[data-testid*="thumbs-up"]') || [];
+      buttons = vp.querySelectorAll?.('button[aria-label="答得好"], button[aria-label*="good" i], button[title*="Good response" i], button[data-testid*="good-response"], button[data-testid*="thumbs-up"], button[aria-pressed]') || [];
     }
     if (!buttons.length) {
-      buttons = vp.querySelectorAll?.('button[aria-label="Copy"], button[title="Copy"], button[aria-label*="copy" i]') || [];
+      buttons = vp.querySelectorAll?.('button[aria-label="Copy"], button[aria-label="复制"], button[aria-label="複製"], button[title="Copy"], button[aria-label*="copy" i]') || [];
       fallbackMode = true;
     }
-    const bars = [];
-    const seen = new Set();
     for (const btn of buttons) {
       if (fallbackMode) {
         if (btn.closest?.('pre, code, [data-agpa-context-ui]')) continue;
@@ -461,7 +483,7 @@
     return String(str || '').replace(/<[^>]+>/g, ' ').replace(/[*`#_]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
   }
 
-  const TURN_ITEM_SELECTOR = '[data-testid=user-input-step], [data-testid=user-message-bubble], [class*="group/user-input"], button[aria-label="Good response"], button[aria-label="Copy"]';
+  const TURN_ITEM_SELECTOR = '[data-testid=user-input-step], [data-testid=user-message-bubble], [data-testid="cascade-system-message-toolbar"], [class*="group/user-input"], button[aria-label="Good response"], button[aria-label="答得好"], button[aria-label="Copy"], button[aria-label="复制"], button[aria-label="複製"]';
 
   function collectTurnItems(list) {
     if (!list || !list.children?.length) return [];
@@ -470,7 +492,8 @@
       Boolean(
         el.querySelector?.(TURN_ITEM_SELECTOR) ||
         el.querySelector?.('button[aria-label="Good response"]') ||
-        el.querySelector?.('button[aria-label="Copy"]')
+        el.querySelector?.('button[aria-label="Copy"]') ||
+        el.querySelector?.('button[aria-label="答得好"], button[aria-label="复制"], button[aria-label="複製"], button[aria-pressed]')
       )
     );
   }
@@ -834,7 +857,7 @@
         title: label
       });
       marker.append(createCompactionIcon());
-      const copyBtn = bar.querySelector?.('button[aria-label="Copy"], button[title="Copy"], button[aria-label*="copy" i]');
+      const copyBtn = bar.querySelector?.('button[aria-label="Copy"], button[aria-label="复制"], button[aria-label="複製"], button[title="Copy"], button[aria-label*="copy" i]') || bar.querySelector?.(':scope > button');
       if (copyBtn?.parentElement === bar) bar.insertBefore(marker, copyBtn);
       else bar.append(marker);
       placed++;
@@ -1014,7 +1037,7 @@
         const tsEl = toolbar.querySelector?.('[data-screenshot-volatile="true"]') || null;
         let row = tsEl?.parentElement || null;
         if (!row) {
-          const actionBtn = toolbar.querySelector?.('button[aria-label="Copy"], button[aria-label="Good response"], button[aria-label="Copied"]');
+          const actionBtn = toolbar.querySelector?.('button[aria-pressed], button[aria-label="Copy"], button[aria-label="复制"], button[aria-label="複製"], button[aria-label="Good response"], button[aria-label="答得好"], button[aria-label="Copied"], button[aria-label="已复制"], button[aria-label="已複製"]') || toolbar.querySelector?.('button');
           const group = actionBtn?.parentElement;
           row = group && group.parentElement && group.parentElement !== toolbar.parentElement ? group.parentElement : (toolbar.firstElementChild || toolbar);
         }
@@ -1938,7 +1961,14 @@
           !Array.isArray(stored.turnDurations)
         )
       );
-      const needsReq = !stored || !stored.apiTokens || missingCompactionHydration || missingRoutedModels || (navTurns > 0 && navTurns > (stored.maxTurns || 0)) || mtimePending || responseCompleted;
+      const missingSpeedMetrics = Boolean(
+        stored &&
+        stored.steps === 0 &&
+        !(stored.latestTokPerSec > 0) &&
+        !(stored.avgTokPerSec > 0) &&
+        (stored.maxTurns > 0 || stored.apiTokens > 0)
+      );
+      const needsReq = !stored || !stored.apiTokens || missingSpeedMetrics || missingCompactionHydration || missingRoutedModels || (navTurns > 0 && navTurns > (stored.maxTurns || 0)) || mtimePending || responseCompleted;
       if (needsReq && typeof globalThis.__agpaTranscriptRequest === 'function') {
         const now = Date.now();
         const throttleMs = responseCompleted ? 500 : 1500;
@@ -2341,7 +2371,9 @@
   const isOwnUiNode = n => n?.nodeType === 1 && (
     n.hasAttribute?.('data-agpa-context-ui') ||
     n.hasAttribute?.('data-agpa-context-budget') ||
-    Boolean(n.closest?.('[data-agpa-context-ui], [data-agpa-context-budget], .agpa-context-popup'))
+    n.hasAttribute?.('data-agpa-thinking-translation') ||
+    n.hasAttribute?.('data-agpa-thinking-translate-btn') ||
+    Boolean(n.closest?.('[data-agpa-context-ui], [data-agpa-context-budget], .agpa-context-popup, [data-agpa-thinking-translation], [data-agpa-thinking-translate-btn]'))
   );
 
   let cachedVp = null;
@@ -2361,7 +2393,9 @@
     for (const r of records) {
       const target = r.target.nodeType === 1 ? r.target : r.target.parentElement;
       if (!target) continue;
-      if (target.closest?.('[data-agpa-context-ui], [data-agpa-context-budget], .agpa-context-popup')) continue;
+      if (target.closest?.('[data-agpa-context-ui], [data-agpa-context-budget], .agpa-context-popup, [data-agpa-thinking-translation], [data-agpa-thinking-translate-btn]')) continue;
+      // Typing or live voice dictation inside the composer editor never changes sent conversation budget.
+      if (target.closest?.('[contenteditable="true"], textarea, input')) continue;
       if (r.type === 'childList') {
         const added = Array.from(r.addedNodes || []);
         const removed = Array.from(r.removedNodes || []);

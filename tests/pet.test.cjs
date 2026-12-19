@@ -1532,3 +1532,409 @@ test("pet-bridge buffers sync before ready and flushes active mid-turn state on 
   spawnedProc.emit("exit", 0, null);
   await stopPromise;
 });
+
+test("pet-bridge localizes multi-window bubbles and syncs set_locale over IPC", async () => {
+  const orch = petBridge.createPetOrchestrator();
+  let t = 5000;
+  orch.reconcile(
+    [
+      {
+        windowId: "w1",
+        snapshot: {
+          conversationKey: "c1",
+          windowLabel: "Alpha",
+          hostFocused: false,
+          isWorking: true,
+          completedTurnCount: 1,
+        },
+      },
+      {
+        windowId: "w2",
+        snapshot: {
+          conversationKey: "c2",
+          windowLabel: "Beta",
+          hostFocused: true,
+          isWorking: false,
+          completedTurnCount: 1,
+        },
+      },
+    ],
+    t,
+    { locale: "en" },
+  );
+  t += 1500;
+  const enRes = orch.reconcile(
+    [
+      {
+        windowId: "w1",
+        snapshot: {
+          conversationKey: "c1",
+          windowLabel: "Alpha",
+          hostFocused: false,
+          isWorking: false,
+          completedTurnCount: 2,
+          lastTurnFinished: true,
+          lastTurnStamp: "#2",
+        },
+      },
+      {
+        windowId: "w2",
+        snapshot: {
+          conversationKey: "c2",
+          windowLabel: "Beta",
+          hostFocused: true,
+          isWorking: false,
+          completedTurnCount: 1,
+        },
+      },
+    ],
+    t,
+    { locale: "en" },
+  );
+  assert.equal(enRes.state, "celebrate");
+  assert.equal(enRes.bubble, "Task complete · Alpha");
+
+  const twRes = orch.reconcile(
+    [
+      {
+        windowId: "w1",
+        snapshot: {
+          conversationKey: "c1",
+          windowLabel: "Alpha",
+          hostFocused: false,
+          isWorking: false,
+          completedTurnCount: 2,
+          lastTurnFinished: true,
+          lastTurnStamp: "#2",
+        },
+      },
+      {
+        windowId: "w2",
+        snapshot: {
+          conversationKey: "c2",
+          windowLabel: "Beta",
+          hostFocused: true,
+          isWorking: false,
+          completedTurnCount: 1,
+        },
+      },
+    ],
+    t + 500,
+    { locale: "zh-TW" },
+  );
+  assert.equal(twRes.bubble, "任務已完成 · Alpha");
+
+  const sentLines = [];
+  let spawnedArgs = [];
+  let spawnedProc = null;
+  const bridge = petBridge.createPetBridge({
+    platform: "darwin",
+    spawnImpl: (_bin, args) => {
+      spawnedArgs = args;
+      const proc = new EventEmitter();
+      proc.pid = 44444;
+      proc.killed = false;
+      proc.exitCode = null;
+      proc.stdin = new PassThrough();
+      proc.stdout = new PassThrough();
+      proc.stderr = new PassThrough();
+      proc.stdin.on("data", (chunk) => {
+        for (const line of String(chunk).split("\n")) {
+          if (line.trim()) sentLines.push(JSON.parse(line));
+        }
+      });
+      proc.kill = () => {
+        proc.killed = true;
+        proc.exitCode = 0;
+        proc.emit("exit", 0, null);
+      };
+      spawnedProc = proc;
+      return proc;
+    },
+  });
+  await bridge.start({
+    binaryPath: "/fake/antigravity-pet-macos",
+    pet: "prism",
+    locale: "en",
+  });
+  assert.ok(spawnedArgs.includes("--locale") && spawnedArgs.includes("en"));
+  const localeIdx = sentLines.findIndex(
+    (c) => c.cmd === "set_locale" && c.locale === "en",
+  );
+  const petIdx = sentLines.findIndex((c) => c.cmd === "set_pet");
+  assert.ok(localeIdx !== -1 && (petIdx === -1 || localeIdx < petIdx));
+  bridge.setLocale("zh-TW");
+  assert.ok(
+    sentLines.some((c) => c.cmd === "set_locale" && c.locale === "zh-TW"),
+  );
+  const stopPromise = bridge.stop();
+  spawnedProc.exitCode = 0;
+  spawnedProc.emit("exit", 0, null);
+  await stopPromise;
+});
+
+test("native pet binaries exit cleanly on host stdin EOF and daemon gates pet on host online state", async () => {
+  const macMain = await fs.readFile(
+    path.resolve(__dirname, "../native/pet/pet-macos/main.swift"),
+    "utf8",
+  );
+  const winMain = await fs.readFile(
+    path.resolve(__dirname, "../native/pet/pet-windows/main.cpp"),
+    "utf8",
+  );
+  const linuxMain = await fs.readFile(
+    path.resolve(__dirname, "../native/pet/pet-linux/main.cpp"),
+    "utf8",
+  );
+  const daemonSrc = await fs.readFile(
+    path.resolve(__dirname, "../common/daemon.cjs"),
+    "utf8",
+  );
+  assert.match(macMain, /isatty\(STDIN_FILENO\)\s*==\s*0/);
+  assert.match(macMain, /if stdinIsPipe[\s\S]*NSApp\.terminate\(nil\)/);
+  assert.match(winMain, /FILE_TYPE_PIPE/);
+  assert.match(winMain, /if \(stdin_is_pipe\)[\s\S]*WM_CLOSE/);
+  assert.match(linuxMain, /isatty\(STDIN_FILENO\)\s*==\s*0/);
+  assert.match(linuxMain, /POLLHUP \| POLLERR/);
+  assert.match(daemonSrc, /setHostOnline\(false,\s*\{\s*immediate:\s*true\s*\}\)/);
+  assert.match(daemonSrc, /pluginControl\.enabled && pref\.enabled && hostOnline/);
+  // Fullscreen avoidance across macOS, Windows, and Linux
+  assert.match(macMain, /panel\.collectionBehavior\s*=\s*\[\.canJoinAllSpaces,\s*\.ignoresCycle\]/);
+  assert.match(macMain, /installFullscreenAvoidance/);
+  assert.match(winMain, /detect_win_fullscreen_on_pet_monitor/);
+  assert.match(linuxMain, /_NET_WM_STATE_FULLSCREEN/);
+  // Window position & size persistence across macOS, Windows, and Linux
+  assert.match(macMain, /pet-window\.json/);
+  assert.match(macMain, /loadSavedWindowState/);
+  assert.match(macMain, /saveWindowStateNow/);
+  assert.match(winMain, /pet-window\.json/);
+  assert.match(winMain, /WM_EXITSIZEMOVE/);
+  assert.match(linuxMain, /pet-window\.json/);
+  assert.match(linuxMain, /save_window_state/);
+});
+
+test("macOS glazed-gummy pets support standalone gemini style, keep prism default, and double-click jumps to stateful host session", async () => {
+  const appPrefs = require("../common/app-preferences.cjs");
+  const validDefault = appPrefs.validate({
+    version: 2,
+    taskbarIcon: "antigravity",
+    startupView: "antigravity",
+  });
+  assert.equal(validDefault.desktopPet.pet, "prism");
+
+  const validGemini = appPrefs.validate({
+    version: 2,
+    taskbarIcon: "antigravity",
+    startupView: "antigravity",
+    desktopPet: { enabled: true, pet: "gemini", powerMode: "auto" },
+  });
+  assert.equal(validGemini.desktopPet.pet, "gemini");
+  assert.ok(petBridge.PET_STYLES.includes("gemini"));
+
+  const petViewSrc = await fs.readFile(
+    path.resolve(__dirname, "../native/pet/pet-macos/PetView.swift"),
+    "utf8",
+  );
+  const shadersSrc = await fs.readFile(
+    path.resolve(__dirname, "../native/pet/pet-macos/Shaders.swift"),
+    "utf8",
+  );
+  const daemonSrc = await fs.readFile(
+    path.resolve(__dirname, "../common/daemon.cjs"),
+    "utf8",
+  );
+
+  // Double-click no longer flips prism angle preset; it activates host to jump to stateful session
+  assert.doesNotMatch(petViewSrc, /if isDouble && state\.pet == \.prism/);
+  assert.match(petViewSrc, /if isDouble[\s\S]*?"activate_host"[\s\S]*?"double_click"/);
+  // Right-click drag rotation and context menu stay intact
+  assert.match(petViewSrc, /override func rightMouseDragged/);
+  assert.match(petViewSrc, /func flipPrismAngle/);
+  // Glazed-gummy shader pipeline and standalone Gemini spark shader exist
+  assert.match(shadersSrc, /glazed_gummy_shade/);
+  assert.match(shadersSrc, /vertex PetOut vs_gemini/);
+  assert.match(shadersSrc, /fragment float4 fs_gemini/);
+  assert.match(shadersSrc, /inline float gemini_2d_radius/);
+  assert.match(daemonSrc, /PET_JUMP_STATEFUL_SESSION_EXPR/);
+
+  // Standalone Gemini spark spins clockwise in both 3D & 2D (slow <60 tok/s, fast >60 tok/s)
+  const stateSrc = await fs.readFile(
+    path.resolve(__dirname, "../native/pet/pet-macos/State.swift"),
+    "utf8",
+  );
+  assert.match(stateSrc, /var geminiCwAngle: Float/);
+  assert.match(stateSrc, /tokPerSec > 60\.0/);
+  assert.match(stateSrc, /return "反重力拱"/);
+  assert.match(stateSrc, /return "双子星芒"/);
+  assert.match(stateSrc, /if !\(wasWork && isWork && !hasExplicitBubble\)/);
+  assert.match(petViewSrc, /-state\.geminiCwAngle/);
+  assert.match(petViewSrc, /q3:\s*SIMD4\(state\.geminiCwAngle/);
+});
+
+test("desktop pet defaults enabled, prompts via modal when not installed, and stays aligned across Win/Linux native sources", async () => {
+  const def = appPrefs.validate({
+    version: 2,
+    taskbarIcon: "antigravity",
+    startupView: "antigravity",
+  });
+  assert.equal(def.desktopPet.enabled, true);
+
+  const disabled = appPrefs.validate({
+    version: 2,
+    taskbarIcon: "antigravity",
+    startupView: "antigravity",
+    desktopPet: { enabled: false, pet: "gemini", powerMode: "auto" },
+  });
+  assert.equal(disabled.desktopPet.enabled, false);
+
+  const daemonSrc = await fs.readFile(
+    path.resolve(__dirname, "../common/daemon.cjs"),
+    "utf8",
+  );
+  const settingsSrc = await fs.readFile(
+    path.resolve(__dirname, "../common/app-settings.js"),
+    "utf8",
+  );
+  const locales = JSON.parse(
+    await fs.readFile(path.resolve(__dirname, "../common/locales.json"), "utf8"),
+  );
+  assert.match(daemonSrc, /needsInstall:\s*Boolean\(asset && !found\)/);
+  assert.match(settingsSrc, /function syncPetInstallModal\(/);
+  assert.match(settingsSrc, /data-agpa-pet-install-modal/);
+  assert.match(settingsSrc, /action === "setDesktopPetEnabled" && value === true[\s\S]*?petInstallDismissed = false/);
+  for (const lang of ["en", "zh", "zh-TW"]) {
+    assert.ok(locales[lang].strings["Desktop Pet isn't installed yet"]);
+    assert.ok(locales[lang].strings["Install & launch"]);
+    assert.ok(locales[lang].strings["Turn off Desktop Pet"]);
+  }
+
+  const winMain = await fs.readFile(
+    path.resolve(__dirname, "../native/pet/pet-windows/main.cpp"),
+    "utf8",
+  );
+  const linMain = await fs.readFile(
+    path.resolve(__dirname, "../native/pet/pet-linux/main.cpp"),
+    "utf8",
+  );
+  assert.match(winMain, /PetId::Gemini/);
+  assert.match(winMain, /plan\.show_orb_only/);
+  assert.match(linMain, /PetId::Gemini/);
+  assert.match(linMain, /plan\.show_orb_only/);
+});
+
+test("desktop pet resists focus-stealing single-key quits, avoids Metal fatalError, and auto-restarts on unexpected exit", async () => {
+  const macMain = await fs.readFile(
+    path.resolve(__dirname, "../native/pet/pet-macos/main.swift"),
+    "utf8",
+  );
+  const macView = await fs.readFile(
+    path.resolve(__dirname, "../native/pet/pet-macos/PetView.swift"),
+    "utf8",
+  );
+  const winMain = await fs.readFile(
+    path.resolve(__dirname, "../native/pet/pet-windows/main.cpp"),
+    "utf8",
+  );
+  const linMain = await fs.readFile(
+    path.resolve(__dirname, "../native/pet/pet-linux/main.cpp"),
+    "utf8",
+  );
+  const daemonSrc = await fs.readFile(
+    path.resolve(__dirname, "../common/daemon.cjs"),
+    "utf8",
+  );
+
+  // Never steal keyboard focus or quit on single Esc/Q presses
+  assert.match(macMain, /override var canBecomeKey:\s*Bool\s*\{\s*false\s*\}/);
+  assert.match(macView, /override var acceptsFirstResponder:\s*Bool\s*\{\s*false\s*\}/);
+  assert.doesNotMatch(macView, /case 53:\s*\/\/\s*Esc/);
+  assert.doesNotMatch(macView, /case "q", "Q":/);
+  assert.match(winMain, /WS_EX_NOACTIVATE/);
+  assert.match(winMain, /case WM_MOUSEACTIVATE:\s*return MA_NOACTIVATE;/);
+  assert.doesNotMatch(winMain, /case VK_ESCAPE:\s*case 'Q':/);
+  assert.doesNotMatch(linMain, /ks == XK_Escape \|\| ks == XK_q/);
+
+  // No fatalError / try! on Metal shader compile or pipeline creation
+  assert.doesNotMatch(macView, /fatalError\("Metal shader compile failed/);
+  assert.doesNotMatch(macView, /try!\s*dev\.makeRenderPipelineState/);
+  assert.match(macView, /PRECOMPILED_METALLIB_BYTES/);
+  assert.match(macView, /compileMetalLibrary/);
+  assert.match(macMain, /autoreleasepool/);
+
+  // daemon schedules backoff restart and logs unexpected exit + user_quit
+  assert.match(daemonSrc, /pet\.exited_unexpectedly/);
+  assert.match(daemonSrc, /pet\.restart_scheduled/);
+  assert.match(daemonSrc, /pet\.restart_circuit_open/);
+  assert.match(daemonSrc, /pet\.user_quit/);
+
+  // pet-bridge passes stderr, crashCount, and maxCrashes on unexpected exit
+  let spawnedProc = null;
+  const exits = [];
+  const bridge = petBridge.createPetBridge({
+    platform: "darwin",
+    spawnImpl: () => {
+      const proc = new EventEmitter();
+      proc.pid = 42425;
+      proc.killed = false;
+      proc.exitCode = null;
+      proc.stdin = new PassThrough();
+      proc.stdout = new PassThrough();
+      proc.stderr = new PassThrough();
+      proc.kill = () => {
+        proc.killed = true;
+      };
+      spawnedProc = proc;
+      return proc;
+    },
+    onExit: (info) => exits.push(info),
+  });
+  await bridge.start({ binaryPath: "/fake/antigravity-pet-macos" });
+  spawnedProc.stderr.write("Metal shader compile retry failed\n");
+  spawnedProc.exitCode = 2;
+  spawnedProc.emit("exit", 2, null);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(exits.length, 1);
+  assert.equal(exits[0].expected, false);
+  assert.equal(exits[0].code, 2);
+  assert.equal(exits[0].crashCount, 1);
+  assert.equal(exits[0].maxCrashes, 3);
+  assert.match(exits[0].stderr, /Metal shader compile retry failed/);
+});
+
+test("REQ-009: 2D pixel shaders across macOS/Windows/Linux distinguish thinking and streaming states for prism, ferro, and mobius", async () => {
+  const macShader = await fs.readFile(
+    path.join(__dirname, "../native/pet/pet-macos/Shaders.swift"),
+    "utf8",
+  );
+  const winShader = await fs.readFile(
+    path.join(__dirname, "../native/pet/pet-windows/shaders_hlsl.hpp"),
+    "utf8",
+  );
+  const linShader = await fs.readFile(
+    path.join(__dirname, "../native/pet/pet-linux/shaders_gles.hpp"),
+    "utf8",
+  );
+
+  for (const [label, src] of [
+    ["macOS Metal", macShader],
+    ["Windows HLSL", winShader],
+    ["Linux GLES", linShader],
+  ]) {
+    // Unified crisp 36-cell pixel grid & glazed candy outline matching Gemini Spark across all 4 pets
+    assert.match(src, /1\.62 \/ 36\.0/, `${label} should use unified 36-cell 2D pixel grid`);
+    assert.doesNotMatch(src, /1\.62 \/ 24\.0/, `${label} must not keep coarse 24-cell pixel grid`);
+    // Prism (pet 0): scaled to match Gemini Spark, clean body sway in thinking, vertical boost in streaming, no inner orb
+    assert.match(src, /sin\(qt \* 2\.6\) \* 0\.16/, `${label} prism thinking sway missing`);
+    assert.doesNotMatch(src, /-0\.24 \+ 0\.045 \* sin\(qt \* 4\.2\)/, `${label} prism inner orb should be removed`);
+    assert.match(src, /sin\(qt \* 13\.0\) \* 0\.07/, `${label} prism streaming thrust missing`);
+    // Ferro (pet 1): scaled orb with 4-lobe pulse in thinking, 6-spike turbo burst in streaming, no outer bubbles or center blob
+    assert.match(src, /ang \* 4\.0 \+ qt \* 3\.6/, `${label} ferro thinking 4-lobe pulse missing`);
+    assert.match(src, /ang \* 6\.0 - qt \* 11\.5/, `${label} ferro streaming 6-spike burst missing`);
+    assert.doesNotMatch(src, /7\.5, 7\.5 \+ /, `${label} ferro outer thinking bubble should be removed`);
+    // Mobius (pet 2): petite center core, pendulum thinking rotation + dual scanners, 3.65x turbo rotation + triple pulses
+    assert.match(src, /0\.086 \+ 0\.012 \* sin\(qt \* 4\.8\)/, `${label} mobius petite core missing`);
+    assert.match(src, /sin\(qt \* 1\.6\) \* 0\.95 \+ qt \* 0\.25/, `${label} mobius thinking pendulum rotation missing`);
+    assert.match(src, /qt \* 3\.65/, `${label} mobius streaming turbo rotation missing`);
+    assert.match(src, /ang \* 3\.0 - qt \* 2\.2/, `${label} mobius streaming triple pulse missing`);
+  }
+});

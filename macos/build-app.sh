@@ -154,6 +154,10 @@ cat > "${BUNDLE_PATH}/Contents/Info.plist" <<EOF
   <string>12.0</string>
   <key>LSUIElement</key>
   <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Antigravity needs access to your microphone for Voice mode.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>This app needs access to audio capture.</string>
 </dict>
 </plist>
 EOF

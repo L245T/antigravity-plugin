@@ -82,3 +82,8 @@
 - **Google Flow生图「预制优先 + 模型自主回退」与语言保持**：
   - 预制自动化须先可靠清空旧词（含macOS CDP `commands: ["selectAll"]`）并在提交后立即校验生效，未确认提交时在数秒内快速失败并返回交互元素快照与轮转截图，严禁静默干等超时；预制失败或官网改版时通过`flow_inspect`/`flow_act`交由模型自主查看并选择控件，但登录、条款确认与人机验证始终交由用户手动完成，绝不绕过。
   - **提示词语言默认保持用户发出请求的语言**，不得擅自翻译成英文或向中文/日文提示词拼接英文前缀；daemon启动时须自动同步未手动改动的托管`SKILL.md`与MCP工具清单。
+
+## 8. 宿主升级兼容与功能联动必查清单（Agent强制遵循）
+
+- **Antigravity新版本升级兼容Checklist**：每次Antigravity官方发布新版本（或处理新版本导致的UI/功能异常）时，**必须先按[docs/UPGRADE_COMPATIBILITY_CHECKLIST.md](docs/UPGRADE_COMPATIBILITY_CHECKLIST.md)逐阶段（阶段0–10）排查**，涵盖零侵入静态基线对比、双协议回环、新模型改名与压缩、8语种i18n退让、设置页挂载、标题栏流光、Gemini双栏/Flow、三端原生桌宠、Cua Driver与3+1退场审查。
+- **功能相互关联与联动调整Check表格**：修改任意模块前与提交自检前，**必须对照[docs/FEATURE_DEPENDENCY_MATRIX.md](docs/FEATURE_DEPENDENCY_MATRIX.md)中的13类功能耦合矩阵与文件路径速查索引**，逐一核验关联模块（如模型改名联动压缩/仪表盘、主题强调色联动全仓`var(--primary)`、离电省电复用雪花、设置卡片迁移联动`app-settings.spec.cjs`、桌宠四宠顺序与三端同步、改前端JS联动重打启动器等），并执行对应必跑回归测试。

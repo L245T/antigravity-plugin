@@ -1,7 +1,7 @@
 /* Unified model/effort controls embedded inside the native model selector panel. */
 (() => {
   "use strict";
-  const VERSION = "1.6.22";
+  const VERSION = "1.6.25";
   let powerSaveEnabled = globalThis.__AGPA_BATTERY_POWER_SAVE__ !== false;
   let powerOnBattery = globalThis.__AGPA_POWER_STATE__?.onBattery === true;
   const isBatteryPowerSave = () => powerSaveEnabled && powerOnBattery;
@@ -212,7 +212,7 @@
   const effortTone = (option) =>
     isExtraEffort(option) ? "extra" : isHighEffort(option) ? "high" : "neutral";
   const stopDisplayLabel = (label, total) =>
-    total >= 5 && /^extra high$/i.test(label) ? "Extra" : label;
+    total >= 4 && /^extra high$/i.test(label) ? "Extra" : label;
   const cacheKeyFor = (origin) =>
     origin?.master ? "orch:" + origin.master : origin?.base || "";
 
@@ -2516,14 +2516,30 @@
     return Math.max(36, 18 + estimateTextWidth(text));
   }
   function shortVariantName(raw) {
-    const name = String(raw || "").trim();
+    let name = String(raw || "").trim();
     if (!name) return "";
-    const gemini = /^Gemini\s+\d+(?:\.\d+)?\s+(.+)$/i.exec(name);
+    // Strip explicit organization / vendor prefixes first while keeping the concrete model name
+    const withoutOrg = name
+      .replace(
+        /^(?:Google|Anthropic|OpenAI|Meta|xAI|Mistral|Cohere|Alibaba|Moonshot|Amazon|Microsoft|Nvidia|Perplexity)\s+/i,
+        "",
+      )
+      .trim();
+    if (withoutOrg) name = withoutOrg;
+    // Gemini family: handles both versioned ("Gemini 4 Neon" / "Gemini 3.1 Pro") and unversioned ("Gemini Neon" / "Gemini Helium")
+    const gemini = /^Gemini(?:\s+\d+(?:\.\d+)?)?\s+(.+)$/i.exec(name);
     if (gemini) return gemini[1].trim();
-    const claude = /^Claude\s+(Opus|Sonnet|Haiku)(?:\s+[\d.]+.*)?$/i.exec(name);
+    // Claude family: "Claude Opus 5.5" / "Claude 3.7 Sonnet" -> "Opus" / "Sonnet", fallback drops "Claude "
+    const claude =
+      /^Claude(?:\s+[\d.]+)?\s+(Opus|Sonnet|Haiku)(?:\s+[\d.]+.*)?$/i.exec(
+        name,
+      );
     if (claude) return claude[1];
     const claudeOther = /^Claude\s+(.+)$/i.exec(name);
     if (claudeOther) return claudeOther[1].trim();
+    // Other vendor-prefixed series (e.g. "DeepSeek R1", "Qwen 3 Coder")
+    const otherVendor = /^(?:DeepSeek|Qwen)\s+(.+)$/i.exec(name);
+    if (otherVendor) return otherVendor[1].trim();
     return name;
   }
   function shortModelName(selection) {
@@ -3915,7 +3931,7 @@
   :root[data-agpa-settings-bridge] body > div:has([role=dialog]):not(:has([data-testid=sidebar-split],[data-testid=model-selector-trigger])),
   :root[data-agpa-settings-bridge] [role=menu],
   :root[data-agpa-settings-bridge] [data-testid=model-selector-panel]{opacity:0!important;pointer-events:none!important;transition:none!important;animation:none!important}
-  [data-testid=model-selector-panel]{min-width:296px;box-sizing:border-box}
+  [data-testid=model-selector-panel]{box-sizing:border-box}
   .agpa-panel-effort{--effort-track:color-mix(in srgb,var(--foreground,#0a0a0c) 6.5%,var(--card,var(--background,#fff)));--effort-thumb:var(--card,var(--background,#fff));--effort-thumb-border:color-mix(in srgb,var(--foreground,#0a0a0c) 10%,transparent);--effort-thumb-shadow:0 2px 6px rgba(15,23,42,.11),0 1px 2px rgba(15,23,42,.06);--effort-thumb-drag-shadow:0 6px 16px rgba(15,23,42,.17),0 2px 4px rgba(15,23,42,.09);--effort-high-fg:var(--primary,#2563eb);--effort-high-border:color-mix(in srgb,var(--primary,#2563eb) 32%,transparent);--effort-high-thumb:color-mix(in srgb,var(--primary,#2563eb) 9%,var(--effort-thumb));--effort-extra-fg:#7c3aed;--effort-extra-border:rgba(124,58,237,.32);--effort-extra-thumb:color-mix(in srgb,#a464f6 10%,var(--effort-thumb));box-sizing:border-box;width:100%;margin-top:4px;padding:8px 8px 6px;border-top:1px solid var(--border,color-mix(in srgb,currentColor 11%,transparent));color:var(--foreground,#0a0a0c);font-family:inherit;font-size:12px;line-height:1.4;user-select:none}
   :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-panel-effort{--effort-track:color-mix(in srgb,#000 32%,var(--card,#1d1f24));--effort-thumb:color-mix(in srgb,#fff 10%,var(--card,#1d1f24));--effort-thumb-border:rgba(255,255,255,.12);--effort-thumb-shadow:0 2px 8px rgba(0,0,0,.44),0 1px 2px rgba(0,0,0,.3);--effort-thumb-drag-shadow:0 8px 20px rgba(0,0,0,.56),0 2px 6px rgba(0,0,0,.38);--effort-high-fg:var(--primary,#60a5fa);--effort-extra-fg:#d4b1ff;--effort-extra-border:rgba(164,100,246,.38);--effort-extra-thumb:color-mix(in srgb,#a464f6 18%,var(--effort-thumb))}
   .agpa-panel-effort[data-agpa-high-effort],.agpa-effort-role[data-agpa-high-effort]{--effort-color:var(--effort-high-fg)}
@@ -3946,7 +3962,7 @@
   .agpa-effort-role[data-agpa-high-effort] .agpa-effort-thumb{background:var(--effort-high-thumb);border-color:var(--effort-high-border)}
   .agpa-panel-effort:not([data-agpa-dual-effort])[data-agpa-extra-effort] .agpa-effort-thumb,
   .agpa-effort-role[data-agpa-extra-effort] .agpa-effort-thumb{background:var(--effort-extra-thumb);border-color:var(--effort-extra-border)}
-  .agpa-effort-stop{position:relative;z-index:2;height:30px;padding:0 6px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;font-family:inherit;font-size:12px;font-weight:500;line-height:1;color:var(--muted-foreground,#71717a);white-space:nowrap;pointer-events:none;transition:color .16s ease}
+  .agpa-effort-stop{position:relative;z-index:2;height:30px;padding:0 4px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;font-family:inherit;font-size:12px;font-weight:500;line-height:1;color:var(--muted-foreground,#71717a);white-space:nowrap;pointer-events:none;transition:color .16s ease}
   .agpa-panel-effort[data-agpa-dual-effort] .agpa-effort-stop{height:28px}
   .agpa-effort-stop::after{content:attr(data-label);font-weight:600;height:0;overflow:hidden;visibility:hidden;user-select:none;pointer-events:none}
   .agpa-effort-stop[data-active]{color:var(--foreground,#0a0a0c);font-weight:600}

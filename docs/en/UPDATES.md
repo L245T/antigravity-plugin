@@ -1,39 +1,33 @@
 <p align="center">
-  <a href="../UPDATES.md">简体中文</a> · <strong>English</strong> · <a href="../zh-TW/UPDATES.md">繁體中文</a>
+  <a href="../UPDATES.md">简体中文</a> · <strong>English</strong> · <a href="../zh-TW/UPDATES.md">繁體中文</a> · <a href="../ja/UPDATES.md">日本語</a> · <a href="../ko/UPDATES.md">한국어</a> · <a href="../es/UPDATES.md">Español</a> · <a href="../fr/UPDATES.md">Français</a> · <a href="../de/UPDATES.md">Deutsch</a>
 </p>
 
-# 🔄 Plugin updates
+# Plugin Update Mechanism
 
-Install version 1.2.3 or later once using the macOS, Linux, or Windows installer (or self-installing launcher). Then open **Settings → Plugin → Plugin updates**.
+After running your platform's install script once (macOS, Linux, or Windows), manage plugin versions from **Settings → Plugin → Plugin updates**.
 
-- **Automatically install plugin updates** is enabled by default for managed stable installations. The helper checks every 24 hours, with the first check shortly after startup on a fresh installation. The last-check timestamp is preserved across restarts. Checks run only while the helper is running.
-- **Hot reload** re-injects updated renderer modules while preserving open Gemini sessions and syncing local source checkouts when installed from source; on Windows it uses graceful shutdown and named-pipe retry backoff to prevent freezes.
-- **Check for updates** always contacts GitHub immediately, independently of the scheduled-check timestamp. It also works with automatic updates disabled. Network errors and GitHub rate limiting are shown in the page.
-- **Install update (with cross-version confirmation dialog)** shows a platform-specific notice for macOS, Windows, or Linux (covering `2.39 → 2.40+` reopen guidance) and starts installing synchronously upon confirmation. Official Antigravity **Restart to Update** prompts also display a pre-restart reminder, and all three platforms send a one-shot desktop notification if Antigravity relaunches without `--remote-debugging-port`. Automatic installation waits until plugin settings/editors are closed and Computer use setup is idle.
-- The page shows the installed version, latest stable release, last-check time and progress/errors. Prereleases and downgrades are excluded.
+- **Auto-install plugin updates**: Enabled by default on managed stable installs. The background helper checks every 24 hours (plus once shortly after initial installation); the last-checked timestamp persists across restarts, and checks run only while the helper is active.
+- **Hot reload**: Re-injects the latest renderer modules while preserving open Gemini sessions. In source-sync installs, local repo changes are synced first. On Windows, hot reload uses graceful shutdown with named-pipe backoff retries to avoid UI stalls.
+- **Check for updates**: Queries GitHub immediately regardless of the 24-hour interval, even when auto-updates are disabled. Network failures, missing stable releases, or GitHub API rate limits are reported clearly on the page.
+- **Install update (with cross-version pre-update dialog)**: Clicking Install first shows platform-specific (macOS / Windows / Linux) upgrade notes; confirming starts synchronous installation immediately. The plugin also intercepts stock Antigravity's "Restart to update" action to show relaunch guidance beforehand. If an official client auto-update restarts without local debugging flags, all three platforms post a desktop notification reminding you to reopen via the customized launcher. Auto-install waits until plugin settings/editors are closed and Computer Use setup is idle.
+- The page displays the installed version, latest stable version, last check time, and progress/error details, automatically skipping prereleases and downgrades.
 
-## 🔒 Preservation and recovery
+## Verification & Rollback
 
-The updater uses release assets from **L245T/antigravity-plugin**, independently of Antigravity's own updater. It verifies compressed size, SHA-256, decoded file hashes, platform, version and the exact distribution manifest before changing installed files. Relative traversal, duplicate paths and symlink destinations are rejected. GitHub HTTPS and repository ownership are the trust boundary; a SHA-256 digest provides integrity, not independent publisher signing.
+The updater runs independently from Antigravity's native updater and pulls release archives from **L245T/antigravity-plugin** on GitHub Releases. Before replacing any installed file, it verifies archive size, SHA-256 digest, per-file hashes after extraction, target platform, version number, and exact manifest parity with `common/distribution.json`, rejecting path traversal, duplicate paths, and symlink targets. The trust boundary is GitHub HTTPS and repository ownership (SHA-256 guarantees integrity, distinct from independent publisher code signing).
 
-Only files inside the plugin installation are replaced. The official app, conversation/profile data and plugin preferences are preserved. The service keeps native/Gemini documents mounted during restart. Temporary transaction data is removed after success. If the new helper does not start, the worker restores the previous payload and restarts it; a failed rollback or OS/process interruption still requires rerunning the platform installer.
+Updates replace only files inside the plugin's own runtime directory — official Antigravity binaries, conversations/profiles, and plugin preferences are never modified. Native and embedded Gemini views stay mounted while the background helper restarts. Temporary transaction directories are removed on success; if the new helper fails to start, the detached updater rolls back automatically to the previous version and restarts it (if rollback itself is interrupted by an OS failure, re-running your platform's install script recovers cleanly).
 
-An installation receipt detects code modifications made after installation. Custom source/fork builds should use a prerelease version to retain preview protection. Modified installations and `-dev`/prerelease builds continue to support **Check for updates**, but automatic replacement is paused so unpublished customizations are not lost. The receipt is refreshed when you rerun the installer. Updates do not modify a source Git checkout.
+An install receipt detects manual post-install edits. Local development builds and `-dev`/prerelease installs can still run **Check for updates**, but automatic overwrites are paused so uncommitted custom edits are never clobbered. Re-running the install script refreshes the receipt. Plugin updates never touch your local Git working tree.
 
-## 🖥️ Platforms
+## Platform Implementation
 
-macOS uses a detached worker with user-level `launchctl` LaunchAgent restart (`darwin-universal`). Linux uses an independent user-systemd update worker (`linux-x64`) so restarting the plugin does not terminate its installer. Windows uses a detached worker and the current-user launcher (`win32-x64`). None requires administrator rights or a separate privileged service.
+- **macOS**: Uses a detached child updater paired with `launchctl bootout` / `bootstrap` to restart the `com.antigravity-plugin.helper` LaunchAgent without admin privileges. Release packages ship as universal `darwin-universal` builds (both Apple Silicon `arm64` and Intel `x64`).
+- **Linux**: Uses a separate user-level `systemd` update unit so restarting the helper never kills the active update job.
+- **Windows**: Uses a detached background process with the current-user launcher — no administrator privileges or elevated services required.
 
-Configuration and status live in the plugin configuration directory under `updates/`. Packages contain no personal configuration, conversations, credentials or Cua Driver installation. Releases must be immutable: publish a higher version instead of replacing an existing tag/package.
+Update state and metadata live under `updates/` in the plugin config directory. Release packages contain no personal configs, conversations, credentials, or Cua Driver binaries. Stable release versions must increase monotonically and are never overwritten or reused.
 
-## 🛠️ Maintainers
+## Maintainer Builds
 
-`scripts/build-update.cjs` creates all three platform payloads (`darwin-universal`, `linux-x64`, `win32-x64`) and `plugin-update.json` from `common/distribution.json`. The release workflow checks the version against its `vX.Y.Z` tag, runs the regression suite, builds the payloads and uploads them to that release. No build tools or Git are needed on installed clients.
-
-## One-time folder migration
-
-Version 1.5 moves older `antigravity-project-appearance` installations and settings to `antigravity-plugin`. Linux uses `~/.local/share/antigravity-plugin` and `~/.config/antigravity-plugin`; Windows uses `%LOCALAPPDATA%\antigravity-plugin` and `%APPDATA%\antigravity-plugin`. The extension stays inside the installation root. There are no permanent compatibility-directory aliases.
-
-A client updating from an older release first completes the existing updater’s health check. An independent migration worker then stops the owned helper, verifies and moves its files, updates owned MCP/launcher/Native Messaging references and starts the canonical helper. Conflicting destination files stop migration; failures retain recoverable data rather than replacing conflicting user settings. Native Antigravity profiles and conversations are not relocated. Source installers perform the same migration.
-
-An unpacked extension that still points into the removed folder needs to be loaded from the new folder through the guided setup. Existing native icon watchers on Windows are stopped before moving their paths; the running Antigravity app stays open. Native Windows icon switching becomes available again after the next customized app launch. Enabled desktop leases are paused long enough for the owned driver to close before its files move; the saved scope and enabled choice are then restored. Windows source/adapter checks do not replace a target-machine runtime test.
+`scripts/build-update.cjs` builds the `linux-x64`, `win32-x64`, and `darwin-universal` update bundles plus the `plugin-update.json` manifest from `common/distribution.json`. Native desktop pet builds run via `scripts/build-pet-all-local.sh` to produce all 6 architecture archives (`darwin-universal`, `win32-x64`, `win32-arm64`, `linux-x64`, `linux-arm64`) and `SHA256SUMS.txt` (macOS artifacts are Apple Developer ID signed and notarized; Windows scripts, launchers, and pet binaries are signed with Certum open-source code signing). The GitHub Actions release workflow (`.github/workflows/release.yml`) validates version parity, runs regression tests, builds artifacts, and uploads them to the Release whenever a `vX.Y.Z` tag is pushed. End users need neither Git nor build tools to upgrade.

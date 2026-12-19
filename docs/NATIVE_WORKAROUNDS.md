@@ -1,10 +1,10 @@
 <p align="center">
-  <strong>简体中文</strong> · <a href="en/NATIVE_WORKAROUNDS.md">English</a> · <a href="zh-TW/NATIVE_WORKAROUNDS.md">繁體中文</a>
+  <strong>简体中文</strong> · <a href="en/NATIVE_WORKAROUNDS.md">English</a> · <a href="zh-TW/NATIVE_WORKAROUNDS.md">繁體中文</a> · <a href="ja/NATIVE_WORKAROUNDS.md">日本語</a> · <a href="ko/NATIVE_WORKAROUNDS.md">한국어</a> · <a href="es/NATIVE_WORKAROUNDS.md">Español</a> · <a href="fr/NATIVE_WORKAROUNDS.md">Français</a> · <a href="de/NATIVE_WORKAROUNDS.md">Deutsch</a>
 </p>
 
 # 原版已知界面与功能问题追踪及退场策略
 
-本插件在**设置 → 应用 → 启动**中提供两个独立开关，用于在不修改官方二进制文件的前提下，临时修复部分 Antigravity 原版已知缺陷：
+本插件在**设置 → 插件 → 原版兼容与修复**中提供两个独立开关，用于在不修改官方二进制文件的前提下，临时修复部分 Antigravity 原版已知缺陷：
 
 - **修复原版已知界面问题**（`nativeWorkarounds`，对应 [common/native-workarounds.js](../common/native-workarounds.js)）
 - **修复原版已知功能问题**（`nativeFunctionalWorkarounds`，对应 [common/native-workarounds.js](../common/native-workarounds.js)）
@@ -35,6 +35,8 @@
 | `UI-02` | 界面 | 内联确认/提问卡片收起后对话视口偶发空白或滚动错位 | 修复原版已知界面问题 | `≤ 2.37.x`（`2.38.0+` 已大幅缓解） | `2.38.0`（虚拟列表新增尾端锚定，待继续观察） | 判定性兼容（按异常症状触发） | `0 / 3`（待实测连续稳定后按原版版本开启 3 版倒计时） |
 | `UI-03` | 界面 | 侧边栏对话行与项目头右键改触发可汉化网页三点操作菜单 | 修复原版已知界面问题 | `≤ 2.39.0`（2.38+ 接入的为无法汉化且不含项目编辑的原生系统 NSMenu） | 尚未提供可本地化 DOM 右键菜单 | 活跃修复 | 未进入倒计时 |
 | `UI-04` | 界面 | 鼠标悬停输入框顶部时弹出「隐藏飘雪（hide snow）」浮窗按钮 | 修复原版已知界面问题 | `≤ 2.39.0` | 尚未移除浮窗（`2.38+` 已补充雪脊右键菜单；`2.39.0` 附带 Material `close` 图标与双节日画布） | 活跃修复 | 未进入倒计时 |
+| `UI-05` | 界面 | 后台任务或子代理仍运行时过早展示轮次结束操作栏（复制/分叉/耗时等） | 修复原版已知界面问题 | `≤ 2.42.x` | 尚未修复 | 活跃修复 | 未进入倒计时 |
+| `UI-06` | 界面 | 侧边栏本地项目与会话副标题重复展示冗余的 `This computer` 标签 | 修复原版已知界面问题 | `≤ 2.42.x` | 尚未修复 | 活跃修复 | 未进入倒计时 |
 | `FN-01` | 功能 | 排队模式下存在活跃模型提问（`ask_question`）时发送消息，会取消提问并绕过排队直接插队发送 | 修复原版已知功能问题 | `≤ 2.39.0` | 尚未修复 | 活跃修复 | 未进入倒计时 |
 
 ---

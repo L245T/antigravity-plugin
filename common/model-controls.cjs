@@ -68,6 +68,19 @@ function layoutFor(model, permission) {
   const collectFollowing = (anchor, stopAt, flatten) => {
     const out = [];
     const seen = new Set();
+    const collectTailNode = (n) => {
+      if (!n || seen.has(n) || n === context) return;
+      if (flatten.has(n) || (context && typeof n.contains === 'function' && n.contains(context))) {
+        flatten.add(n);
+        for (const ch of [...(n.children || [])]) {
+          collectTailNode(ch);
+        }
+        return;
+      }
+      if (isTailExcluded(n)) return;
+      seen.add(n);
+      out.push(n);
+    };
     for (let cur = anchor; cur && cur !== stopAt; cur = cur.parentElement) {
       const parent = cur.parentElement;
       if (!parent) break;
@@ -76,9 +89,7 @@ function layoutFor(model, permission) {
       const idx = siblings.indexOf(cur);
       if (idx < 0) continue;
       for (const n of siblings.slice(idx + 1)) {
-        if (seen.has(n) || isTailExcluded(n)) continue;
-        seen.add(n);
-        out.push(n);
+        collectTailNode(n);
       }
     }
     return out;

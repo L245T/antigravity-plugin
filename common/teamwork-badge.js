@@ -1,7 +1,7 @@
 /* Top titlebar badge displaying active and completed subagents in Teamwork mode. */
 (() => {
   'use strict';
-  const VERSION = '1.0.10';
+  const VERSION = '1.0.15';
   if (globalThis.__AGTeamworkBadge?.version === VERSION) return;
   globalThis.__AGTeamworkBadge?.destroy();
 
@@ -305,14 +305,33 @@
     const bgTasks = typeof rules.scanBackgroundTasks === 'function' ? rules.scanBackgroundTasks(document) : [];
     const bgSummary = typeof rules.backgroundTaskSummaryFor === 'function'
       ? rules.backgroundTaskSummaryFor(bgTasks)
-      : { visible: false, active: 0, total: 0, tasks: [], activeTasks: [] };
+      : { visible: false, active: 0, blockingActive: 0, daemonActive: 0, daemonOnly: false, total: 0, tasks: [], activeTasks: [], blockingTasks: [], daemonTasks: [] };
     currentBgSummary = bgSummary;
     currentPath = String(typeof location !== 'undefined' ? location.pathname || '' : '');
 
-    // Sync live polling while active subagents or background tasks are running
+    // Expose daemon-only background state on :root so native-workarounds & context-budget
+    // finish the current turn normally when only long-lived daemon services remain running.
+    const daemonOnlyBg = summary.active === 0 && Boolean(bgSummary.daemonOnly);
+    const rootEl = document.documentElement;
+    if (rootEl) {
+      const prevDaemonOnly = rootEl.getAttribute?.('data-agpa-bg-daemon-only') === 'true';
+      if (daemonOnlyBg && !prevDaemonOnly) {
+        rootEl.setAttribute?.('data-agpa-bg-daemon-only', 'true');
+        try { globalThis.__AGContextBudget?.refresh?.(); } catch {}
+      } else if (!daemonOnlyBg && prevDaemonOnly) {
+        rootEl.removeAttribute?.('data-agpa-bg-daemon-only');
+        try { globalThis.__AGContextBudget?.refresh?.(); } catch {}
+      }
+    }
+
+    // Sync live polling while active subagents or background tasks are running (2x slower on battery save)
     if ((summary.active > 0 || bgSummary.active > 0) && !pollTimer && typeof setInterval === 'function') {
+      let pollTick = 0;
       pollTimer = setInterval(() => {
-        if (!stopped) apply();
+        if (stopped) return;
+        pollTick++;
+        if (document.documentElement?.getAttribute?.('data-agpa-battery-power-save') === 'true' && pollTick % 2 === 1) return;
+        apply();
       }, 2500);
     } else if (summary.active === 0 && bgSummary.active === 0 && pollTimer) {
       clearInterval(pollTimer);
@@ -329,7 +348,7 @@
       }
       closeBgPopover();
     } else {
-      const bgSig = `${bgSummary.visible}:${bgSummary.active}`;
+      const bgSig = `${bgSummary.visible}:${bgSummary.active}:${bgSummary.daemonOnly ? 'daemon' : 'blocking'}`;
       if (!bgBadge || !bgBadge.isConnected || bgBadge.parentElement !== host || lastBgSignature !== bgSig) {
         lastBgSignature = bgSig;
         if (!bgBadge || !bgBadge.isConnected) {
@@ -351,7 +370,9 @@
         }
         bgBadge.replaceChildren();
         bgBadge.append(createTaskIcon());
-        bgBadge.setAttribute('data-active', 'true');
+        bgBadge.setAttribute('data-active', bgSummary.daemonOnly ? 'daemon' : 'true');
+        if (bgSummary.daemonOnly) bgBadge.setAttribute('data-daemon-only', 'true');
+        else bgBadge.removeAttribute('data-daemon-only');
         const bgPulse = element('span', { class: 'agpa-team-pulse' });
         const bgLabelText =
           bgSummary.active === 1
@@ -359,7 +380,8 @@
             : t('{count} background tasks', { count: String(bgSummary.active) });
         bgBadge.append(bgPulse, element('span', { text: bgLabelText }));
         bgBadge.setAttribute('title', bgLabelText);
-        globalThis.__AGGoogleGlow?.setPersistentGlow?.(bgBadge, true, 'accent');
+        globalThis.__AGGoogleGlow?.setPersistentGlow?.(bgBadge, !bgSummary.daemonOnly, 'accent');
+        globalThis.__AGGoogleGlow?.syncNow?.();
       }
     }
 
@@ -369,6 +391,7 @@
       if (badge) {
         badge.remove();
         badge = null;
+        globalThis.__AGGoogleGlow?.syncNow?.();
       }
       closePopover();
       return;
@@ -410,6 +433,7 @@
     const label = element('span', { text: countLabel });
     badge.append(pulse, label);
     badge.setAttribute('title', countLabel);
+    globalThis.__AGGoogleGlow?.syncNow?.();
   }
 
   function schedule(immediate = false) {
@@ -432,7 +456,7 @@
   style.textContent = `
     .agpa-teamwork-badge,
     .agpa-bg-task-badge {
-      --agpa-badge-accent: var(--primary, #2563eb);
+      --agpa-badge-accent: var(--primary, #2f75c3);
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -466,7 +490,7 @@
       color: var(--agpa-badge-accent);
     }
     :is(:root.dark, :root[data-theme="dark"], body.theme-dark) :is(.agpa-teamwork-badge, .agpa-bg-task-badge) {
-      --agpa-badge-accent: var(--primary, #60a5fa);
+      --agpa-badge-accent: var(--primary, #2f71e3);
       border-color: var(--border, rgba(255, 255, 255, 0.095));
       background: transparent;
       color: var(--muted-foreground, #cbd5e1);
@@ -493,14 +517,14 @@
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: var(--primary, #2563eb);
-      box-shadow: 0 0 6px color-mix(in srgb, var(--primary, #2563eb) 50%, transparent);
+      background: var(--primary, #2f75c3);
+      box-shadow: 0 0 6px color-mix(in srgb, var(--primary, #2f75c3) 50%, transparent);
       flex-shrink: 0;
       animation: agpa-team-glow 1.8s infinite ease-in-out;
     }
     :is(:root.dark, :root[data-theme="dark"], body.theme-dark) .agpa-team-pulse {
-      background: var(--primary, #60a5fa);
-      box-shadow: 0 0 7px color-mix(in srgb, var(--primary, #60a5fa) 60%, transparent);
+      background: var(--primary, #2f71e3);
+      box-shadow: 0 0 7px color-mix(in srgb, var(--primary, #2f71e3) 60%, transparent);
     }
     :root[data-agpa-glow-static="true"] .agpa-team-pulse {
       animation: none !important;
@@ -703,6 +727,7 @@
       bgBadge = null;
       if (badge) badge.remove();
       badge = null;
+      document.documentElement?.removeAttribute?.('data-agpa-bg-daemon-only');
       document.querySelectorAll('[data-agpa-teamwork-badge], [data-agpa-bg-task-badge], [data-agpa-team-ui]').forEach(n => n.remove());
       delete globalThis.__AGTeamworkBadge;
     }

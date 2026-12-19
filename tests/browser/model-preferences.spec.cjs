@@ -8,6 +8,7 @@ const source = fs.readFileSync(
 );
 const {
   providerFor,
+  permissionFor,
   migrateOrchestrator,
 } = require("../../common/model-preferences.cjs");
 async function setup(page, includeOrchestrator = false) {
@@ -19,7 +20,7 @@ async function setup(page, includeOrchestrator = false) {
   );
   await page.goto("https://native.test/");
   await page.evaluate(
-    ({ provider, orchestrator, migrate }) => {
+    ({ provider, permission, orchestrator, migrate }) => {
       const t = (key, p = {}) =>
         key.replace(/\{(\w+)\}/g, (_, key) => p[key] ?? `{${key}}`);
       globalThis.__AGPAI18n = {
@@ -32,7 +33,7 @@ async function setup(page, includeOrchestrator = false) {
         subscribe: () => () => {},
       };
       globalThis.__AGPAProviderFor = (0, eval)(`(${provider})`);
-      globalThis.__AGPAPermissionFor = () => null;
+      globalThis.__AGPAPermissionFor = (0, eval)(`(${permission})`);
       const migrateModels = (0, eval)(`(${migrate})`);
       globalThis.__AGPAMigrateOrchestrator = migrateModels;
       const icon =
@@ -125,6 +126,7 @@ async function setup(page, includeOrchestrator = false) {
     },
     {
       provider: providerFor.toString(),
+      permission: permissionFor.toString(),
       migrate: migrateOrchestrator.toString(),
       orchestrator: includeOrchestrator
         ? "data:image/svg+xml;base64," +
@@ -138,50 +140,35 @@ async function setup(page, includeOrchestrator = false) {
   );
   await page.evaluate(source);
 }
-test("models move to a separate Other group and restore without changing the selected model", async ({
+test("model panel keeps native ordering and omits favorite, hide, Other, and manage controls", async ({
   page,
 }) => {
   await setup(page);
+  await page.evaluate(() => {
+    globalThis.__AGModelUI.setPreferences({
+      version: 1,
+      models: {
+        "Claude Fixture": { favorite: true, hidden: true },
+      },
+      order: ["Claude Fixture", "Gemini Fixture"],
+    });
+  });
   const trigger = page.locator("[data-testid=model-selector-trigger]");
   await trigger.click();
-  const claude = page.locator('[data-agpa-model-key="Claude Fixture"]');
-  await claude.hover();
-  await page
-    .getByRole("button", { name: "Move Claude Fixture to Other", exact: true })
-    .click();
-  await expect(claude).toBeHidden();
-  await expect(trigger).toContainText("Gemini Fixture");
-  const other = page.locator("[data-agpa-model-footer]");
-  await expect(other).toHaveText("▸ Other (1)");
-  await other.click();
+  const panel = page.getByTestId("model-selector-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.locator("[data-agpa-model-manage]")).toHaveCount(0);
+  await expect(panel.locator("[data-agpa-model-row-actions]")).toHaveCount(0);
+  await expect(panel.locator("[data-agpa-model-favorite]")).toHaveCount(0);
+  await expect(panel.locator("[data-agpa-model-visibility]")).toHaveCount(0);
+  await expect(panel.locator("[data-agpa-model-footer]")).toHaveCount(0);
+  const gemini = panel.locator('[data-agpa-model-key="Gemini Fixture"]');
+  const claude = panel.locator('[data-agpa-model-key="Claude Fixture"]');
+  await expect(gemini).toBeVisible();
   await expect(claude).toBeVisible();
-  await expect(other).toHaveAttribute("aria-expanded", "true");
-  const bounds = await Promise.all(
-    [
-      other,
-      claude,
-      page.locator('[data-agpa-model-key="GPT-OSS Fixture"]'),
-    ].map((n) => n.boundingBox()),
+  expect((await gemini.boundingBox()).y).toBeLessThan(
+    (await claude.boundingBox()).y,
   );
-  expect(bounds[1].y).toBeGreaterThan(bounds[0].y);
-  expect(bounds[0].y).toBeGreaterThan(bounds[2].y);
-  await trigger.click();
-  await trigger.click();
-  await expect(claude).toBeHidden();
-  await expect(other).toHaveAttribute("aria-expanded", "false");
-  await other.focus();
-  await page.keyboard.press("Enter");
-  await expect(claude).toBeVisible();
-  await claude.hover();
-  await page
-    .getByRole("button", {
-      name: "Move Claude Fixture to main menu",
-      exact: true,
-    })
-    .click();
-  await expect(other).toBeHidden();
-  await expect(claude).toBeVisible();
-  expect(await page.evaluate(() => globalThis.fixture.changes)).toBe(0);
   await claude.click();
   await expect(trigger).toContainText("Claude Fixture");
   expect(await page.evaluate(() => globalThis.fixture.changes)).toBe(1);
@@ -388,7 +375,7 @@ test("the native Orchestrator hierarchy keeps its master and effort options sele
   ).toBeVisible();
 });
 
-test("current Orchestrator hides its empty icon placeholder and migrates its legacy shortcut into Manage models", async ({
+test("current Orchestrator hides its empty icon placeholder and migrates its legacy shortcut without Manage models", async ({
   page,
 }) => {
   await setup(page, true);
@@ -439,6 +426,7 @@ test("current Orchestrator hides its empty icon placeholder and migrates its leg
   await expect(row.locator("[data-agpa-icon=orchestrator]")).toBeVisible();
   await expect(row.locator("[data-icon]")).toBeHidden();
   await expect(row.locator("[data-agpa-icon=google]")).toHaveCount(0);
+  await expect(page.locator("[data-agpa-model-manage]")).toHaveCount(0);
   await expect
     .poll(() =>
       page.evaluate(
@@ -456,19 +444,6 @@ test("current Orchestrator hides its empty icon placeholder and migrates its leg
       globalThis.__AGModelUI.nameForShortcut("Ctrl+Alt+O"),
     ),
   ).toBe("Orchestrator");
-  await page
-    .getByRole("button", { name: "Manage models", exact: true })
-    .click();
-  const setting = page.getByRole("combobox", {
-    name: "Shortcut for Orchestrator",
-    exact: true,
-  });
-  await expect(setting).toHaveValue("Ctrl+Alt+O");
-  await expect(
-    page.getByText("Orchestrator (Neon) is unavailable."),
-  ).toHaveCount(0);
-  await page.getByRole("button", { name: "Done", exact: true }).click();
-  await trigger.click();
   await page.getByTestId("model-selector-orchestrator").click();
   await expect(trigger.locator("[data-agpa-icon=orchestrator]")).toBeVisible();
   await expect(trigger.locator("[data-icon]")).toBeHidden();
@@ -537,37 +512,7 @@ test("Automations decorates its native picker and portaled options without reord
   await expect(list.locator("img")).toHaveCount(0);
 });
 
-test("custom order follows keyboard navigation and can be reset independently", async ({
-  page,
-}) => {
-  await setup(page);
-  const trigger = page.getByTestId("model-selector-trigger");
-  await trigger.click();
-  const manage = page.getByRole("button", { name: "Manage models" });
-  await manage.click();
-  await page.getByRole("button", { name: "Move Claude Fixture up" }).click();
-  await expect(page.locator(".agpa-model-setting").first()).toContainText(
-    "Claude Fixture",
-  );
-  await page.getByRole("button", { name: "Done" }).click();
-  await trigger.click();
-  const claude = page.locator('[data-agpa-model-key="Claude Fixture"]');
-  const gemini = page.locator('[data-agpa-model-key="Gemini Fixture"]');
-  expect((await claude.boundingBox()).y).toBeLessThan(
-    (await gemini.boundingBox()).y,
-  );
-  await claude.focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(gemini).toBeFocused();
-  await manage.click();
-  await page.getByRole("button", { name: "Reset order" }).click();
-  await expect(page.locator(".agpa-model-setting").first()).toContainText(
-    "Gemini Fixture",
-  );
-  expect(await page.evaluate(() => globalThis.fixture.changes)).toBe(0);
-});
-
-test("Gemini element badges are omitted from the menu while Manage models keeps variant descriptions and Space chips", async ({
+test("Gemini element badges are omitted from the menu including Helium", async ({
   page,
 }) => {
   await setup(page);
@@ -584,18 +529,9 @@ test("Gemini element badges are omitted from the menu while Manage models keeps 
   const row = page.locator('[data-agpa-model-key="Gemini 4 Neon"]');
   await expect(row.locator('[data-agpa-icon="google"]')).toBeVisible();
   await expect(row.locator("[data-agpa-element]")).toHaveCount(0);
-  await rename("Gemini 4 Hydrogen");
+  await rename("Gemini Helium");
   await expect(page.locator("[data-agpa-element]")).toHaveCount(0);
-  await page.getByRole("button", { name: "Manage models" }).click();
-  const setting = page
-    .locator(".agpa-model-setting")
-    .filter({ hasText: "Gemini 4 Hydrogen" });
-  await expect(setting).toContainText("Fast everyday tasks");
-  const favorite = setting.getByRole("checkbox", { name: "Favorite" });
-  await favorite.focus();
-  await page.keyboard.press("Space");
-  await expect(favorite).toBeChecked();
-  await expect(favorite).toBeFocused();
+  await expect(page.locator("[data-agpa-model-manage]")).toHaveCount(0);
   expect(await page.evaluate(() => globalThis.fixture.changes)).toBe(0);
 });
 
@@ -652,7 +588,7 @@ test("the toolbar shows only the provider logo without boxed element badges and 
   ).toBeLessThan(0.5);
 });
 
-test("per-model shortcuts select only the assigned entry and preserve selection when unavailable", async ({
+test("saved per-model shortcuts select only the assigned entry and preserve selection when unavailable", async ({
   page,
 }) => {
   await setup(page, true);
@@ -665,29 +601,15 @@ test("per-model shortcuts select only the assigned entry and preserve selection 
     fs.readFileSync(path.join(__dirname, "../../common/shortcuts.js"), "utf8"),
   );
   const trigger = page.getByTestId("model-selector-trigger");
-  await trigger.click();
-  await page.getByRole("button", { name: "Manage models" }).click();
-  const choose = page.getByRole("combobox", {
-    name: "Shortcut for Claude Fixture",
-    exact: true,
-  });
-  await expect(choose.locator('option[value="Ctrl+Alt+G"]')).toBeDisabled();
-  await choose.selectOption("Ctrl+Alt+C");
-  await expect(
-    page
-      .getByRole("combobox", {
-        name: "Shortcut for Gemini Fixture",
-        exact: true,
-      })
-      .locator('option[value="Ctrl+Alt+C"]'),
-  ).toBeDisabled();
-  await page.getByRole("button", { name: "Done" }).click();
-  await page.keyboard.press("Control+Alt+c");
-  await expect(trigger).toContainText("Claude Fixture");
   await page.evaluate(() =>
     globalThis.__AGModelUI.setPreferences({
       version: 1,
       models: {
+        "Claude Fixture": {
+          favorite: false,
+          hidden: false,
+          shortcut: "Ctrl+Alt+C",
+        },
         "Orchestrator (Neon)": {
           favorite: false,
           hidden: false,
@@ -696,6 +618,8 @@ test("per-model shortcuts select only the assigned entry and preserve selection 
       },
     }),
   );
+  await page.keyboard.press("Control+Alt+c");
+  await expect(trigger).toContainText("Claude Fixture");
   await page.keyboard.press("Control+Alt+o");
   await expect(
     page
@@ -703,51 +627,10 @@ test("per-model shortcuts select only the assigned entry and preserve selection 
       .filter({ hasText: "Orchestrator (Neon) is unavailable." }),
   ).toBeVisible();
   await expect(trigger).toContainText("Claude Fixture");
-  await trigger.click();
-  await page.getByRole("button", { name: "Manage models" }).click();
-  const missing = page.getByRole("combobox", {
-    name: "Shortcut for Orchestrator (Neon)",
-    exact: true,
-  });
-  await expect(missing).toHaveValue("Ctrl+Alt+O");
-  for (const width of [1000, 640, 375]) {
-    await page.setViewportSize({ width, height: 800 });
-    const layout = await page.getByRole("dialog").evaluate((dialog) => {
-      const selectors = [...dialog.querySelectorAll("select")];
-      return {
-        bounds: selectors.map((select) => {
-          const { left, right } = select.getBoundingClientRect();
-          return [left, right];
-        }),
-        fits: dialog.scrollWidth <= dialog.clientWidth,
-      };
-    });
-    expect(layout.fits).toBe(true);
-    expect(layout.bounds.length).toBeGreaterThan(1);
-    for (const bounds of layout.bounds)
-      expect(bounds).toEqual(layout.bounds[0]);
-  }
-  await missing.selectOption("");
-  await expect(missing).toHaveCount(0);
   expect(await page.evaluate(() => globalThis.fixture.changes)).toBe(1);
 });
 
-test("hovering model rows does not shift model panel width", async ({
-  page,
-}) => {
-  await setup(page);
-  await page.getByTestId("model-selector-trigger").click();
-  const panel = page.getByTestId("model-selector-panel");
-  await expect(panel).toBeVisible();
-  const before = await panel.boundingBox();
-  const row = panel.locator("[role=menuitem]").nth(1);
-  await row.hover();
-  const during = await panel.boundingBox();
-  expect(Math.abs(during.width - before.width)).toBeLessThan(0.5);
-  expect(Math.abs(during.height - before.height)).toBeLessThan(0.5);
-});
-
-test("idle model row actions do not reserve trailing blank space before the native checkmark", async ({
+test("hovering model rows keeps native checkmark visible and does not shift panel width", async ({
   page,
 }) => {
   await setup(page);
@@ -766,41 +649,19 @@ test("idle model row actions do not reserve trailing blank space before the nati
     const check = document.createElement("span");
     check.className = "ml-auto native-check";
     check.textContent = "✓";
-    firstRow.querySelector("[data-agpa-model-row-actions]").before(check);
+    firstRow.append(check);
   });
 
   const row = panel.locator('[data-agpa-model-key="Gemini Fixture"]');
   const check = row.locator(".native-check");
-  const rowBox = await row.boundingBox();
-  const checkBox = await check.boundingBox();
-  // Row has 8px padding-right; checkmark must sit flush at the right inner edge (not ~55px left)
-  expect(rowBox.x + rowBox.width - (checkBox.x + checkBox.width)).toBeLessThan(
-    14,
-  );
-
-  // Hovering reveals actions at the right edge without shifting panel width or colliding with checkmark
   const beforeHover = await panel.boundingBox();
   await row.hover();
   const duringHover = await panel.boundingBox();
   expect(Math.abs(duringHover.width - beforeHover.width)).toBeLessThan(0.5);
-  await expect(row.locator("[data-agpa-model-favorite]")).toBeVisible();
-  await expect(row.locator("[data-agpa-model-visibility]")).toBeVisible();
-  await expect(check).toHaveCSS("opacity", "0");
-
-  // Pinning keeps the star visible when idle without overlapping the native checkmark
-  await row.locator("[data-agpa-model-favorite]").click();
-  await panel.locator("[data-testid=model-selector-header]").hover();
-  await expect(row.locator("[data-agpa-model-favorite]")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(row.locator("[data-agpa-model-favorite]")).toBeVisible();
-  await expect(row.locator("[data-agpa-model-visibility]")).toBeHidden();
-  const starBox = await row.locator("[data-agpa-model-favorite]").boundingBox();
-  const pinnedCheckBox = await check.boundingBox();
-  expect(pinnedCheckBox.x + pinnedCheckBox.width).toBeLessThanOrEqual(
-    starBox.x + 1,
-  );
+  expect(Math.abs(duringHover.height - beforeHover.height)).toBeLessThan(0.5);
+  await expect(check).toBeVisible();
+  await expect(check).toHaveCSS("opacity", "1");
+  await expect(row.locator("[data-agpa-model-row-actions]")).toHaveCount(0);
 });
 
 test("skips injected lab icons when native leading provider icons are present while keeping Orchestrator fallback", async ({
@@ -867,4 +728,142 @@ test("skips injected lab icons when native leading provider icons are present wh
   await expect(geminiRow.locator("[data-agpa-lab]")).toHaveCount(0);
   await expect(claudeRow.locator("[data-agpa-lab]")).toHaveCount(0);
   await expect(orchRow.locator("[data-agpa-lab]")).toHaveCount(1);
+});
+
+test("leaves native model-selector-header layout untouched so refresh button stays on the right", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.getByTestId("model-selector-trigger").click();
+  const panel = page.getByTestId("model-selector-panel");
+  await expect(panel).toBeVisible();
+
+  await page.evaluate(() => {
+    const header = document.querySelector(
+      "[data-testid=model-selector-header]",
+    );
+    header.innerHTML = "";
+    header.style.display = "flex";
+    header.style.alignItems = "center";
+    header.style.justifyContent = "space-between";
+    const title = document.createElement("span");
+    title.textContent = "模型";
+    const refresh = document.createElement("button");
+    refresh.type = "button";
+    refresh.setAttribute("data-testid", "model-selector-header-refresh");
+    refresh.textContent = "↻";
+    header.append(title, refresh);
+  });
+
+  const header = panel.locator("[data-testid=model-selector-header]");
+  const refresh = header.getByTestId("model-selector-header-refresh");
+  await expect(header.locator("[data-agpa-model-manage]")).toHaveCount(0);
+  await expect(header).toHaveCSS("justify-content", "space-between");
+
+  const headerBox = await header.boundingBox();
+  const refreshBox = await refresh.boundingBox();
+  expect(
+    headerBox.x + headerBox.width - (refreshBox.x + refreshBox.width),
+  ).toBeLessThanOrEqual(4);
+});
+
+test("glow follows sudden toolbar shift when Subagent badge appears and accent colors follow --primary", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await setup(page);
+  const glowSource = fs.readFileSync(
+    path.join(__dirname, "../../common/google-glow.js"),
+    "utf8",
+  );
+  await page.evaluate((src) => {
+    document.documentElement.style.setProperty("--primary", "rgb(225, 29, 72)");
+    document.documentElement.style.setProperty(
+      "--foreground",
+      "rgb(10, 10, 12)",
+    );
+    const bar = document.createElement("div");
+    bar.style.cssText =
+      "position:fixed;top:12px;right:24px;display:flex;align-items:center;gap:8px";
+    const gemini = document.createElement("button");
+    gemini.className = "agpa-app-switch";
+    gemini.textContent = "Gemini";
+    gemini.style.cssText = "width:90px;height:28px;border-radius:999px";
+    const ide = document.createElement("button");
+    ide.textContent = "Open IDE";
+    ide.style.cssText = "width:84px;height:28px";
+    bar.append(gemini, ide);
+    document.body.append(bar);
+
+    const perm = document.createElement("button");
+    perm.setAttribute("data-testid", "permissions-selector-trigger");
+    perm.textContent = "Auto";
+    document.body.append(perm);
+
+    window.__glowBar = bar;
+    window.__glowGemini = gemini;
+    eval(src);
+  }, glowSource);
+
+  // REQ-008: Verify Auto permission trigger & glow accent gradient follow custom --primary (rose red)
+  const permLocator = page.locator(
+    "[data-testid=permissions-selector-trigger]",
+  );
+  await expect(permLocator).toHaveAttribute("data-agpa-permission", "auto");
+  const accentCheck = await page.evaluate(() => {
+    const perm = document.querySelector(
+      "[data-testid=permissions-selector-trigger]",
+    );
+    const midStop = document.querySelector(".agpa-comet-stop-accent-mid");
+    return {
+      permAttr: perm?.getAttribute("data-agpa-permission"),
+      permColor: perm ? getComputedStyle(perm).color : "",
+      stopColor: midStop ? getComputedStyle(midStop).stopColor : "",
+    };
+  });
+  expect(accentCheck.permAttr).toBe("auto");
+  expect(accentCheck.stopColor).toBe("rgb(225, 29, 72)");
+  // Mixed 18% foreground + 82% rose red -> dominant red channel, much higher than blue
+  const parseRgb = (cssColor) => {
+    const srgb = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(cssColor);
+    if (srgb) return srgb.slice(1, 4).map((v) => Math.round(Number(v) * 255));
+    const rgb = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(cssColor);
+    if (rgb) return rgb.slice(1, 4).map(Number);
+    return null;
+  };
+  const permRgb = parseRgb(accentCheck.permColor);
+  expect(
+    permRgb,
+    `unexpected permColor: ${accentCheck.permColor}`,
+  ).not.toBeNull();
+  expect(permRgb[0]).toBeGreaterThan(permRgb[2] + 90);
+
+  // REQ-007: Hover Gemini button until glow activates, then inject Subagent badge to push Gemini left
+  const geminiBtn = page.locator(".agpa-app-switch");
+  await geminiBtn.hover();
+  const svg = page.locator(".agpa-comet-svg[data-agpa-comet-palette=google]");
+  await expect(svg).toBeVisible();
+  const beforeBtnBox = await geminiBtn.boundingBox();
+  const beforeSvgBox = await svg.boundingBox();
+  expect(Math.abs(beforeSvgBox.x - beforeBtnBox.x)).toBeLessThan(2);
+
+  await page.evaluate(() => {
+    const subagent = document.createElement("button");
+    subagent.className = "agpa-teamwork-badge";
+    subagent.textContent = "1 subagent";
+    subagent.style.cssText = "width:140px;height:28px";
+    window.__glowBar.append(subagent);
+    window.__AGGoogleGlow?.syncNow?.();
+  });
+
+  const afterBtnBox = await geminiBtn.boundingBox();
+  expect(beforeBtnBox.x - afterBtnBox.x).toBeGreaterThan(100);
+  // Glow box must move immediately with Gemini (never stay behind on Open IDE), then fade out cleanly
+  await expect
+    .poll(async () => {
+      const box = await svg.boundingBox();
+      return box ? Math.abs(box.x - afterBtnBox.x) : 0;
+    })
+    .toBeLessThan(2);
+  await expect(svg).toHaveCount(0);
 });

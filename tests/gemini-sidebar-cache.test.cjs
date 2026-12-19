@@ -17,6 +17,8 @@ test("gemini sidebar cache persists items, height, and collapsed state across re
       collapsed: false,
       height: null,
       items: [],
+      agentAvailable: false,
+      agentHref: null,
     });
 
     const saved = await store.update({
@@ -71,6 +73,24 @@ test("gemini sidebar cache persists items, height, and collapsed state across re
     await assert.rejects(() => reloaded.update({ height: 9999 }));
     await assert.rejects(() => reloaded.update({ collapsed: "yes" }));
     await assert.rejects(() => reloaded.update({ items: "not-array" }));
+    await assert.rejects(() => reloaded.update({ agentAvailable: "yes" }));
+
+    // Persist and sanitize Gemini Agent availability
+    const withAgent = await reloaded.update({
+      agentAvailable: true,
+      agentHref: "https://gemini.google.com/agent",
+    });
+    assert.equal(withAgent.agentAvailable, true);
+    assert.equal(withAgent.agentHref, "https://gemini.google.com/agent");
+
+    const badAgentHref = await reloaded.update({
+      agentHref: "https://evil.example/agent",
+    });
+    assert.equal(badAgentHref.agentHref, null);
+
+    const clearedAgent = await reloaded.update({ agentAvailable: false });
+    assert.equal(clearedAgent.agentAvailable, false);
+    assert.equal(clearedAgent.agentHref, null);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

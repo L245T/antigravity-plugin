@@ -80,6 +80,7 @@ const MODEL_CONTROLS = fs.readFileSync(
 const modelControlRules = require("./model-controls.cjs");
 const { createSwarmBridge } = require("./swarm.cjs");
 const petRelease = require("./pet-release.cjs");
+const { LANGUAGES: APP_LANGUAGES } = require("./app-preferences.cjs");
 const petBridgeModule = require("./pet-bridge.cjs");
 const CONTEXT_BUDGET = fs.readFileSync(
   path.join(BASE, "context-budget.js"),
@@ -187,6 +188,9 @@ function broadcastPowerState(nextPower) {
   for (const c of clients.values()) {
     c.evaluate(expr).catch(() => {});
   }
+  if (typeof desktopPet !== "undefined") {
+    desktopPet?.nudgePoll?.();
+  }
 }
 const powerMonitor = require("./power-state.cjs").createMonitor({
   onChange: broadcastPowerState,
@@ -198,6 +202,8 @@ function normalizeLocale(value) {
     .toLowerCase();
   if (/^zh-(?:hant|tw|hk|mo)(?:-|$)/.test(raw)) return "zh-TW";
   if (raw === "zh" || raw.startsWith("zh-")) return "zh";
+  const base = raw.split("-")[0];
+  if (["ja", "fr", "de", "es", "it"].includes(base)) return base;
   return "en";
 }
 function detectEnvSystemLocale() {
@@ -211,6 +217,11 @@ function detectEnvSystemLocale() {
   return normalizeLocale(raw);
 }
 let lastResolvedLanguage = detectEnvSystemLocale();
+function resolveEffectivePetLocale() {
+  const pref = desktopIcon.getState().language;
+  if (pref && pref !== "system") return normalizeLocale(pref);
+  return lastResolvedLanguage || "en";
+}
 async function syncPlanningRule() {
   const s = desktopIcon.getState();
   const enabled = pluginControl.enabled && s.syncPlanningLanguage !== false;
@@ -223,10 +234,12 @@ async function syncPlanningRule() {
   const lang = explicit
     ? normalizeLocale(s.language)
     : lastResolvedLanguage || "en";
+  // Native titles are already English; title sync API rule applies to all non-English locales.
+  const effectiveSyncTitle = Boolean(syncTitle && lang && lang !== "en");
   await planningLanguageRule
     .sync({
       enabled,
-      syncTitle,
+      syncTitle: effectiveSyncTitle,
       language: lang,
     })
     .catch(() => {});
@@ -247,10 +260,58 @@ const pluginControl = require("./plugin-control.cjs").createControl({
     if (enabled) pluginUpdate?.start();
     else pluginUpdate?.close();
     await syncPlanningRule();
-    await desktopPet?.syncFromPrefs?.().catch(() => {});
     for (const c of clients.values()) {
       c.featureState = undefined;
-      await c.ensure().catch(() => {});
+      if (enabled) {
+        c.initialized = false;
+        c.lastHydratedKey = null;
+        c.healthSignature = null;
+      }
+      await c.ensure({ waitIfBusy: true }).catch(() => {});
+      if (enabled && c.origin) {
+        await c.updateConfig().catch(() => {});
+        await c.updateAppState().catch(() => {});
+        await c
+          .evaluate(
+            `globalThis.__AGGeminiSwitch?.reapplyButton?.();globalThis.__AGAppSettings?.reapply?.();`,
+          )
+          .catch(() => {});
+      }
+    }
+    if (enabled) {
+      await desktopIcon.ensureTray().catch(() => {});
+      if (clients.size > 0) {
+        const firstClient = [...clients.values()].find((c) => c.origin);
+        if (firstClient) {
+          const view = await firstClient
+            .evaluate(
+              '(()=>{const s=globalThis.__AGGeminiSwitch?.status();return s?.visible&&!s?.docked?"gemini":"antigravity";})()',
+            )
+            .catch(() => null);
+          if (view === "antigravity" || view === "gemini") {
+            await desktopIcon.setView(view).catch(() => {});
+          }
+        }
+        desktopPet?.setHostOnline?.(true);
+      }
+      await desktopPet?.syncFromPrefs?.().catch(() => {});
+      desktopPet?.poke?.();
+      if (companion) {
+        try {
+          const nextComp = await companionState();
+          for (const c of clients.values()) {
+            if (c.origin) {
+              await c
+                .evaluate(
+                  `globalThis.__AGCompanion?.receive?.(${JSON.stringify(nextComp)})`,
+                )
+                .catch(() => {});
+            }
+          }
+        } catch {}
+      }
+    } else {
+      await desktopPet?.syncFromPrefs?.().catch(() => {});
     }
   },
 });
@@ -277,6 +338,7 @@ const WINDOW_CHROME = fs.readFileSync(
   "utf8",
 );
 const desktopIcon = require("./desktop-icon.cjs");
+const translateService = require("./translate-service.cjs");
 const SWITCH_ASSETS = JSON.parse(
   fs.readFileSync(path.join(BASE, "switch-assets.json"), "utf8"),
 );
@@ -310,6 +372,7 @@ const APP_ICON_ASSETS = {
   prism: readIconDataUrl("pet-prism.png"),
   ferro: readIconDataUrl("pet-ferro.png"),
   mobius: readIconDataUrl("pet-mobius.png"),
+  petGemini: readIconDataUrl("pet-gemini.png"),
 };
 const versions = require("./versions.cjs");
 const VERSION = versions.suite;
@@ -443,6 +506,7 @@ const bindings = new Map([
     ["onGeminiSidebarCache", "gemini_sidebar_cache"],
   ],
   ["__agpaFlowImageResult", ["onFlowImageResult", "flow_image"]],
+  ["__agpaTranslate", ["onTranslate", "translate"]],
 ]);
 
 class Client {
@@ -462,6 +526,7 @@ class Client {
     this.healthSignature = null;
     this.patchStatus = { version: VERSION, state: "unchecked", checks: [] };
     this.lastHydratedKey = null;
+    this.ensurePromise = null;
   }
   async open() {
     this.connection = await connect(this.target.webSocketDebuggerUrl, {
@@ -487,6 +552,11 @@ class Client {
         this.geminiLinks?.destroy();
         this.geminiLinks = null;
         if (clients.get(this.key) === this) clients.delete(this.key);
+        desktopPet?.removeWindow?.(this.key);
+        if (!clients.size) {
+          this.wake();
+          desktopPet?.setHostOnline?.(false);
+        }
       },
       onListenerError: (error) =>
         diagnostic("warn", "cdp.listener_failed", error),
@@ -509,6 +579,7 @@ class Client {
           .windowOpened()
           .catch((e) => log("window.icon_failed", e));
       await this.updateAppState();
+      desktopPet?.setHostOnline?.(true);
       desktopPet?.poke?.();
     }
   }
@@ -533,9 +604,19 @@ class Client {
     if (this.hidden && performance.now() < this.nextProbe) return;
     await this.ensure();
   }
-  async ensure() {
-    if (this.busy) return;
+  async ensure({ waitIfBusy = false } = {}) {
+    if (this.busy) {
+      if (!waitIfBusy) return;
+      while (this.busy && this.ensurePromise) {
+        await this.ensurePromise.catch(() => {});
+      }
+      if (this.busy) return;
+    }
     this.busy = true;
+    let resolveDone;
+    this.ensurePromise = new Promise((r) => {
+      resolveDone = r;
+    });
     try {
       const data = await this.evaluate(rendererProbe);
       if (!data || !/^https?:\/\/127\.0\.0\.1:\d+$/.test(data.origin)) return;
@@ -548,6 +629,12 @@ class Client {
       this.hidden = data.hidden === true;
       this.nextProbe = performance.now() + HIDDEN_PROBE_MS;
       const installed = data.versions || {};
+      if (!this.handoffCleaned) {
+        this.handoffCleaned = true;
+        await this.evaluate(
+          `(()=>{const h=globalThis.__AGPA_RELOAD_HANDOFF__;const entries=Array.isArray(h)?h:(h?.entries||[]);if(h?.timer)clearTimeout(h.timer);for(const entry of entries){if(entry?.api&&entry.api.destroy===entry.wrapper)entry.api.destroy=entry.original;}delete globalThis.__AGPA_RELOAD_HANDOFF__;})()`,
+        ).catch(() => {});
+      }
       if (data.regionFilter !== regionFilterVersion)
         await this.evaluate(installRegionFilter);
       if (installed.i18n !== versions.i18n) {
@@ -568,17 +655,22 @@ class Client {
         if (typeof resolvedLang === "string" && resolvedLang) {
           this.languageSynced = true;
           lastResolvedLanguage = normalizeLocale(resolvedLang);
+          desktopPet?.setLocale?.(resolveEffectivePetLocale());
           await syncPlanningRule();
         }
       }
       if (installed.nativeI18n !== versions.nativeI18n) {
+        const autoTranslateThinking =
+          desktopIcon.getState()?.autoTranslateThinking === true;
         await this.evaluate(
-          `globalThis.__AGPA_NATIVE_TRANSLATIONS__=${JSON.stringify(NATIVE_TRANSLATIONS)};\n${NATIVE_I18N}`,
+          `globalThis.__AGPA_NATIVE_TRANSLATIONS__=${JSON.stringify(NATIVE_TRANSLATIONS)};globalThis.__AGPA_AUTO_TRANSLATE_THINKING__=${JSON.stringify(autoTranslateThinking)};\n${NATIVE_I18N}`,
         );
         this.nativeCatalogUpdated = true;
       } else if (!this.nativeCatalogUpdated) {
+        const autoTranslateThinking =
+          desktopIcon.getState()?.autoTranslateThinking === true;
         await this.evaluate(
-          `globalThis.__AGPANativeI18n.setCatalogs(${JSON.stringify(NATIVE_TRANSLATIONS)})`,
+          `globalThis.__AGPANativeI18n.setCatalogs(${JSON.stringify(NATIVE_TRANSLATIONS)});globalThis.__AGPANativeI18n.setAutoTranslateThinking?.(${JSON.stringify(autoTranslateThinking)});`,
         );
         this.nativeCatalogUpdated = true;
       }
@@ -744,9 +836,11 @@ class Client {
             await this.evaluate(
               `globalThis.__AGContextBudget?.hydrateFromTranscript(${JSON.stringify(activeKey)}, ${JSON.stringify(stats)})`,
             );
+            this.lastHydratedKey = activeKey;
           }
+        } else {
+          this.lastHydratedKey = activeKey;
         }
-        this.lastHydratedKey = activeKey;
       }
       if (installed.teamworkBadge !== versions.teamworkBadge)
         await this.evaluate(
@@ -782,27 +876,25 @@ class Client {
         await this.evaluate(
           `(()=>{let style=document.getElementById('agpa-window-chrome-styles');if(style?.getAttribute('data-version')===${JSON.stringify(VERSION)})return;if(!style){style=document.createElement('style');style.id='agpa-window-chrome-styles';document.head.append(style);}style.textContent=${JSON.stringify(WINDOW_CHROME)};style.setAttribute('data-version',${JSON.stringify(VERSION)});})()`,
         );
-      if (!this.handoffCleaned) {
-        this.handoffCleaned = true;
-        await this.evaluate(
-          `(()=>{const entries=globalThis.__AGPA_RELOAD_HANDOFF__||[];for(const entry of entries){if(entry?.api&&entry.api.destroy===entry.wrapper)entry.api.destroy=entry.original;}delete globalThis.__AGPA_RELOAD_HANDOFF__;})()`,
-        ).catch(() => {});
-      }
       if (data.signature !== this.healthSignature) {
         this.healthSignature = data.signature;
         await this.checkCompatibility();
       }
     } finally {
       this.busy = false;
+      this.ensurePromise = null;
+      resolveDone?.();
     }
   }
   async pauseFeatures() {
     this.geminiLinks?.destroy();
     this.geminiLinks = null;
+    this.lastHydratedKey = null;
     await this.evaluate(`(async()=>{
    globalThis.__AGPA_STARTUP_APPLIED__=true;
    document.body.setAttribute('data-agpa-plugin-disabled','');
    document.querySelector('[data-agpa-gemini][open]')?.close();
+   globalThis.__AGPANativeI18n?.setAutoTranslateThinking?.(false);
    globalThis.__AGHeaderPlacement?.destroy();
    globalThis.__AGLibrary?.destroy();globalThis.__AGUsageDashboard?.destroy();globalThis.__AGRightPanel?.destroy();globalThis.__AGWorkspace?.destroy();globalThis.__AGGoogleGlow?.destroy();
    globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGFlowImage?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGComputerUse?.destroy();
@@ -811,6 +903,9 @@ class Client {
    globalThis.__AGGeminiSidebar?.destroy();
    globalThis.__AGProjectAppearance?.destroy();globalThis.__AGProjectPresentation?.destroy();
    document.getElementById('agpa-window-chrome-styles')?.remove();
+   for(const attr of ['data-agpa-effort-bridge','data-agpa-effort-probe','data-agpa-settings-bridge'])document.documentElement?.removeAttribute?.(attr);
+   for(const n of document.querySelectorAll('[data-agpa-native-settings-hidden]'))n.removeAttribute('data-agpa-native-settings-hidden');
+   for(const n of document.querySelectorAll('[data-agpa-cu-active]'))n.removeAttribute('data-agpa-cu-active');
   })()`);
   }
   async updateConfig() {
@@ -839,7 +934,8 @@ class Client {
         `globalThis.__AGModelControls?.setPowerSaveEnabled?.(${JSON.stringify(state.batteryPowerSave !== false)});` +
         `globalThis.__AGModelControls?.setPowerState?.(${JSON.stringify(power)});` +
         `globalThis.__AGGoogleGlow?.setPowerSaveEnabled?.(${JSON.stringify(state.batteryPowerSave !== false)});` +
-        `globalThis.__AGGoogleGlow?.setPowerState?.(${JSON.stringify(power)});`,
+        `globalThis.__AGGoogleGlow?.setPowerState?.(${JSON.stringify(power)});` +
+        `globalThis.__AGPANativeI18n?.setAutoTranslateThinking?.(${JSON.stringify(state.autoTranslateThinking === true)});`,
     );
   }
   async checkCompatibility(extra = {}) {
@@ -911,9 +1007,10 @@ class Client {
         checkCompatibility: [true],
         repairIntegration: [true],
         setAutostart: [true, false],
-        setLanguage: ["system", "zh", "zh-TW", "en"],
+        setLanguage: [...APP_LANGUAGES],
         setSyncPlanningLanguage: [true, false],
         setSyncTitleLanguage: [true, false],
+        setAutoTranslateThinking: [true, false],
         setGeminiPrewarm: [true, false],
         setGeminiRestyle: [true, false],
         setNativeWorkarounds: [true, false],
@@ -923,7 +1020,7 @@ class Client {
         setFlowImageEnabled: [true, false],
         openFlowWindow: [true],
         setDesktopPetEnabled: [true, false],
-        setDesktopPetStyle: ["prism", "ferro", "mobius"],
+        setDesktopPetStyle: ["prism", "gemini", "ferro", "mobius"],
         setDesktopPetPowerMode: ["auto", "ac", "battery"],
         installDesktopPet: [true],
         patDesktopPet: [true],
@@ -979,6 +1076,7 @@ class Client {
           return desktopIcon.setAutostart(payload.value);
         if (payload.action === "setLanguage") {
           const next = await desktopIcon.setLanguage(payload.value);
+          desktopPet?.setLocale?.(resolveEffectivePetLocale());
           await syncPlanningRule();
           return next;
         }
@@ -990,6 +1088,18 @@ class Client {
         if (payload.action === "setSyncTitleLanguage") {
           const next = await desktopIcon.setSyncTitleLanguage(payload.value);
           await syncPlanningRule();
+          return next;
+        }
+        if (payload.action === "setAutoTranslateThinking") {
+          const next = await desktopIcon.setAutoTranslateThinking(
+            payload.value,
+          );
+          for (const c of clients.values())
+            await c
+              .evaluate(
+                `globalThis.__AGPANativeI18n?.setAutoTranslateThinking?.(${JSON.stringify(payload.value)})`,
+              )
+              .catch(() => {});
           return next;
         }
         if (payload.action === "setGeminiPrewarm") {
@@ -1048,6 +1158,7 @@ class Client {
           const expr = `globalThis.__AGPA_BATTERY_POWER_SAVE__=${serialized};globalThis.__AGNativeWorkarounds?.setPowerSaveEnabled?.(${serialized});globalThis.__AGModelControls?.setPowerSaveEnabled?.(${serialized});globalThis.__AGGoogleGlow?.setPowerSaveEnabled?.(${serialized});`;
           for (const c of clients.values())
             await c.evaluate(expr).catch(() => {});
+          desktopPet?.nudgePoll?.();
           return next;
         }
         if (payload.action === "setContextIndicatorOverride") {
@@ -1103,6 +1214,7 @@ class Client {
         }
         if (payload.action === "languageResolved") {
           lastResolvedLanguage = normalizeLocale(payload.value);
+          desktopPet?.setLocale?.(resolveEffectivePetLocale());
           await syncPlanningRule();
           return enrichedAppState();
         }
@@ -1265,6 +1377,48 @@ class Client {
       clearTimeout(entry.timer);
       entry.resolve(data.result);
     } catch {}
+  }
+  async onTranslate(params) {
+    touchMemoryActivity();
+    let payload;
+    try {
+      if (!params.payload || params.payload.length > 24576)
+        throw Error("Translation request too large.");
+      payload = JSON.parse(params.payload);
+      if (!UUID.test(payload.requestId || ""))
+        throw Error("Invalid translation request.");
+      const res = await translateService.translateText(
+        payload.text,
+        payload.targetLang,
+      );
+      await this.evaluate(
+        `globalThis.__AGPANativeI18n?.onTranslateResult?.(${JSON.stringify({
+          requestId: payload.requestId,
+          ok: true,
+          text: res.text,
+          targetLang: res.targetLang,
+          cached: res.cached,
+        })})`,
+      ).catch(() => {});
+    } catch (error) {
+      if (payload?.requestId && UUID.test(payload.requestId)) {
+        const failure = {
+          requestId: payload.requestId,
+          ok: false,
+          error: error?.message || "Translation failed.",
+        };
+        if (error?.rateLimited) failure.rateLimited = true;
+        if (Number.isFinite(error?.status)) failure.status = error.status;
+        if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 0) {
+          failure.retryAfterMs = error.retryAfterMs;
+        }
+        await this.evaluate(
+          `globalThis.__AGPANativeI18n?.onTranslateResult?.(${JSON.stringify(
+            failure,
+          )})`,
+        ).catch(() => {});
+      }
+    }
   }
   async onTranscriptRequest(params) {
     touchMemoryActivity();
@@ -1612,8 +1766,14 @@ async function poll() {
       if (!keys.has(key)) {
         c.connection?.close();
         clients.delete(key);
+        desktopPet?.removeWindow?.(key);
       }
     const state = targets.length ? "active" : "waiting";
+    if (targets.length && clients.size) {
+      desktopPet?.setHostOnline?.(true);
+    } else if (!clients.size) {
+      desktopPet?.setHostOnline?.(false);
+    }
     if (state !== lastState) {
       lastState = state;
       log(state === "active" ? "service.active" : "service.waiting");
@@ -1655,13 +1815,22 @@ async function poll() {
     }
     // A stale port file after a clean exit is normal on Linux. Avoid
     // slowing down retries for unrelated errors or a live connection.
-    if (
-      !clients.size &&
-      ((error.code === "ENOENT" && error.path === PORT_PATH) ||
-        error.cause?.code === "ECONNREFUSED" ||
-        error.code === "ECONNREFUSED")
-    )
+    const portClosed =
+      (error.code === "ENOENT" && error.path === PORT_PATH) ||
+      error.cause?.code === "ECONNREFUSED" ||
+      error.code === "ECONNREFUSED";
+    if (portClosed) {
+      for (const [key, c] of clients) {
+        c.connection?.close();
+        clients.delete(key);
+        desktopPet?.removeWindow?.(key);
+      }
+      desktopPet?.setHostOnline?.(false, { immediate: true });
       return "closed";
+    }
+    if (!clients.size && state === "waiting") {
+      desktopPet?.setHostOnline?.(false);
+    }
     return "active";
   }
 }
@@ -1742,6 +1911,12 @@ const PET_HOST_PROBE_EXPR = `(() => {
   const badgeStale = Boolean(badgeStatus.path && pathKey && badgeStatus.path !== pathKey);
   const subagents = badgeStale ? 0 : (Number(badgeStatus?.summary?.active) || 0);
   const bgTasks = badgeStale ? 0 : (Number(badgeStatus?.bgSummary?.active) || 0);
+  const bgBlockingTasks = badgeStale
+    ? 0
+    : (typeof badgeStatus?.bgSummary?.blockingActive === 'number'
+        ? badgeStatus.bgSummary.blockingActive
+        : bgTasks);
+  const daemonOnlyBg = !badgeStale && subagents === 0 && Boolean(badgeStatus?.bgSummary?.daemonOnly);
   const idleText = (document.querySelector('[data-testid="idle-status-text"]')?.textContent || '').trim();
   const vp = document.querySelector('[data-testid="autoscroll-viewport"], [data-testid="conversation-view"]');
   const approvalCard = document.querySelector('[data-testid="computer-confirmation-card"], [data-testid="plugin-grant-card"]');
@@ -1772,7 +1947,7 @@ const PET_HOST_PROBE_EXPR = `(() => {
     }
   } catch {}
   const hasStopBtn = Boolean(
-    document.querySelector('.agy-stop-button, button[aria-label="Stop"], button[aria-label="Stopping\\u2026"], button[aria-label="Stop generating"], button[aria-label="Stop generation"], button[aria-label="停止"], button[aria-label="停止生成"], button[aria-label="停止中\\u2026"], [data-testid="stop-button"]')
+    document.querySelector('.agy-stop-button, .agy-stop-and-send-button, [data-testid="chat-composer-stop"], [data-testid="chat-composer-stop-and-send"], [data-testid="input-cancel-button"], [data-testid="stop-button"], button[aria-label="Stop"], button[aria-label="Stopping\\u2026"], button[aria-label="Stop generating"], button[aria-label="Stop generation"], button[aria-label="Cancel (\\u2303C)"], button[aria-label="Cancel (Ctrl+D)"], button[aria-label="停止"], button[aria-label="停止生成"], button[aria-label="停止中\\u2026"], button[aria-label="正在停止\\u2026"], button[aria-label="取消 (\\u2303C)"], button[aria-label="取消 (Ctrl+D)"]')
   );
   const live = globalThis.__AGContextBudget?.getLiveState?.() || {};
   const liveSameConv = !live.convKey || !rawKey || live.convKey === rawKey;
@@ -1782,7 +1957,7 @@ const PET_HOST_PROBE_EXPR = `(() => {
   const agentRunning = agentNotFullyIdle || agentStatus === 2 || agentStatus === 4 || agentStatusStr === 'RUNNING' || agentStatusStr === 'BUSY' || agentStatusStr.includes('RUNNING') || agentStatusStr.includes('BUSY');
   const agentIdle = !agentRunning && (agentStatus === 1 || agentStatusStr === 'IDLE' || agentStatusStr.endsWith('_IDLE'));
   const isWorking = agentRunning ? true : agentIdle ? hasStopBtn : Boolean(hasStopBtn || (hasConvUuid && liveSameConv && live.generating));
-  const hasActiveTasks = bgTasks > 0 || /(?:tasks?\\s+running|subagents?\\/tasks?\\s+running|Waiting for[^,]*timer|后台任务运行中|背景任務執行中|计时器|計時器)/i.test(idleText);
+  const hasActiveTasks = bgBlockingTasks > 0 || (!daemonOnlyBg && /(?:tasks?\\s+running|subagents?\\/tasks?\\s+running|Waiting for[^,]*timer|Using computer|后台任务运行中|背景任務執行中|背景工作|子智能体|计时器|計時器)/i.test(idleText));
   let hasError = false;
   let errorStamp = '';
   let completedTurnCount = 0;
@@ -1792,9 +1967,9 @@ const PET_HOST_PROBE_EXPR = `(() => {
     const toolbars = [...vp.querySelectorAll('[data-testid="cascade-system-message-toolbar"]')];
     let lastCompletedBar = null;
     for (const tb of toolbars) {
-      if (tb.querySelector('[data-testid="idle-status-text"]')) continue;
+      if (!daemonOnlyBg && tb.querySelector('[data-testid="idle-status-text"]')) continue;
       const hasActionRow = Boolean(
-        tb.querySelector('button[aria-label="Good response"], button[aria-label="Copy"], [data-screenshot-volatile], [data-agpa-turn-badge]')
+        tb.querySelector('button[aria-pressed], button[aria-label="Good response"], button[aria-label="答得好"], button[aria-label="Copy"], button[aria-label="复制"], button[aria-label="複製"], [data-screenshot-volatile], [data-agpa-turn-badge]')
       );
       if (!hasActionRow) continue;
       completedTurnCount++;
@@ -1838,14 +2013,116 @@ const PET_HOST_PROBE_EXPR = `(() => {
     lastTurnStamp,
   };
 })()`;
+const PET_JUMP_STATEFUL_SESSION_EXPR = `((petState) => {
+  try {
+    if (globalThis.__AGGeminiSwitch?.status?.()?.visible) {
+      globalThis.__AGGeminiSwitch.hide?.();
+    }
+    const vp = document.querySelector('[data-testid="autoscroll-viewport"]') || document.querySelector('main');
+    const hasCurrentAttention = Boolean(
+      vp?.querySelector?.('[data-testid*="permission"], [data-testid*="approval"], [data-testid*="ask-question"], [role="radiogroup"]')
+    );
+    const hasCurrentError = Boolean(
+      vp?.querySelector?.('[data-testid*="error-card"], [data-status="error"], [data-status="failed"]')
+    );
+    const hasCurrentStop = Boolean(
+      document.querySelector('button[aria-label*="Stop" i], button[aria-label*="停止"], [data-testid*="stop-button"]')
+    );
+    const currentIsStateful = hasCurrentAttention || hasCurrentError || hasCurrentStop || petState === 'celebrate' || petState === 'attention' || petState === 'error';
+    if (currentIsStateful && petState && petState !== 'idle' && petState !== 'sleep') {
+      return { jumped: false, reason: 'current-stateful' };
+    }
+    const rows = [...document.querySelectorAll('[data-testid="conversation-row-sidebar"]')];
+    let bestRow = null;
+    let bestScore = 0;
+    for (const row of rows) {
+      const isSelected =
+        row.getAttribute('aria-current') === 'page' ||
+        row.getAttribute('data-active') === 'true' ||
+        row.getAttribute('data-selected') === 'true' ||
+        /\\bbg-muted\\b|\\bbg-accent\\b|\\bbg-secondary\\b/.test(row.className || '');
+      const html = row.innerHTML || '';
+      let score = 0;
+      if (/text-destructive|bg-destructive|text-red-|bg-red-|data-status="error"|data-status="failed"|error_outline|report_problem/i.test(html)) {
+        score = Math.max(score, 100);
+      }
+      if (/text-amber-|bg-amber-|text-orange-|bg-orange-|text-yellow-|bg-yellow-|data-status="waiting"|help_outline|pending_actions|notifications_active/i.test(html)) {
+        score = Math.max(score, 90);
+      }
+      if (/bg-emerald-|text-emerald-|bg-green-|text-green-|bg-blue-500|bg-sky-500|bg-primary|check_circle|data-testid="[^"]*unread|data-testid="[^"]*complete/i.test(html)) {
+        score = Math.max(score, 70);
+      }
+      if (/animate-spin|animate-pulse|animate-bounce|progress_activity|data-testid="[^"]*running|data-testid="[^"]*spinner/i.test(html)) {
+        score = Math.max(score, 50);
+      }
+      if (score <= 0) continue;
+      if (isSelected) score -= 5;
+      if (score > bestScore) {
+        bestScore = score;
+        bestRow = row;
+      }
+    }
+    if (bestRow) {
+      bestRow.scrollIntoView?.({ block: 'nearest' });
+      const clickTarget = bestRow.querySelector('a,button') || bestRow;
+      clickTarget.click?.();
+      return { jumped: true, score: bestScore };
+    }
+    return { jumped: false, reason: 'no-stateful-row' };
+  } catch {
+    return { jumped: false, reason: 'error' };
+  }
+})`;
 const desktopPet = (() => {
+  const HOST_OFFLINE_GRACE_MS = 4500;
   let pollTimer = null;
+  let offlineTimer = null;
+  let restartTimer = null;
+  let hostOnline = false;
+  let syncChain = Promise.resolve();
+  let lastDerivedState = "idle";
   let polling = false;
   let installing = false;
   let installPhase = "";
   let lastActionError = "";
   const orchestrator = petBridgeModule.createPetOrchestrator();
   let ownerClientId = null;
+  const clearOfflineTimer = () => {
+    if (offlineTimer) {
+      clearTimeout(offlineTimer);
+      offlineTimer = null;
+    }
+  };
+  const clearRestartTimer = () => {
+    if (restartTimer) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+    }
+  };
+  const scheduleUnexpectedRestart = (crashCount, maxCrashes) => {
+    clearRestartTimer();
+    const pref = desktopIcon.getState().desktopPet || { enabled: true };
+    if (stopping || !pluginControl.enabled || !hostOnline || !pref.enabled) {
+      return;
+    }
+    if (Number.isFinite(maxCrashes) && crashCount >= maxCrashes) {
+      diagnostic(
+        "error",
+        "pet.restart_circuit_open",
+        Error(
+          `Desktop pet crashed ${crashCount} times within window; paused auto-restart.`,
+        ),
+      );
+      return;
+    }
+    const delayMs = crashCount <= 1 ? 1500 : crashCount === 2 ? 4000 : 10000;
+    diagnostic("info", "pet.restart_scheduled");
+    restartTimer = setTimeout(() => {
+      restartTimer = null;
+      void syncFromPrefs().catch((e) => log("pet.restart_failed", e));
+    }, delayMs);
+    restartTimer.unref?.();
+  };
   const notifyClients = () => {
     for (const c of clients.values()) {
       if (c.origin) c.updateAppState().catch(() => {});
@@ -1855,6 +2132,8 @@ const desktopPet = (() => {
     platform: platformPaths.platform,
     onEvent: (msg) => {
       if (msg.event === "ready") {
+        clearRestartTimer();
+        diagnostic("info", "pet.ready");
         notifyClients();
         void pollOnce();
       }
@@ -1872,13 +2151,15 @@ const desktopPet = (() => {
       notifyClients();
     },
     onUserQuit: async () => {
+      clearRestartTimer();
       stopPoll();
       orchestrator.reset();
       ownerClientId = null;
+      diagnostic("info", "pet.user_quit");
       await desktopIcon.setDesktopPet({ enabled: false }).catch(() => {});
       notifyClients();
     },
-    onActivateHost: async () => {
+    onActivateHost: async ({ state: reportedState } = {}) => {
       const target =
         (ownerClientId && clients.get(ownerClientId)) ||
         [...clients.values()].find((c) => c.origin && !c.hidden) ||
@@ -1886,28 +2167,73 @@ const desktopPet = (() => {
         null;
       if (target) {
         await target.call("Page.bringToFront").catch(() => {});
+        const stateHint = reportedState || lastDerivedState || "idle";
+        await target
+          .evaluate(
+            `(${PET_JUMP_STATEFUL_SESSION_EXPR})(${JSON.stringify(stateHint)})`,
+          )
+          .catch(() => {});
         setTimeout(() => {
           void pollOnce();
-        }, 120).unref?.();
+        }, 140).unref?.();
       }
     },
     onFallback: () => {
+      clearRestartTimer();
       stopPoll();
       notifyClients();
     },
-    onExit: ({ expected }) => {
+    onExit: ({
+      code,
+      signal,
+      expected,
+      stderr,
+      crashCount = 0,
+      maxCrashes = 3,
+    }) => {
       if (!expected) {
         stopPoll();
+        diagnostic(
+          "warn",
+          "pet.exited_unexpectedly",
+          Error(
+            `code=${code ?? "null"} signal=${signal ?? "none"} crashes=${crashCount}${stderr ? ` stderr=${stderr.slice(-240)}` : ""}`,
+          ),
+        );
         notifyClients();
+        scheduleUnexpectedRestart(crashCount, maxCrashes);
       }
     },
     log,
   });
+  const PET_POLL_ACTIVE_MS = 900;
+  const PET_POLL_BATTERY_IDLE_MS = 2800;
+  function computePetPollDelayMs() {
+    const batterySave =
+      desktopIcon.getState().batteryPowerSave !== false &&
+      powerMonitor.getState().onBattery === true;
+    if (
+      batterySave &&
+      (lastDerivedState === "idle" || lastDerivedState === "sleep")
+    ) {
+      return PET_POLL_BATTERY_IDLE_MS;
+    }
+    return PET_POLL_ACTIVE_MS;
+  }
   function stopPoll() {
     if (pollTimer) {
-      clearInterval(pollTimer);
+      clearTimeout(pollTimer);
       pollTimer = null;
     }
+  }
+  function scheduleNextPoll() {
+    if (stopping || !bridge.status().running) return;
+    stopPoll();
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      void pollOnce();
+    }, computePetPollDelayMs());
+    pollTimer.unref?.();
   }
   async function pollOnce() {
     if (polling || stopping || !bridge.status().running) return;
@@ -1922,21 +2248,28 @@ const desktopPet = (() => {
         if (!snap || typeof snap !== "object") continue;
         entries.push({ windowId: clientId, snapshot: snap });
       }
-      if (!entries.length) return;
-      const derived = orchestrator.reconcile(entries, Date.now());
+      if (!entries.length) {
+        if (!clients.size) setHostOnline(false);
+        return;
+      }
+      const derived = orchestrator.reconcile(entries, Date.now(), {
+        locale: resolveEffectivePetLocale(),
+      });
       ownerClientId = derived.ownerWindowId;
+      lastDerivedState = derived.state || "idle";
       bridge.sync(derived);
     } finally {
       polling = false;
+      scheduleNextPoll();
     }
   }
   function startPoll() {
-    if (pollTimer) return;
-    pollTimer = setInterval(() => {
-      void pollOnce();
-    }, 900);
-    pollTimer.unref?.();
+    if (pollTimer || polling) return;
     void pollOnce();
+  }
+  function nudgePoll() {
+    if (stopping || !bridge.status().running) return;
+    if (!polling) scheduleNextPoll();
   }
   async function ensureBinary({ forceInstall = false } = {}) {
     const sourceDir = resolvePetSourceDir();
@@ -1974,17 +2307,20 @@ const desktopPet = (() => {
       notifyClients();
     }
   }
-  async function syncFromPrefs() {
+  async function syncFromPrefsImpl() {
     const pref = desktopIcon.getState().desktopPet || {
       enabled: true,
       pet: "prism",
       powerMode: "auto",
     };
     const shouldRun = Boolean(
-      pluginControl.enabled && pref.enabled && !stopping,
+      pluginControl.enabled && pref.enabled && hostOnline && !stopping,
     );
     if (!shouldRun) {
+      clearRestartTimer();
       stopPoll();
+      orchestrator.reset();
+      ownerClientId = null;
       await bridge.stop();
       return;
     }
@@ -1994,8 +2330,26 @@ const desktopPet = (() => {
     }
     try {
       lastActionError = "";
-      const bin = await ensureBinary();
-      if (stopping || !pluginControl.enabled) return;
+      const bin = await petRelease.findLocalBinary({
+        configDir: CONFIG_DIR,
+        platform: platformPaths.platform,
+        arch: process.arch,
+        runtimeDir: platformPaths.installDir,
+        sourceDir: resolvePetSourceDir(),
+      });
+      if (!bin) {
+        stopPoll();
+        orchestrator.reset();
+        ownerClientId = null;
+        await bridge.stop();
+        notifyClients();
+        return;
+      }
+      if (stopping || !pluginControl.enabled || !hostOnline) {
+        stopPoll();
+        await bridge.stop();
+        return;
+      }
       if (!bridge.status().running) {
         orchestrator.reset();
         ownerClientId = null;
@@ -2003,9 +2357,16 @@ const desktopPet = (() => {
           binaryPath: bin.file,
           pet: pref.pet,
           powerMode: pref.powerMode,
+          locale: resolveEffectivePetLocale(),
         });
+        if (stopping || !pluginControl.enabled || !hostOnline) {
+          stopPoll();
+          await bridge.stop();
+          return;
+        }
       } else {
         bridge.setPet(pref.pet);
+        bridge.setLocale(resolveEffectivePetLocale());
         await bridge.setPowerMode(pref.powerMode);
       }
       startPoll();
@@ -2015,15 +2376,64 @@ const desktopPet = (() => {
       notifyClients();
     }
   }
+  function syncFromPrefs() {
+    syncChain = syncChain.then(syncFromPrefsImpl, syncFromPrefsImpl);
+    return syncChain;
+  }
+  function setHostOnline(online, { immediate = false } = {}) {
+    if (online) {
+      clearOfflineTimer();
+      if (!hostOnline) {
+        hostOnline = true;
+        void syncFromPrefs().catch((e) => log("pet.host_online_failed", e));
+      }
+      return;
+    }
+    if (immediate) {
+      clearOfflineTimer();
+      clearRestartTimer();
+      const wasOnline = hostOnline;
+      hostOnline = false;
+      orchestrator.reset();
+      ownerClientId = null;
+      if (wasOnline || bridge.status().running) {
+        void syncFromPrefs().catch((e) => log("pet.host_offline_failed", e));
+      }
+      return;
+    }
+    if (!hostOnline && !bridge.status().running) return;
+    if (offlineTimer) return;
+    offlineTimer = setTimeout(() => {
+      offlineTimer = null;
+      if (!clients.size) {
+        setHostOnline(false, { immediate: true });
+      }
+    }, HOST_OFFLINE_GRACE_MS);
+    offlineTimer.unref?.();
+  }
+  function removeWindow(windowId) {
+    orchestrator.removeWindow(windowId);
+    if (ownerClientId === windowId) ownerClientId = null;
+  }
   async function setEnabled(enabled) {
     lastActionError = "";
-    if (enabled) bridge.clearErrors();
+    clearRestartTimer();
+    if (enabled) {
+      bridge.clearErrors();
+      if (clients.size > 0) {
+        clearOfflineTimer();
+        hostOnline = true;
+      }
+    }
     await syncFromPrefs();
     notifyClients();
   }
   function setStyle(pet) {
     bridge.setPet(pet);
     notifyClients();
+  }
+  function setLocale(locale) {
+    bridge.setLocale(locale);
   }
   async function setPowerMode(mode) {
     await bridge.setPowerMode(mode);
@@ -2063,6 +2473,7 @@ const desktopPet = (() => {
     return {
       supported: Boolean(asset),
       installed: Boolean(found),
+      needsInstall: Boolean(asset && !found),
       binarySource: found?.source || "",
       version: found?.version || petRelease.VERSION,
       installing,
@@ -2084,18 +2495,24 @@ const desktopPet = (() => {
     }
   }
   async function close() {
+    clearOfflineTimer();
+    hostOnline = false;
     stopPoll();
     await bridge.stop();
   }
   return {
     syncFromPrefs,
+    setHostOnline,
+    removeWindow,
     setEnabled,
     setStyle,
+    setLocale,
     setPowerMode,
     reinstall,
     pat,
     syncView,
     poke,
+    nudgePoll,
     status,
     close,
   };
@@ -2277,7 +2694,7 @@ async function hotReloadPlugin() {
   log("service.hot_reloading");
   await syncLocalSourceIfPresent();
   // Preserve open Gemini session, webview, i18n, and active plugin settings page while letting other renderer modules re-inject cleanly.
-  const preserveGeminiExpr = `(()=>{if(globalThis.__AGPA_RELOAD_HANDOFF__)return true;globalThis.__AGPA_STARTUP_APPLIED__=true;if(globalThis.__AGSettingsNavigation?.isOpen?.('plugin'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='plugin';else if(globalThis.__AGSettingsNavigation?.isOpen?.('computer'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='computer';else if(globalThis.__AGSettingsNavigation?.isOpen?.('pet'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='pet';const entries=[];for(const key of ['__AGGeminiInline','__AGGeminiSwitch','__AGGeminiOrigin','__AGGeminiSidebar','__AGPAI18n']){const api=globalThis[key];if(!api)continue;const original=api.destroy;const wrapper=function(){api.destroy=original;};entries.push({api,original,wrapper});api.destroy=wrapper;}globalThis.__AGPA_RELOAD_HANDOFF__=entries;return true})()`;
+  const preserveGeminiExpr = `(()=>{if(globalThis.__AGPA_RELOAD_HANDOFF__)return true;globalThis.__AGPA_STARTUP_APPLIED__=true;if(globalThis.__AGSettingsNavigation?.isOpen?.('plugin'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='plugin';else if(globalThis.__AGSettingsNavigation?.isOpen?.('computer'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='computer';else if(globalThis.__AGSettingsNavigation?.isOpen?.('pet'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='pet';const entries=[];for(const key of ['__AGHeaderPlacement','__AGGeminiInline','__AGGeminiSwitch','__AGGeminiOrigin','__AGGeminiSidebar','__AGPAI18n']){const api=globalThis[key];if(!api)continue;const original=api.destroy;const wrapper=function(){};entries.push({api,original,wrapper});api.destroy=wrapper;}const timer=setTimeout(()=>{const h=globalThis.__AGPA_RELOAD_HANDOFF__;if(h?.entries!==entries)return;for(const entry of entries){if(entry?.api&&entry.api.destroy===entry.wrapper)entry.api.destroy=entry.original;}delete globalThis.__AGPA_RELOAD_HANDOFF__;},15000);globalThis.__AGPA_RELOAD_HANDOFF__={entries,timer};return true})()`;
   await Promise.allSettled(
     [...clients.values()].map((c) =>
       c.evaluate(preserveGeminiExpr).catch(() => {}),
@@ -2353,7 +2770,7 @@ async function main() {
     const activeClients = [...clients.values()].filter((c) => c.origin);
     if (!activeClients.length) return { id: "", title: "", windowId: "" };
     const probeScript = `(() => {
-        const generic = /^(Antigravity|Gemini|New Conversation|新建对话|新增對話)$/i;
+        const generic = /^(Antigravity|Gemini|New Conversation|新建对话|新增對話|发起新对话|發起新對話|新对话|新對話)$/i;
         const cleanTitle = (value) => String(value || '')
           .replace(/\\s+/g, ' ')
           .replace(/\\s+(?:\\d+\\s*[smhdw]|\\d+\\s*(?:秒|分钟|小时|天)前|刚刚|just now)$/i, '')
@@ -2473,7 +2890,9 @@ async function main() {
       for (const c of clients.values()) {
         const selector =
           "[data-agpa-editor],.agpa-overlay,dialog[open],[data-agpa-library]:not([hidden])" +
-          (manual ? "" : ",[data-testid=settings-nav-item-App]");
+          (manual
+            ? ""
+            : ",[data-testid=settings-nav-item-App],[data-testid=settings-nav-item-General]");
         if (
           await c
             .evaluate(`!!document.querySelector(${JSON.stringify(selector)})`)

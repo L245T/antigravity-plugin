@@ -1,7 +1,7 @@
 /* Optional, reversible workarounds for known upstream Antigravity UI bugs. */
 (() => {
   "use strict";
-  const VERSION = "1.1.9";
+  const VERSION = "1.1.14";
   const initialEnabled = globalThis.__AGPA_NATIVE_WORKAROUNDS__ !== false;
   delete globalThis.__AGPA_NATIVE_WORKAROUNDS__;
   const initialFunctionalEnabled =
@@ -55,6 +55,10 @@
   const HIDE_SNOW_RE =
     /^(?:hide\s*(?:snow|seasonal\s*touches)|隐藏(?:飘雪|季节(?:性)?装饰|节日装饰)|隱藏(?:飄雪|季節(?:性)?裝飾|節日裝飾))$/i;
 
+  const LOCAL_MACHINE_LABEL_RE =
+    /^(?:[·•]\s*)?(?:this\s+computer|此计算机|本机|这台电脑|此电脑|這部電腦|這台電腦|此電腦|本機|このコンピューター|このコンピュータ|이\s*컴퓨터|dieser\s+computer|cet\s+ordinateur|este\s+equipo|este\s+ordenador|этот\s+компьютер)$/i;
+  const SUBTITLE_SEPARATOR_RE = /^[·•\s]+$/;
+
   const STYLE_TEXT = `
     /* Allow clicking top-bar buttons in Antigravity's media lightbox over draggable macOS titlebar */
     [data-testid="media-modal"],
@@ -83,10 +87,165 @@
     canvas[data-agpa-snow-power-save="paused"] {
       will-change: auto !important;
     }
-    /* Hide premature turn-end action bar (copy/fork/feedback/timestamp/turn badge/duration) while background tasks or subagents are still running */
-    [data-testid="cascade-system-message-toolbar"]:has([data-testid="idle-status-text"])
+    /* Hide premature turn-end action bar (copy/fork/feedback/timestamp/turn badge/duration) while blocking background tasks or subagents are still running; allow normal turn completion when only long-lived daemon tasks remain */
+    :root:not([data-agpa-bg-daemon-only="true"]) [data-testid="cascade-system-message-toolbar"]:has([data-testid="idle-status-text"])
       > div:not([data-testid="idle-status-text"]):not(:has([data-testid="idle-status-text"])) {
       display: none !important;
+    }
+    /* Sidebar: hide redundant "This computer" label on local projects and restore full project name width */
+    [data-testid="project-header"][data-location-id="local"] [data-testid="project-header-machine"],
+    [data-testid="project-header"][data-agpa-local-project-header="true"] [data-testid="project-header-machine"] {
+      display: none !important;
+    }
+    [data-testid="project-header"][data-location-id="local"] [data-testid="project-header-name"],
+    [data-testid="project-header"][data-agpa-local-project-header="true"] [data-testid="project-header-name"] {
+      max-width: none !important;
+      flex-shrink: 1 !important;
+    }
+    /* Sidebar: hide redundant "This computer" label on local conversation subtitles while keeping remote/cloud labels */
+    [data-agpa-local-machine-hidden="true"],
+    [data-agpa-local-subtitle-hidden="true"] {
+      display: none !important;
+    }
+  `;
+
+  const POWER_SAVE_STYLE_TEXT = `
+    /* REQ-006 (A): Degrade heavy GPU backdrop-filter glass surfaces to solid native card fills on battery */
+    :root[data-agpa-battery-power-save="true"] .surface-glass,
+    :root[data-agpa-battery-power-save="true"] .surface-composer > .surface-composer-card,
+    :root[data-agpa-battery-power-save="true"] .agy-fastpick.surface-glass,
+    :root[data-agpa-battery-power-save="true"] .quick-input-widget.surface-glass,
+    :root[data-agpa-battery-power-save="true"] [class*="backdrop-blur"],
+    :root[data-agpa-battery-power-save="true"] .agpa-flow-live-banner,
+    :root[data-agpa-battery-power-save="true"] .agpa-gemini-first-load,
+    :root[data-agpa-battery-power-save="true"] .agpa-pet-install-backdrop {
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+    :root[data-agpa-battery-power-save="true"] body[data-agy-theme] .surface-glass,
+    :root[data-agpa-battery-power-save="true"] body[data-agy-theme] .surface-composer > .surface-composer-card,
+    :root[data-agpa-battery-power-save="true"] body[data-agy-theme] .agy-fastpick.surface-glass,
+    :root[data-agpa-battery-power-save="true"] body[data-agy-theme] .quick-input-widget.surface-glass {
+      background-color: var(--card, var(--background)) !important;
+    }
+    /* REQ-006 (B): Silence infinite decorative repaint animations on battery while keeping low-frequency 2.2Hz stepped liveness feedback */
+    @keyframes agpa-battery-dot-step {
+      0% {
+        background-color: currentColor;
+        transform: scale(1.06);
+      }
+      25% {
+        background-color: color-mix(in srgb, currentColor 52%, transparent);
+        transform: scale(0.92);
+      }
+      50% {
+        background-color: color-mix(in srgb, currentColor 22%, transparent);
+        transform: scale(0.76);
+      }
+      75% {
+        background-color: color-mix(in srgb, currentColor 22%, transparent);
+        transform: scale(0.76);
+      }
+      100% {
+        background-color: currentColor;
+        transform: scale(1.06);
+      }
+    }
+    @keyframes agpa-battery-caret-step {
+      0% {
+        stroke-opacity: 1;
+      }
+      50% {
+        stroke-opacity: 0.25;
+      }
+      100% {
+        stroke-opacity: 1;
+      }
+    }
+    @keyframes agpa-battery-ellipsis-step {
+      0% {
+        clip-path: inset(0 100% 0 0);
+      }
+      25% {
+        clip-path: inset(0 66.7% 0 0);
+      }
+      50% {
+        clip-path: inset(0 33.3% 0 0);
+      }
+      75% {
+        clip-path: inset(0 0 0 0);
+      }
+      100% {
+        clip-path: inset(0 100% 0 0);
+      }
+    }
+    :root[data-agpa-battery-power-save="true"] [data-agent-state-dot],
+    :root[data-agpa-battery-power-save="true"].no-animations [data-agent-state-dot] {
+      animation: agpa-battery-dot-step 1.8s steps(1, end) infinite !important;
+      will-change: auto !important;
+    }
+    :root[data-agpa-battery-power-save="true"] [data-testid="status-loading-spinner"] > [data-agent-state-dot]:nth-child(1) {
+      animation-delay: 0s !important;
+    }
+    :root[data-agpa-battery-power-save="true"] [data-testid="status-loading-spinner"] > [data-agent-state-dot]:nth-child(2) {
+      animation-delay: -1.35s !important;
+    }
+    :root[data-agpa-battery-power-save="true"] [data-testid="status-loading-spinner"] > [data-agent-state-dot]:nth-child(3) {
+      animation-delay: -0.45s !important;
+    }
+    :root[data-agpa-battery-power-save="true"] [data-testid="status-loading-spinner"] > [data-agent-state-dot]:nth-child(4) {
+      animation-delay: -0.9s !important;
+    }
+    :root[data-agpa-battery-power-save="true"] [data-agent-state-caret],
+    :root[data-agpa-battery-power-save="true"].no-animations [data-agent-state-caret] {
+      animation: agpa-battery-caret-step 1.4s steps(1, end) infinite !important;
+      will-change: auto !important;
+    }
+    :root[data-agpa-battery-power-save="true"] .animate-shimmer-text > .shimmer-text-mask,
+    :root[data-agpa-battery-power-save="true"] .animate-shimmer-text > .shimmer-text-mask > .shimmer-text-track,
+    :root[data-agpa-battery-power-save="true"] .animate-shimmer-text > .shimmer-text-mask > .shimmer-text-track > .shimmer-text-content {
+      display: contents !important;
+      animation: none !important;
+      -webkit-mask-image: none !important;
+      mask-image: none !important;
+      will-change: auto !important;
+    }
+    :root[data-agpa-battery-power-save="true"] .animate-shimmer-text::after {
+      content: "...";
+      display: inline-block;
+      margin-left: 0.08em;
+      letter-spacing: 0.04em;
+      vertical-align: baseline;
+      white-space: nowrap;
+      clip-path: inset(0 100% 0 0);
+      animation: agpa-battery-ellipsis-step 1.8s steps(1, end) infinite !important;
+      will-change: auto !important;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      :root[data-agpa-battery-power-save="true"] [data-agent-state-dot],
+      :root[data-agpa-battery-power-save="true"].no-animations [data-agent-state-dot],
+      :root[data-agpa-battery-power-save="true"] [data-agent-state-caret],
+      :root[data-agpa-battery-power-save="true"].no-animations [data-agent-state-caret],
+      :root[data-agpa-battery-power-save="true"] .animate-shimmer-text::after {
+        animation: none !important;
+      }
+      :root[data-agpa-battery-power-save="true"] .animate-shimmer-text::after {
+        clip-path: inset(0 0 0 0);
+      }
+    }
+    :root[data-agpa-battery-power-save="true"] .animate-pulse,
+    :root[data-agpa-battery-power-save="true"] .animate-pulse-strong,
+    :root[data-agpa-battery-power-save="true"] .animate-color-pulse,
+    :root[data-agpa-battery-power-save="true"] .animate-bg-color-pulse,
+    :root[data-agpa-battery-power-save="true"] .animate-unread-ping,
+    :root[data-agpa-battery-power-save="true"] .animate-nudge-bounce,
+    :root[data-agpa-battery-power-save="true"] .skeleton-shimmer,
+    :root[data-agpa-battery-power-save="true"] .agpa-flow-banner:not([data-tone="warn"])::after,
+    :root[data-agpa-battery-power-save="true"] .agpa-flow-live-banner::after,
+    :root[data-agpa-battery-power-save="true"] .agpa-teamwork-badge::after,
+    :root[data-agpa-battery-power-save="true"] .agpa-bg-task-badge::after {
+      animation: none !important;
+      will-change: auto !important;
     }
   `;
 
@@ -101,8 +260,11 @@
   const patchedCancelTargets = new Map();
   let lastSubmitGesture = { mode: "composer", altKey: false, at: 0 };
   let styleEl = null;
+  let powerSaveStyleEl = null;
+  let addedNoAnimationsClass = false;
   let snowObserver = null;
   let snowScanScheduled = false;
+  let localLocationScanScheduled = false;
   let revealedSnowBtn = null;
   let revealedSnowWrap = null;
   let recoveryObserver = null;
@@ -586,7 +748,16 @@
     patchedCancelTargets.clear();
   }
 
+  function isVoiceControlTarget(target) {
+    return Boolean(
+      target?.closest?.(
+        '[data-tooltip-id="input-send-button-record-tooltip"], [data-testid*="voice"], button[aria-label*="Record" i], button[aria-label*="录音"], button[aria-label*="錄音"]',
+      ),
+    );
+  }
+
   function isInComposerSubmitZone(target) {
+    if (isVoiceControlTarget(target)) return false;
     return Boolean(
       target?.closest?.(
         '.surface-composer, [data-testid="aux-pane-floating-composer"], [contenteditable="true"][role="combobox"]',
@@ -1224,6 +1395,43 @@
     };
   }
 
+  function isGlobalPowerSaveActive() {
+    return Boolean(powerSaveEnabled && powerState.onBattery && !destroyed);
+  }
+
+  function syncGlobalPowerSaveState() {
+    const active = isGlobalPowerSaveActive();
+    const root = document.documentElement;
+    if (root) {
+      if (active) {
+        if (root.getAttribute?.("data-agpa-battery-power-save") !== "true") {
+          root.setAttribute?.("data-agpa-battery-power-save", "true");
+        }
+        if (root.classList && !root.classList.contains("no-animations")) {
+          root.classList.add("no-animations");
+          addedNoAnimationsClass = true;
+        }
+      } else {
+        root.removeAttribute?.("data-agpa-battery-power-save");
+        if (addedNoAnimationsClass) {
+          root.classList?.remove("no-animations");
+          addedNoAnimationsClass = false;
+        }
+      }
+    }
+    if (active) {
+      if (!powerSaveStyleEl?.isConnected && document.head) {
+        powerSaveStyleEl = document.createElement("style");
+        powerSaveStyleEl.id = "agpa-battery-power-save-styles";
+        powerSaveStyleEl.textContent = POWER_SAVE_STYLE_TEXT;
+        document.head.append(powerSaveStyleEl);
+      }
+    } else if (powerSaveStyleEl) {
+      powerSaveStyleEl.remove?.();
+      powerSaveStyleEl = null;
+    }
+  }
+
   function setPowerState(next) {
     if (!next || typeof next !== "object") return;
     powerState = {
@@ -1233,6 +1441,7 @@
       source: String(next.source || powerState.source || "unknown"),
       platform: String(next.platform || powerState.platform || ""),
     };
+    syncGlobalPowerSaveState();
     syncSnowCanvasPowerAttrs();
     if (getSnowPowerMode() === "native") {
       flushPendingTimersToNative();
@@ -1278,6 +1487,186 @@
       if (enabled || powerSaveEnabled) scanSnowButtons();
       if (functionalEnabled) scanComposerQueueGuards();
     });
+  }
+
+  function normalizeMachineText(raw) {
+    return String(raw || "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function stripLeadingSeparator(text) {
+    return text.replace(/^[·•]\s*/, "").trim();
+  }
+
+  function detectCustomLocalMachineLabel() {
+    if (!document.body) return "";
+    const machineEl = queryAll(
+      document.body,
+      '[data-testid="project-header"][data-location-id="local"] [data-testid="project-header-machine"]',
+    )[0];
+    if (!machineEl) return "";
+    const text = stripLeadingSeparator(
+      normalizeMachineText(machineEl.textContent),
+    );
+    if (!text || LOCAL_MACHINE_LABEL_RE.test(text)) return "";
+    return text.toLowerCase();
+  }
+
+  function isLocalMachineText(raw, customLocalLabel) {
+    const text = normalizeMachineText(raw);
+    if (!text) return false;
+    if (LOCAL_MACHINE_LABEL_RE.test(text)) return true;
+    if (!customLocalLabel) return false;
+    return stripLeadingSeparator(text).toLowerCase() === customLocalLabel;
+  }
+
+  function isConversationSubtitleContainer(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const cls = typeof el.className === "string" ? el.className : "";
+    if (!cls.includes("text-muted-foreground")) return false;
+    if (
+      cls.includes("flex") &&
+      (cls.includes("w-full") || cls.includes("select-none"))
+    ) {
+      return true;
+    }
+    return Boolean(el.hasAttribute?.("data-agpa-local-subtitle-hidden"));
+  }
+
+  function scanLocalLocationLabels() {
+    if (!enabled || destroyed || !document.body) return;
+    const customLocalLabel = detectCustomLocalMachineLabel();
+
+    for (const header of queryAll(
+      document.body,
+      '[data-testid="project-header"]',
+    )) {
+      const locId = header.getAttribute?.("data-location-id");
+      if (locId) {
+        if (header.hasAttribute?.("data-agpa-local-project-header")) {
+          header.removeAttribute?.("data-agpa-local-project-header");
+        }
+        continue;
+      }
+      const machineEl = queryAll(
+        header,
+        '[data-testid="project-header-machine"]',
+      )[0];
+      if (
+        machineEl &&
+        isLocalMachineText(machineEl.textContent, customLocalLabel)
+      ) {
+        header.setAttribute?.("data-agpa-local-project-header", "true");
+      } else if (header.hasAttribute?.("data-agpa-local-project-header")) {
+        header.removeAttribute?.("data-agpa-local-project-header");
+      }
+    }
+
+    const activeHiddenNodes = new Set();
+    for (const row of queryAll(
+      document.body,
+      '[data-testid="conversation-row-sidebar"]',
+    )) {
+      const subtitles = queryAll(row, "span,div").filter(
+        isConversationSubtitleContainer,
+      );
+      for (const subtitle of subtitles) {
+        const children = subtitle.children ? [...subtitle.children] : [];
+        if (children.length === 0) {
+          if (isLocalMachineText(subtitle.textContent, customLocalLabel)) {
+            subtitle.setAttribute?.("data-agpa-local-subtitle-hidden", "true");
+            activeHiddenNodes.add(subtitle);
+          } else {
+            subtitle.removeAttribute?.("data-agpa-local-subtitle-hidden");
+          }
+          continue;
+        }
+
+        const hiddenChildIndices = new Set();
+        for (let i = 0; i < children.length; i++) {
+          const child = children[i];
+          if (isLocalMachineText(child.textContent, customLocalLabel)) {
+            hiddenChildIndices.add(i);
+            if (i > 0) {
+              const prevText = normalizeMachineText(
+                children[i - 1].textContent,
+              );
+              if (
+                SUBTITLE_SEPARATOR_RE.test(prevText) &&
+                !children[i - 1].querySelector?.("svg,img")
+              ) {
+                hiddenChildIndices.add(i - 1);
+              }
+            }
+          }
+        }
+
+        if (hiddenChildIndices.size === 0) {
+          subtitle.removeAttribute?.("data-agpa-local-subtitle-hidden");
+          for (const child of children) {
+            child.removeAttribute?.("data-agpa-local-machine-hidden");
+          }
+          continue;
+        }
+
+        let hasVisibleSibling = false;
+        for (let i = 0; i < children.length; i++) {
+          const child = children[i];
+          if (hiddenChildIndices.has(i)) {
+            child.setAttribute?.("data-agpa-local-machine-hidden", "true");
+            activeHiddenNodes.add(child);
+          } else {
+            child.removeAttribute?.("data-agpa-local-machine-hidden");
+            const txt = normalizeMachineText(child.textContent);
+            if (
+              (txt && !SUBTITLE_SEPARATOR_RE.test(txt)) ||
+              child.querySelector?.("svg,img")
+            ) {
+              hasVisibleSibling = true;
+            }
+          }
+        }
+
+        if (!hasVisibleSibling) {
+          subtitle.setAttribute?.("data-agpa-local-subtitle-hidden", "true");
+          activeHiddenNodes.add(subtitle);
+        } else {
+          subtitle.removeAttribute?.("data-agpa-local-subtitle-hidden");
+        }
+      }
+    }
+
+    for (const el of queryAll(
+      document.body,
+      "[data-agpa-local-machine-hidden],[data-agpa-local-subtitle-hidden]",
+    )) {
+      if (!activeHiddenNodes.has(el)) {
+        el.removeAttribute?.("data-agpa-local-machine-hidden");
+        el.removeAttribute?.("data-agpa-local-subtitle-hidden");
+      }
+    }
+  }
+
+  function scheduleLocalLocationScan() {
+    if (!enabled || destroyed || localLocationScanScheduled) return;
+    localLocationScanScheduled = true;
+    queueMicrotask(() => {
+      localLocationScanScheduled = false;
+      scanLocalLocationLabels();
+    });
+  }
+
+  function clearLocalLocationWorkaround() {
+    if (!document.body) return;
+    for (const el of queryAll(
+      document.body,
+      "[data-agpa-local-machine-hidden],[data-agpa-local-subtitle-hidden],[data-agpa-local-project-header]",
+    )) {
+      el.removeAttribute?.("data-agpa-local-machine-hidden");
+      el.removeAttribute?.("data-agpa-local-subtitle-hidden");
+      el.removeAttribute?.("data-agpa-local-project-header");
+    }
   }
 
   function dismissSnowButton() {
@@ -1666,16 +2055,31 @@
   function mountSnowObserver() {
     if (!document.body) return;
     scanSnowButtons();
+    if (enabled) scanLocalLocationLabels();
     if (snowObserver || typeof MutationObserver !== "function") return;
     snowObserver = new MutationObserver((records) => {
-      if (
-        globalThis.__AGPAAffectsRegion?.(
+      const hasNonEditorChange = records.some((r) => {
+        const el =
+          r.target?.nodeType === 1 ? r.target : r.target?.parentElement;
+        return !el?.closest?.('[contenteditable="true"], textarea, input');
+      });
+      if (!hasNonEditorChange) return;
+      const affects = globalThis.__AGPAAffectsRegion;
+      const affectsSnowOrComposer =
+        !affects ||
+        affects(
           records,
           "[data-testid=holiday-snow-overlay],[data-testid=holiday-snow-ridge-hit],canvas,[data-testid=composer]",
-        ) === false
-      )
-        return;
-      scheduleSnowScan();
+        ) !== false;
+      const affectsSidebar =
+        enabled &&
+        (!affects ||
+          affects(
+            records,
+            "[data-testid=conversation-row-sidebar],[data-testid=project-header],[role=navigation],aside,nav",
+          ) !== false);
+      if (affectsSnowOrComposer) scheduleSnowScan();
+      if (affectsSidebar) scheduleLocalLocationScan();
     });
     snowObserver.observe(document.body, {
       subtree: true,
@@ -1703,6 +2107,7 @@
       clearSnowWorkaround({
         disconnectObserver: !powerSaveEnabled && !functionalEnabled,
       });
+      clearLocalLocationWorkaround();
       unmountStyle();
     }
   }
@@ -1724,6 +2129,7 @@
     const flag = next !== false;
     if (flag === powerSaveEnabled) return;
     powerSaveEnabled = flag;
+    syncGlobalPowerSaveState();
     if (powerSaveEnabled) {
       mountSnowObserver();
       mountBatteryHint();
@@ -1758,6 +2164,7 @@
     setPowerState,
     recoverScroll,
     scanComposerQueueGuards,
+    scanLocalLocationLabels,
     status() {
       return {
         version: VERSION,
@@ -1766,6 +2173,8 @@
         powerSaveEnabled,
         patchedComposerGuards: patchedCancelTargets.size,
         styleInstalled: !!styleEl?.isConnected,
+        globalPowerSaveActive: isGlobalPowerSaveActive(),
+        powerSaveStyleInstalled: !!powerSaveStyleEl?.isConnected,
         powerState: { ...powerState },
         snowPowerMode: getSnowPowerMode(),
         rafHookInstalled,
@@ -1779,7 +2188,9 @@
       stopRecovery();
       restoreComposerQueueGuards();
       clearSnowWorkaround({ disconnectObserver: true });
+      clearLocalLocationWorkaround();
       uninstallSnowPowerSaver({ resumeNative: true });
+      syncGlobalPowerSaveState();
       batteryCleanup?.();
       batteryCleanup = null;
       unmountStyle();

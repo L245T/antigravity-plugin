@@ -13,7 +13,8 @@ const routedModelDbCache = new Map();
 const MAX_TRANSCRIPT_CACHE = 32;
 const MAX_ANALYTICS_CACHE = 400;
 const MAX_ROUTED_DB_CACHE = 64;
-const MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
+const MAX_FULL_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
+const MAX_TRANSCRIPT_BYTES = 160 * 1024 * 1024;
 const MAX_CONV_DB_BYTES = 256 * 1024 * 1024;
 const UUID_DIR_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -75,7 +76,7 @@ function pricingForModel(model) {
   if (m.includes('opus')) return { input: 15, cache: 1.5, output: 75 };
   if (m.includes('sonnet')) return { input: 3, cache: 0.3, output: 15 };
   if (m.includes('haiku')) return { input: 0.8, cache: 0.08, output: 4 };
-  if (m.includes('hydrogen') || m.includes('flash') || m.includes('lite')) return { input: 0.15, cache: 0.015, output: 0.6 };
+  if (m.includes('hydrogen') || m.includes('helium') || m.includes('flash') || m.includes('lite')) return { input: 0.15, cache: 0.015, output: 0.6 };
   if (m.includes('carbon') || m.includes('argon')) return { input: 0.5, cache: 0.05, output: 3 };
   return { input: 1.25, cache: 0.125, output: 10 };
 }
@@ -942,25 +943,46 @@ function parseTranscriptContent(content, options = {}) {
   };
 }
 
+function selectTranscriptFile(logsDir) {
+  const fullFile = path.join(logsDir, 'transcript_full.jsonl');
+  const normalFile = path.join(logsDir, 'transcript.jsonl');
+  let fullStat = null;
+  let normalStat = null;
+  try {
+    if (fs.existsSync(fullFile)) {
+      const st = fs.lstatSync(fullFile);
+      if (st.isFile() && !st.isSymbolicLink()) fullStat = st;
+    }
+  } catch {}
+  if (fullStat && fullStat.size <= MAX_FULL_TRANSCRIPT_BYTES) {
+    return { fileToRead: fullFile, fileStat: fullStat };
+  }
+  try {
+    if (fs.existsSync(normalFile)) {
+      const st = fs.lstatSync(normalFile);
+      if (st.isFile() && !st.isSymbolicLink()) normalStat = st;
+    }
+  } catch {}
+  // Long conversations can push transcript_full.jsonl past 32 MB while compact transcript.jsonl
+  // stays much smaller and preserves all API usage, step timings, speeds, and compactions.
+  if (normalStat && normalStat.size <= MAX_TRANSCRIPT_BYTES) {
+    return { fileToRead: normalFile, fileStat: normalStat };
+  }
+  if (fullStat && fullStat.size <= MAX_TRANSCRIPT_BYTES) {
+    return { fileToRead: fullFile, fileStat: fullStat };
+  }
+  return { fileToRead: null, fileStat: null };
+}
+
 function readTranscriptStats(conversationKey, options = {}) {
   const id = extractConversationId(conversationKey, options);
   if (!id) return null;
   const brainDir = getBrainDir(options);
   const logsDir = path.join(brainDir, id, '.system_generated', 'logs');
-  const fullFile = path.join(logsDir, 'transcript_full.jsonl');
-  const normalFile = path.join(logsDir, 'transcript.jsonl');
 
   try {
-    let fileToRead = null;
-    let fileStat = null;
-    if (fs.existsSync(fullFile)) {
-      fileToRead = fullFile;
-      fileStat = fs.statSync(fullFile);
-    } else if (fs.existsSync(normalFile)) {
-      fileToRead = normalFile;
-      fileStat = fs.statSync(normalFile);
-    }
-    if (!fileToRead || !fileStat.isFile() || fileStat.size > MAX_TRANSCRIPT_BYTES) return null;
+    const { fileToRead, fileStat } = selectTranscriptFile(logsDir);
+    if (!fileToRead || !fileStat) return null;
     const routedInfo = readRoutedModelsForConversation(id, options);
     const stamp = `${fileStat.mtimeMs}:${fileStat.ctimeMs}:${fileStat.size}:${fileStat.ino}|${routedInfo.stamp}`;
     const cached = lruGet(transcriptCache, fileToRead);

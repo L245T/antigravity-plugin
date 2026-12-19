@@ -1,0 +1,193 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 540" width="1240" height="540" role="img" aria-label="Antigravity Plugin 2.0 零侵入双进程架构与受控交互拓扑">
+  <defs>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; }
+      @keyframes flowRight {
+        from { stroke-dashoffset: 24; }
+        to { stroke-dashoffset: 0; }
+      }
+      @keyframes flowLeft {
+        from { stroke-dashoffset: 0; }
+        to { stroke-dashoffset: 24; }
+      }
+      @keyframes pulseSafe {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
+      .flow-r { animation: flowRight 1.8s linear infinite; }
+      .flow-l { animation: flowLeft 1.8s linear infinite; }
+      .pulse-safe { animation: pulseSafe 2.4s ease-in-out infinite; }
+    </style>
+
+    <path id="pHttps" d="M 218,242 L 268,242"/>
+    <path id="pMain" d="M 920,148 L 562,148"/>
+    <path id="pCdp" d="M 562,238 L 920,238"/>
+    <path id="pPet" d="M 920,328 L 562,328"/>
+    <path id="pRule" d="M 920,404 L 562,404"/>
+  </defs>
+
+  <!-- Outer Card -->
+  <rect x="6" y="6" width="1228" height="528" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="26" y="42" font-size="17" font-weight="700" fill="#0f172a">Zero-Intrusive Dual-Process Architecture & Trust Boundary</text>
+  <rect x="892" y="22" width="322" height="28" rx="14" fill="#f0fdf4" stroke="#86efac" stroke-width="1"/>
+  <circle cx="910" cy="36" r="4" fill="#16a34a" class="pulse-safe"/>
+  <text x="1058" y="40" text-anchor="middle" font-size="11.5" font-weight="600" fill="#15803d">Read-only app.asar · Zero Traffic Proxy · 100% Local Loopback</text>
+  <line x1="24" y1="62" x2="1216" y2="62" stroke="#e9eff7" stroke-width="1"/>
+
+  <!-- Zone 1: Official Cloud -->
+  <rect x="24" y="78" width="192" height="360" rx="14" fill="#f0fdf4" stroke="#86efac" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <text x="38" y="101" font-size="12" font-weight="700" fill="#15803d">Official Cloud</text>
+
+  <rect x="36" y="116" width="168" height="176" rx="10" fill="#ffffff" stroke="#86efac" stroke-width="1"/>
+  <text x="48" y="142" font-size="13" font-weight="700" fill="#0f172a">Google Cloud Services</text>
+  <text x="48" y="168" font-size="11.5" fill="#475569">• Account Sign-in & OAuth</text>
+  <text x="48" y="190" font-size="11.5" fill="#475569">• Official Quota Verification</text>
+  <text x="48" y="212" font-size="11.5" fill="#475569">• LLM Inference & Tool APIs</text>
+  <text x="48" y="234" font-size="11.5" fill="#475569">• Gemini / Flow Web Sessions</text>
+  <rect x="48" y="252" width="144" height="26" rx="6" fill="#dcfce7"/>
+  <text x="120" y="269" text-anchor="middle" font-size="11" font-weight="600" fill="#15803d">Zero-Proxy Local Sidecar</text>
+
+  <text x="38" y="330" font-size="11" fill="#475569">All app requests go directly</text>
+  <text x="38" y="349" font-size="11" fill="#475569">over TLS with zero proxy</text>
+  <text x="38" y="368" font-size="11" fill="#475569">or third-party relay.</text>
+
+  <!-- Edge 1: HTTPS Direct (animated pulse) -->
+  <text x="243" y="228" text-anchor="middle" font-size="10.5" font-weight="700" fill="#15803d">HTTPS</text>
+  <line x1="220" y1="242" x2="266" y2="242" stroke="#16a34a" stroke-width="2" stroke-dasharray="5 3" class="flow-r"/>
+  <polyline points="227,236 220,242 227,248" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="259,236 266,242 259,248" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle r="3.4" fill="#22c55e">
+    <animateMotion dur="2s" repeatCount="indefinite" path="M 222,242 L 264,242"/>
+  </circle>
+  <text x="243" y="262" text-anchor="middle" font-size="10.5" fill="#64748b">Direct TLS</text>
+
+  <!-- Zone 2: Official Electron Client -->
+  <rect x="270" y="78" width="292" height="360" rx="14" fill="#f0fdf4" stroke="#86efac" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <text x="284" y="101" font-size="12" font-weight="700" fill="#15803d">Official Electron App</text>
+  <rect x="484" y="86" width="66" height="20" rx="6" fill="#dcfce7"/>
+  <text x="517" y="100" text-anchor="middle" font-size="10.5" font-weight="600" fill="#15803d">Intact Sig</text>
+
+  <rect x="282" y="114" width="268" height="72" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="294" y="137" font-size="12.5" font-weight="600" fill="#0f172a">Main Process (Node)</text>
+  <rect x="476" y="123" width="64" height="19" rx="5" fill="#dcfce7"/>
+  <text x="508" y="136" text-anchor="middle" font-size="10" font-weight="600" fill="#15803d">Read-only</text>
+  <text x="294" y="158" font-size="11" fill="#475569">Official package & signature 100% intact</text>
+  <text x="294" y="175" font-size="11" fill="#64748b">Windows / Dock / Tray · Credentials & DB</text>
+
+  <rect x="282" y="198" width="268" height="80" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="294" y="221" font-size="12.5" font-weight="600" fill="#0f172a">Renderer (Chromium)</text>
+  <rect x="476" y="207" width="64" height="19" rx="5" fill="#dbeafe"/>
+  <text x="508" y="220" text-anchor="middle" font-size="10" font-weight="600" fill="#1d4ed8">Reversible</text>
+  <text x="294" y="242" font-size="11" fill="#475569">Main UI · Live tok/s · Reversible 8-Locale i18n</text>
+  <text x="294" y="260" font-size="11" fill="#64748b">Sandboxed Gemini / Agent & Flow Views</text>
+
+  <rect x="282" y="290" width="268" height="66" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="294" y="313" font-size="12.5" font-weight="600" fill="#0f172a">Local Sessions & Telemetry</text>
+  <rect x="476" y="299" width="64" height="19" rx="5" fill="#ede9fe"/>
+  <text x="508" y="312" text-anchor="middle" font-size="10" font-weight="600" fill="#6d28d9">Read-Only</text>
+  <text x="294" y="335" font-size="11" fill="#475569">Transcripts / 53-wk Usage / Live Agent State</text>
+
+  <rect x="282" y="368" width="268" height="58" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="294" y="391" font-size="12.5" font-weight="600" fill="#0f172a">Official Rules (GEMINI.md)</text>
+  <rect x="476" y="377" width="64" height="19" rx="5" fill="#fef3c7"/>
+  <text x="508" y="390" text-anchor="middle" font-size="10" font-weight="600" fill="#b45309">Open Config</text>
+  <text x="294" y="412" font-size="11" fill="#64748b">Read natively by official language_server</text>
+
+  <!-- Zone 3: Electron Standard Local Interfaces -->
+  <rect x="580" y="78" width="322" height="360" rx="14" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.4"/>
+  <text x="594" y="101" font-size="12" font-weight="700" fill="#0f172a">Controlled Local Interfaces</text>
+  <rect x="822" y="86" width="68" height="20" rx="6" fill="#f1f5f9" stroke="#dbe4f0" stroke-width="0.8"/>
+  <text x="856" y="100" text-anchor="middle" font-size="10" font-weight="600" fill="#475569" class="mono">127.0.0.1</text>
+
+  <!-- Animated connector lines + traveling pulses -->
+  <line x1="562" y1="150" x2="592" y2="150" stroke="#3186FF" stroke-width="1.8" stroke-dasharray="4 3" class="flow-l"/>
+  <line x1="890" y1="150" x2="920" y2="150" stroke="#3186FF" stroke-width="1.8" stroke-dasharray="4 3" class="flow-l"/>
+  <circle r="2.8" fill="#3186FF"><animateMotion dur="2.4s" repeatCount="indefinite" path="M 920,150 L 890,150"/></circle>
+  <circle r="2.8" fill="#3186FF"><animateMotion dur="2.4s" begin="-1.2s" repeatCount="indefinite" path="M 592,150 L 562,150"/></circle>
+
+  <line x1="562" y1="238" x2="592" y2="238" stroke="#3186FF" stroke-width="1.8" stroke-dasharray="4 3" class="flow-r"/>
+  <line x1="890" y1="238" x2="920" y2="238" stroke="#3186FF" stroke-width="1.8" stroke-dasharray="4 3" class="flow-r"/>
+  <circle r="2.8" fill="#3186FF"><animateMotion dur="1.9s" repeatCount="indefinite" path="M 562,238 L 592,238"/></circle>
+  <circle r="2.8" fill="#3186FF"><animateMotion dur="1.9s" begin="-0.95s" repeatCount="indefinite" path="M 890,238 L 920,238"/></circle>
+
+  <line x1="562" y1="323" x2="592" y2="323" stroke="#8B5CF6" stroke-width="1.8" stroke-dasharray="4 3" class="flow-r"/>
+  <line x1="890" y1="323" x2="920" y2="323" stroke="#8B5CF6" stroke-width="1.8" stroke-dasharray="4 3" class="flow-r"/>
+  <circle r="2.8" fill="#8B5CF6"><animateMotion dur="2.1s" repeatCount="indefinite" path="M 562,323 L 592,323"/></circle>
+  <circle r="2.8" fill="#8B5CF6"><animateMotion dur="2.1s" begin="-1.05s" repeatCount="indefinite" path="M 890,323 L 920,323"/></circle>
+
+  <line x1="562" y1="397" x2="592" y2="397" stroke="#d97706" stroke-width="1.8" stroke-dasharray="4 3" class="flow-l"/>
+  <line x1="890" y1="397" x2="920" y2="397" stroke="#d97706" stroke-width="1.8" stroke-dasharray="4 3" class="flow-l"/>
+  <circle r="2.8" fill="#f59e0b"><animateMotion dur="2.6s" repeatCount="indefinite" path="M 920,397 L 890,397"/></circle>
+  <circle r="2.8" fill="#f59e0b"><animateMotion dur="2.6s" begin="-1.3s" repeatCount="indefinite" path="M 592,397 L 562,397"/></circle>
+
+  <!-- Interface boxes -->
+  <rect x="592" y="114" width="298" height="72" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.1"/>
+  <text x="604" y="137" font-size="12" font-weight="600" fill="#1d4ed8">◀ Ephemeral Node Inspector</text>
+  <rect x="832" y="123" width="48" height="19" rx="5" fill="#ffffff" stroke="#93c5fd" stroke-width="0.8"/>
+  <text x="856" y="136" text-anchor="middle" font-size="10" font-weight="600" fill="#475569" class="mono">Main</text>
+  <text x="604" y="158" font-size="11" fill="#475569">--inspect=127.0.0.1:0 closed right after attach</text>
+  <text x="604" y="175" font-size="11" fill="#64748b">Enum JSON only for Dock & Tray icon sync</text>
+
+  <rect x="592" y="198" width="298" height="80" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.1"/>
+  <text x="604" y="221" font-size="12" font-weight="600" fill="#1d4ed8">◀▶ Chromium CDP WebSocket</text>
+  <rect x="806" y="207" width="74" height="19" rx="5" fill="#ffffff" stroke="#93c5fd" stroke-width="0.8"/>
+  <text x="843" y="220" text-anchor="middle" font-size="10" font-weight="600" fill="#475569" class="mono">Renderer</text>
+  <text x="604" y="242" font-size="11" fill="#475569">Allowlisted bindings + Hot-reload handoff</text>
+  <text x="604" y="260" font-size="11" fill="#64748b">Zero-Privilege WebView / iframe Isolation</text>
+
+  <rect x="592" y="290" width="298" height="66" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.1"/>
+  <text x="604" y="313" font-size="12" font-weight="600" fill="#6d28d9">▶ Local State IPC / MCP</text>
+  <rect x="814" y="299" width="66" height="19" rx="5" fill="#ffffff" stroke="#c4b5fd" stroke-width="0.8"/>
+  <text x="847" y="312" text-anchor="middle" font-size="10" font-weight="600" fill="#475569" class="mono">Local</text>
+  <text x="604" y="335" font-size="11" fill="#475569">Drives Pet state, orbiters & local MCP servers</text>
+
+  <rect x="592" y="368" width="298" height="58" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.1"/>
+  <text x="604" y="391" font-size="12" font-weight="600" fill="#b45309">◀ Atomic Marker Sync</text>
+  <rect x="794" y="377" width="86" height="19" rx="5" fill="#ffffff" stroke="#fcd34d" stroke-width="0.8"/>
+  <text x="837" y="390" text-anchor="middle" font-size="10" font-weight="600" fill="#475569" class="mono">tmp+rename</text>
+  <text x="604" y="412" font-size="11" fill="#475569">Only &lt;!-- agpa --&gt; block; stripped on disable</text>
+
+  <!-- Zone 4: Plugin Companion Ecosystem -->
+  <rect x="920" y="78" width="296" height="360" rx="14" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <text x="934" y="101" font-size="12" font-weight="700" fill="#1d4ed8">Standalone Companion Runtime</text>
+  <rect x="1138" y="86" width="66" height="20" rx="6" fill="#dbeafe"/>
+  <text x="1171" y="100" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1d4ed8">1-Click Off</text>
+
+  <rect x="932" y="114" width="272" height="72" rx="10" fill="#ffffff" stroke="#93c5fd" stroke-width="1"/>
+  <text x="944" y="137" font-size="12.5" font-weight="600" fill="#0f172a">1. Companion Daemon & Hot Reload</text>
+  <text x="944" y="158" font-size="11" fill="#475569">Runs via ELECTRON_RUN_AS_NODE=1</text>
+  <text x="944" y="175" font-size="11" fill="#64748b">Preserves Gemini views · Auto cache pruning</text>
+
+  <rect x="932" y="198" width="272" height="80" rx="10" fill="#ffffff" stroke="#93c5fd" stroke-width="1"/>
+  <text x="944" y="221" font-size="12.5" font-weight="600" fill="#0f172a">2. 8-Locale i18n & Thought Translate</text>
+  <text x="944" y="242" font-size="11" fill="#475569">WeakMap originals for lossless restore</text>
+  <text x="944" y="260" font-size="11" fill="#64748b">Rate-limited Google Translate · Zero LLM quota</text>
+
+  <rect x="932" y="290" width="272" height="66" rx="10" fill="#ffffff" stroke="#c4b5fd" stroke-width="1"/>
+  <text x="944" y="313" font-size="12.5" font-weight="600" fill="#0f172a">3. Native 3D/2D Desktop Pet Process</text>
+  <text x="944" y="335" font-size="11" fill="#475569">Metal / D3D11 / GLES3 out-of-process render</text>
+
+  <rect x="932" y="368" width="272" height="58" rx="10" fill="#ffffff" stroke="#93c5fd" stroke-width="1"/>
+  <text x="944" y="391" font-size="12.5" font-weight="600" fill="#0f172a">4. Local MCP Tool Extensions</text>
+  <text x="944" y="412" font-size="11" fill="#475569">Computer Use · External Browser · Google Flow</text>
+
+  <!-- Bottom Compliance Strip -->
+  <rect x="24" y="454" width="286" height="62" rx="10" fill="#fef2f2" stroke="#fecaca" stroke-width="1"/>
+  <text x="38" y="478" font-size="12.5" font-weight="700" fill="#dc2626">✕ Read-only app.asar</text>
+  <text x="38" y="499" font-size="11" fill="#475569">Official package & OS signature 100% intact</text>
+
+  <rect x="326" y="454" width="286" height="62" rx="10" fill="#fef2f2" stroke="#fecaca" stroke-width="1"/>
+  <text x="340" y="478" font-size="12.5" font-weight="700" fill="#dc2626">✕ Electron Fuses Intact</text>
+  <text x="340" y="499" font-size="11" fill="#475569">Never alters fuses or proxies API traffic</text>
+
+  <rect x="628" y="454" width="286" height="62" rx="10" fill="#fef2f2" stroke="#fecaca" stroke-width="1"/>
+  <text x="642" y="478" font-size="12.5" font-weight="700" fill="#dc2626">✕ Zero Data Exfiltration</text>
+  <text x="642" y="499" font-size="11" fill="#475569">Never reads credentials, cookies, or chat logs</text>
+
+  <rect x="930" y="454" width="286" height="62" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1"/>
+  <text x="944" y="478" font-size="12.5" font-weight="700" fill="#15803d">✓ Sandboxed & Reversible</text>
+  <text x="944" y="499" font-size="11" fill="#475569">Pause/restore anytime; disable restores stock</text>
+</svg>

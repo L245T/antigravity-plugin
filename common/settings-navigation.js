@@ -1,7 +1,7 @@
 /* Small, reversible additions to the native Settings navigation. */
 (() => {
  'use strict';
- const VERSION = '1.3.12';
+ const VERSION = '1.3.14';
  if (globalThis.__AGSettingsNavigation?.version === VERSION) return;
  globalThis.__AGSettingsNavigation?.destroy();
  const i18n = globalThis.__AGPAI18n;
@@ -13,6 +13,8 @@
   App: 'M4 4h16v12H4zM8 20h8M12 16v4',
   Appearance: 'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7 1.6 1.6 0 0 1 1-2.8h2a4 4 0 0 0 4-4C21 6 17 3 12 3ZM7 10h.01M10 6h.01M15 6h.01M18 10h.01',
   Notifications: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',
+  Voice: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM19 10v2a7 7 0 0 1-14 0v-2M12 19v3',
+  Import: 'M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
   Browser: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c5 5 5 15 0 20-5-5-5-15 0-20Z',
   Models: 'm12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z',
   Conversations: 'M21 11a8 8 0 0 1-8 8H7l-5 3 2-6a8 8 0 1 1 17-5Z',
@@ -42,7 +44,17 @@
  }
  const pages = new Map(), navigations = new Map();
  const definitions = [['plugin','Plugin','plugin'],['computer','Computer use','computer'],['pet','Desktop pet','pet'],['browser','External browser','browser']];
- let active = false, host, dialog, nativeFrame, projectButton, scheduled = false, stopped = false;
+ let active = false, host, dialog, nativeFrame, projectButton, scheduled = false, scheduleTimer = null, scheduleBurst = 0, scheduleBurstAt = 0, stopped = false;
+ function setHidden(el, hidden) {
+  if (!el) return;
+  const next = Boolean(hidden);
+  if (el.hidden !== next) el.hidden = next;
+ }
+ function setAttr(el, name, value) {
+  if (!el) return;
+  const str = String(value);
+  if (el.getAttribute(name) !== str) el.setAttribute(name, str);
+ }
  let pendingRestorePage = typeof globalThis.__AGPA_RELOAD_SETTINGS_PAGE__ === 'string' ? globalThis.__AGPA_RELOAD_SETTINGS_PAGE__ : null;
  delete globalThis.__AGPA_RELOAD_SETTINGS_PAGE__;
  let browserSection, browserVisible = false;
@@ -101,14 +113,14 @@
   const key = value === true ? 'computer' : value;
   if(key==='browser' && browserSection?.isConnected){dialog.querySelector('[data-testid=settings-nav-item-Browser]')?.click();return;}
   active = pages.get(key)?.isConnected ? key : false;
-  for (const [id,page] of pages) page.hidden = active !== id;
+  for (const [id,page] of pages) setHidden(page, active !== id);
   if (nativeFrame) {
    nativeFrame.toggleAttribute('data-agpa-native-settings-hidden', !!active);
    nativeFrame.scrollTop = 0;
    try { nativeFrame.dispatchEvent(new Event('scroll')); } catch {}
   }
   dialog?.toggleAttribute('data-agpa-cu-active', !!active);
-  for (const [id,nav] of navigations) nav.setAttribute('aria-current', active === id ? 'page' : 'false');
+  for (const [id,nav] of navigations) setAttr(nav, 'aria-current', active === id ? 'page' : 'false');
   notifyPage();
  }
  function projectVisual(project,appearance,signature) {
@@ -138,9 +150,18 @@
   const visual=projectVisual(project,appearance,signature);visual.setAttribute('data-agpa-project-folder-icon','');
   previous?previous.replaceWith(visual):native.parentElement.append(visual);
  }
+ function navLabel(button) {
+  if (!button) return '';
+  const span = button.querySelector(':scope > span:not([data-agpa-settings-icon]):not([aria-hidden="true"]):not(.google-symbols)');
+  return (span?.textContent ?? button.textContent ?? '').trim();
+ }
+ function hasNativeIcon(button) {
+  return !!button?.querySelector(':scope > svg:not([data-agpa-settings-icon]),:scope > [data-icon],:scope > .google-symbols,:scope > span[aria-hidden="true"]:not([data-agpa-settings-icon])');
+ }
  function apply() {
   if (stopped) return;
-  const app = document.querySelector('[data-testid=settings-nav-item-App]');
+  const app = document.querySelector('[data-testid=settings-nav-item-App]') ||
+   document.querySelector('[data-testid=settings-nav-item-General]');
   const nextDialog = app?.closest('[role=dialog]');
   if (!nextDialog) {if (active || browserVisible) setActive(false); return;}
   dialog = nextDialog;
@@ -149,11 +170,11 @@
    if (key === 'Account') continue;
    if (paths[key]) {
     const added = button.querySelector('[data-agpa-settings-icon]');
-    if (button.querySelector(':scope > svg:not([data-agpa-settings-icon]),:scope > [data-icon]')) added?.remove();
+    if (hasNativeIcon(button)) added?.remove();
     else if (!added) button.prepend(icon(key));
     continue;
    }
-   const project = globalThis.__AGProjectPresentation?.byName(button.querySelector(':scope > span:not([data-agpa-settings-icon])')?.textContent || key);
+   const project = globalThis.__AGProjectPresentation?.byName(navLabel(button) || key);
    const appearance = project && projectStyles.projects?.[project.id];
    const signature = JSON.stringify([project?.id, project?.remote, appearance]);
    const previous = button.querySelector('[data-agpa-settings-icon]');
@@ -163,10 +184,10 @@
   }
   decorateProjectFolder();
   const browserNav = dialog.querySelector('[data-testid=settings-nav-item-Browser]');
-  const browserLabel = browserNav?.querySelector(':scope > span:not([data-agpa-settings-icon])')?.textContent.trim();
+  const browserLabel = navLabel(browserNav);
   const browserAnchor = browserNav && (dialog.querySelector('[data-testid=builtin-browser-download-dir-row],[data-testid=clear-browser-history-button]') ||
-   [...dialog.querySelectorAll('div.p-6 h2')].find(title => title.textContent.trim() === browserLabel));
-  mountBrowserSection(browserAnchor?.closest('div.p-6'));
+   [...dialog.querySelectorAll('div.p-6 h2,div.p-4 h2')].find(title => title.textContent.trim() === browserLabel));
+  mountBrowserSection(browserAnchor?.closest('div.p-6,div.p-4'));
   let anchor = app.parentElement;
   for (const [key,labelKey,iconKey] of definitions) {
    let navigation = navigations.get(key);
@@ -178,7 +199,7 @@
     i18n.set(navigation,labelKey,{},'title');navigation.append(icon(iconKey),label);navigation.addEventListener('click',()=>setActive(key));wrapper.append(navigation);anchor.after(wrapper);navigations.set(key,navigation);
    }
    anchor = navigation.parentElement;
-   if (key === 'browser') anchor.hidden = !!browserSection;
+   if (key === 'browser') setHidden(anchor, !!browserSection);
   }
   const heading = [...dialog.querySelectorAll('h2')].find(h => h.closest('div.p-6'));
   const frame = dialog.querySelector('[data-testid=settings-main-scroller]') ||
@@ -205,17 +226,29 @@
   });
   if (projectHeading) {
    const parent = projectHeading.parentElement, group = parent.nextElementSibling;
-   projectHeading.setAttribute('data-agpa-projects-heading', ''); group.setAttribute('data-agpa-projects-group', ''); group.setAttribute('data-collapsed', String(collapsed));
+   setAttr(projectHeading, 'data-agpa-projects-heading', ''); setAttr(group, 'data-agpa-projects-group', ''); setAttr(group, 'data-collapsed', String(collapsed));
    if (!projectButton?.isConnected || projectButton.parentElement !== parent) {
     projectButton?.remove(); projectButton = document.createElement('button'); projectButton.type = 'button'; projectButton.dataset.agpaProjectsToggle = '';
     const label = document.createElement('span'); i18n.set(label, 'Projects'); projectButton.append(icon('folder'), label, icon('chevron'));
     projectButton.addEventListener('click', () => {collapsed = !collapsed; try {localStorage.setItem('agpa.settings.projectsCollapsed', String(collapsed));} catch {} apply();}); parent.append(projectButton);
    }
-   group.id ||= 'agpa-settings-project-list';projectButton.setAttribute('aria-controls', group.id);
-   projectButton.setAttribute('aria-expanded', String(!collapsed));
+   group.id ||= 'agpa-settings-project-list';setAttr(projectButton, 'aria-controls', group.id);
+   setAttr(projectButton, 'aria-expanded', String(!collapsed));
+  }
+  observer?.takeRecords?.();
+ }
+ function runApply() {scheduled = false; scheduleTimer = null; if (!stopped) apply();}
+ function schedule() {
+  if (scheduled || scheduleTimer || stopped) return;
+  const now = Date.now();
+  if (now - scheduleBurstAt > 16) {scheduleBurst = 0; scheduleBurstAt = now;}
+  scheduleBurst++;
+  if (scheduleBurst <= 4 && typeof queueMicrotask === 'function') {
+   scheduled = true; queueMicrotask(runApply);
+  } else {
+   scheduleTimer = setTimeout(runApply, scheduleBurst > 24 ? 120 : 16);
   }
  }
- function schedule() {if (scheduled || stopped) return; scheduled = true; queueMicrotask(() => {scheduled = false; apply();});}
  function onClick(event) {if (event.target.closest('[data-testid^=settings-nav-item-]')) setActive(false);}
  document.addEventListener('click', onClick, true);
  window.addEventListener('agpa:project-presentation',schedule);
@@ -228,6 +261,6 @@
  globalThis.__AGSettingsNavigation = {version: VERSION, getPage(key='computer') {if(key==='browser' && browserSection?.isConnected)return browserSection;return pages.get(key)?.isConnected ? pages.get(key).firstElementChild : null;}, isOpen: (key='computer') => active === key || (key==='browser' && browserIsVisible()),
   setProjectStyles(next) {projectStyles = next || {projects:{}};schedule();},
   open(key='computer') {apply(); setActive(key);}, icon,
-  destroy() {stopped = true; observer.disconnect(); browserSection?.remove();browserSection=null;setActive(false); document.removeEventListener('click', onClick, true);window.removeEventListener('agpa:project-presentation',schedule); for(const page of pages.values())page.remove();for(const navigation of navigations.values())navigation.parentElement?.remove(); projectButton?.remove(); for (const e of document.querySelectorAll('[data-agpa-project-folder-native]')) e.removeAttribute('data-agpa-project-folder-native'); for (const e of document.querySelectorAll('[data-agpa-settings-icon]')) e.remove(); for (const e of document.querySelectorAll('[data-agpa-projects-heading],[data-agpa-projects-group]')) {e.removeAttribute('data-agpa-projects-heading');e.removeAttribute('data-agpa-projects-group');e.removeAttribute('data-collapsed');} style.remove(); delete globalThis.__AGSettingsNavigation;}};
+  destroy() {stopped = true; if (scheduleTimer) {clearTimeout(scheduleTimer); scheduleTimer = null;} observer.disconnect(); browserSection?.remove();browserSection=null;setActive(false); document.removeEventListener('click', onClick, true);window.removeEventListener('agpa:project-presentation',schedule); for(const page of pages.values())page.remove();for(const navigation of navigations.values())navigation.parentElement?.remove(); projectButton?.remove(); for (const e of document.querySelectorAll('[data-agpa-project-folder-native]')) e.removeAttribute('data-agpa-project-folder-native'); for (const e of document.querySelectorAll('[data-agpa-settings-icon]')) e.remove(); for (const e of document.querySelectorAll('[data-agpa-projects-heading],[data-agpa-projects-group]')) {e.removeAttribute('data-agpa-projects-heading');e.removeAttribute('data-agpa-projects-group');e.removeAttribute('data-collapsed');} style.remove(); delete globalThis.__AGSettingsNavigation;}};
  schedule();
 })();

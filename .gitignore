@@ -62,6 +62,9 @@ native/pet/pet-dist/
 native/pet/pet-macos/antigravity-pet-*
 native/pet/pet-linux/antigravity-pet-*
 native/pet/pet-windows/build-*/
+native/launcher-windows/payload.zip
+native/launcher-windows/version.txt
+native/launcher-windows/*.syso
 
 # Local browser verification artifacts.
 .playwright-cli/

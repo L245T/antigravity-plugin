@@ -1,46 +1,46 @@
 <p align="center">
-  <a href="../BROWSER_USE.md">简体中文</a> · <strong>English</strong> · <a href="../zh-TW/BROWSER_USE.md">繁體中文</a>
+  <a href="../BROWSER_USE.md">简体中文</a> · <strong>English</strong> · <a href="../zh-TW/BROWSER_USE.md">繁體中文</a> · <a href="../ja/BROWSER_USE.md">日本語</a> · <a href="../ko/BROWSER_USE.md">한국어</a> · <a href="../es/BROWSER_USE.md">Español</a> · <a href="../fr/BROWSER_USE.md">Français</a> · <a href="../de/BROWSER_USE.md">Deutsch</a>
 </p>
 
-# 🌐 External browser
+# External Browser
 
-Use your Chromium browser and existing logins with the official Chrome DevTools MCP tools. No extension or manual package installation is required. For the integrated browser and other native backends, use Antigravity’s [Browser settings](https://antigravity.google/docs/browser).
+Connect Antigravity directly to your regular Chromium browser and its existing logins using Google's official Chrome DevTools MCP server — no browser extension or manual package installation needed. For the built-in browser or other native backends, see Antigravity's official [browser docs](https://antigravity.google/docs/browser).
 
-## 🔌 Connect
+## Connection Steps
 
-1. Open **Settings → Browser → External browser** and enable it.
-2. Choose your browser. On Windows, copy the address shown in Settings, paste it into your browser’s address bar, and open **Remote debugging**. On Linux, click **Connect browser** to open the browser’s settings page.
-3. Enable **Allow remote debugging**. On Windows, return to Antigravity and click **Connect browser** once the button appears. Approve the browser’s connection prompt. With multiple profiles, windows or installed web apps (PWAs), the request may appear in another window; check each of them. Settings updates automatically.
+1. Open **Settings → Browser → External browser** and turn the switch on.
+2. Select the browser you want to connect:
+   - **macOS / Linux**: Click **Connect browser** to open your browser's remote debugging settings page directly.
+   - **Windows**: Copy the address shown on the settings page, paste it into your browser's address bar, and open the **Remote debugging** settings page.
+3. Enable **Allow remote debugging** in the browser. On Windows, return to Antigravity and click **Connect browser**. Approve the authorization prompt shown by your browser. If you have multiple profiles, windows, or PWAs open, the prompt may appear in another window — check each one. Once connected, the settings page updates automatically.
 
-Once connected, ask Antigravity to use your connected browser. It can navigate, click, fill forms, inspect page structure, take screenshots and investigate console/network issues using the upstream tools. Browser authorization applies to the connected instance rather than separately shared tabs.
+You can then ask Antigravity in any conversation to navigate pages, click elements, fill forms, inspect the DOM, take screenshots, or examine console logs and network requests in your connected browser. Authorization applies to the connected browser instance, not individual tabs.
 
-The first connection can take longer while the official component initializes existing tabs; a moving indicator remains visible. If the prompt is dismissed, click **Connect browser** again. If no permission setting appears, update the browser; Chromium variants differ in their remote-debugging support. Custom profile locations are not currently auto-discovered. The plugin never restarts your browser, changes its preferences, copies your profile or exposes a debugging listener on your behalf.
+The first connection may take a moment while the official component initializes the active tabs; the UI displays a progress indicator in the meantime. If you accidentally dismiss the browser prompt, click **Connect browser** again. If the remote debugging toggle is missing in your browser, update the browser first (support varies across Chromium derivatives). Custom user-data directories are not scanned automatically yet. The plugin never restarts your browser, edits browser preferences, copies your profile, or exposes a debugging port silently in the background.
 
-Chrome and Edge on Windows can launch or switch profiles without opening a browser-internal URL passed by an external app. The copy-and-paste step opens the page in the browser window you choose.
+## Controls
 
-## ⚙️ Controls
+- **Browser**: Switch the target browser; automatically shuts down the previous tool session.
+- **Enable / Disable**: Disabling terminates the tool process, removes its dedicated MCP entry, and collapses the page back to the toggle.
 
-- **Browser:** changes the connection target and closes the previous tool session.
-- **Enabled/Disabled:** closes the tool process and removes its MCP entry when disabled. Only the enable switch remains visible.
+Your chosen browser is remembered locally. Existing remote debugging approval is reused whenever the browser permits it; the browser may prompt again when required. Antigravity's native MCP tool-approval rules apply as usual. External browser tools are exposed only to the native Antigravity agent and never to embedded Gemini web pages.
 
-The selected browser is remembered locally. Existing remote-debugging permission is reused when the browser allows it; the browser may request connection approval again. Antigravity’s ordinary MCP tool permissions still apply. Tools are available to the native Antigravity agent, not the embedded Gemini website.
+### Browser Automation Banner
 
-### Browser control indicator
+The "controlled by automated test software" banner at the top of the browser window comes from Chromium itself; the plugin cannot alter or hide it. The agent has a **`release_browser`** tool to release control once a task finishes. As a safety net, the plugin also disconnects automatically after **60 seconds of browser inactivity** (including after connection tests), waiting for any active operation to finish first. Refreshing the settings page or listing tools neither keeps the connection alive nor triggers a reconnect, and your open windows and tabs stay untouched. The next browser task reconnects on demand. A status of **Ready when needed** means configuration passed and control is currently released. If the banner lingers after disconnect, toggle **Allow remote debugging** off and back on in your browser settings to reset it. Do not pass launch flags to suppress Chromium's automation banner.
 
-The “controlled by automated test software” banner belongs to the browser and cannot be renamed by the plugin. The agent receives a **release_browser** tool to release control after its task; as a fallback the plugin disconnects after **60 seconds without browser operations**, including after a connection check. Running operations are allowed to finish. Settings refreshes and tool discovery do not keep control alive or reconnect automatically. Windows and tabs stay open. A later browser task reconnects on demand and may require another browser approval. **Ready when needed** means setup passed but control is currently released. If the browser still shows a banner after all debugging clients disconnect, it may be a stale browser indicator. Turn off **Allow remote debugging** on the browser’s remote-debugging settings page to reset it, then enable it again before the next browser task. Do not use browser automation flags to hide the indicator.
+## Compatibility
 
-## 🧩 Compatibility
+The plugin runs the official unmodified `chrome-devtools-mcp` package (currently pinned to vetted version **1.12.0**). When Antigravity's bundled version is older, clicking Connect downloads that pinned version from npm, checks its SHA-512 integrity hash, and extracts it privately into the plugin config directory — no `npm` CLI, browser extension, or profile copying required. If the bundled version already meets the requirement, it is reused directly. Official support targets Chrome and Chrome for Testing; detected Brave, Edge, Chromium, Vivaldi, and Opera installations are also listed and communicate over the same DevTools protocol (exact behavior depends on each browser's implementation). On macOS, supported browsers are discovered automatically in `/Applications` and `~/Applications`.
 
-The plugin uses the official `chrome-devtools-mcp` release without a fork. The current stable pin is **1.12.0**. When Antigravity bundles an older version, Connect prepares this pinned upstream package automatically under the plugin’s configuration directory, checking its SHA-512 integrity before extracting it. No npm command, extension or copied browser profile is needed. A sufficiently recent bundled version is reused. Chrome and Chrome for Testing are its officially supported targets; Brave, Edge, Chromium, Vivaldi and Opera are offered when installed and can work through the same DevTools protocol. Compatibility with each variant is conditional on its implementation. The full new transport has been tested locally with Brave on Linux; Windows uses the shared engine and platform-specific executable/profile discovery and has not been exercised live for this change.
+The native `/browser` command continues using Antigravity's own browser setup. This feature registers a separate MCP server for the official DevTools tools without hijacking native commands.
 
-The native **/browser** command still uses Antigravity’s own browser selection. This integration supplies official DevTools tools through an additional MCP registration; it does not claim to redirect the native command.
+## Legacy Extension Cleanup
 
-## 🧹 Previous extension
+The plugin no longer deploys or depends on the old Antigravity Browser extension. Existing users can remove that extension from their browser's extensions page without affecting profiles, logins, or browsing history.
 
-The plugin no longer deploys or uses Antigravity Browser. Existing installations can remove that extension from their browser’s Extensions page. Browser profiles, logins and browsing data are preserved.
-
-## 📚 Upstream
+## Upstream Documentation
 
 - [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp)
-- [Browser connection options](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/configuration.md)
-- [Native Antigravity browser command](https://antigravity.google/docs/commands/browser)
+- [Browser connection configuration](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/configuration.md)
+- [Antigravity native `/browser` command docs](https://antigravity.google/docs/commands/browser)

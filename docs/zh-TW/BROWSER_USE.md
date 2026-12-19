@@ -1,46 +1,46 @@
 <p align="center">
-  <a href="../BROWSER_USE.md">简体中文</a> · <a href="../en/BROWSER_USE.md">English</a> · <strong>繁體中文</strong>
+  <a href="../BROWSER_USE.md">简体中文</a> · <a href="../en/BROWSER_USE.md">English</a> · <strong>繁體中文</strong> · <a href="../ja/BROWSER_USE.md">日本語</a> · <a href="../ko/BROWSER_USE.md">한국어</a> · <a href="../es/BROWSER_USE.md">Español</a> · <a href="../fr/BROWSER_USE.md">Français</a> · <a href="../de/BROWSER_USE.md">Deutsch</a>
 </p>
 
-# 🌐 外部瀏覽器(External browser)
+# 外部瀏覽器（External Browser）
 
-無需安裝瀏覽器擴充功能，也無需手動安裝包，直接通過Google官方Chrome DevTools MCP工具連接你常用的Chromium瀏覽器與現有登入態。若需使用內置瀏覽器或其他原生後端，請參閱Antigravity官方[瀏覽器設定文檔](https://antigravity.google/docs/browser)。
+無需安裝瀏覽器擴充功能，也不需手動安裝套件，直接透過 Google 官方 Chrome DevTools MCP 工具連接你日常使用的 Chromium 瀏覽器與既有登入狀態。若要使用內建瀏覽器或其他原生後端，請參閱 Antigravity 官方 [瀏覽器設定文件](https://antigravity.google/docs/browser)。
 
-## 🔌 連接步驟
+## 連線步驟
 
-1. 開啟**設定 → 瀏覽器 → 外部瀏覽器（Settings → Browser → External browser）**並開啟開關。
-2. 選擇要連接的瀏覽器：
-   - **macOS / Linux**：按一下**連接瀏覽器(Connect browser)**，外掛程式會直接打開瀏覽器的遠程除錯設定頁。
-   - **Windows**：複製設定頁中顯示的地址，貼上到瀏覽器地址欄並進入**遠程除錯(Remote debugging)**設定頁。
-3. 在瀏覽器中啟用**允許遠程除錯(Allow remote debugging)**。在Windows上返回Antigravity按一下**連接瀏覽器**。隨後在瀏覽器彈出的授權提示中按一下允許。如果開啟了多個設定檔、視窗或PWA應用，授權彈出視窗可能出現在其他視窗，請逐一確認。連接成功後，設定頁狀態會自動更新。
+1. 開啟 **設定 → 瀏覽器 → 外部瀏覽器（Settings → Browser → External browser）** 並啟用開關。
+2. 選擇要連線的瀏覽器：
+   - **macOS / Linux**：點擊 **連線瀏覽器（Connect browser）**，外掛會直接開啟瀏覽器的遠端除錯設定頁。
+   - **Windows**：複製設定頁顯示的網址，貼至瀏覽器網址列並前往 **遠端除錯（Remote debugging）** 設定頁。
+3. 於瀏覽器中勾選 **允許遠端除錯（Allow remote debugging）**。Windows 使用者請切回 Antigravity 點擊 **連線瀏覽器**。接著在瀏覽器彈出的授權提示中點擊允許。若開啟了多個設定檔、視窗或 PWA 應用程式，授權視窗可能出現在其他視窗，請逐一確認。連線成功後，設定頁狀態會自動更新。
 
-連接完成後，就可以在對話中直接讓Antigravity使用你已連接的瀏覽器，執行頁面導航、按一下、填表、檢查DOM結構、截圖以及排查控制台和網路請求等操作。授權範圍對應已連接的瀏覽器實例，而非逐個分頁單獨共享。
+連線完成後，即可於對話中直接請 Antigravity 操作已連線的瀏覽器，執行頁面導覽、點擊、填寫表單、檢視 DOM 結構、擷圖以及排查主控台與網路請求等工作。授權範圍對應整個已連線的瀏覽器實例，而非單一分頁個別共享。
 
-首次連接可能需要稍作等待以讓官方元件初始化目前分頁，期間介面會顯示進度指示。如果誤關了瀏覽器授權彈出視窗，再次按一下**連接瀏覽器**即可。如果瀏覽器中未出現遠程除錯選項，請先升級瀏覽器（不同Chromium衍生版對遠程除錯的支援存在差異）。目前暫不自動掃描自訂配置目錄。外掛程式絕不會重新啟動瀏覽器、修改瀏覽器偏好設定、複製設定檔或在背景擅自暴露除錯端口。
+首次連線可能需要稍候片刻以待官方元件初始化目前分頁，期間介面會顯示進度指示。若不小心關閉了瀏覽器授權提示，重新點擊 **連線瀏覽器** 即可。若瀏覽器中找不到遠端除錯選項，請先更新瀏覽器版本（各 Chromium 衍生瀏覽器對遠端除錯的支援略有不同）。目前不會自動掃描自訂設定檔目錄。外掛絕不會重啟瀏覽器、修改瀏覽器偏好設定、複製設定檔或在背景擅自開啟除錯連接埠。
 
-## ⚙️ 控制選項
+## 控制選項
 
-- **瀏覽器(Browser)**：切換連接目標，並自動關閉之前的工具會話。
-- **啟用/ 停用**：停用時會關閉工具處理程序並移除其專屬MCP條目，頁面僅保留開關。
+- **瀏覽器（Browser）**：切換連線目標，並自動結束先前的工具工作階段。
+- **啟用／停用**：停用時會結束工具處理程序並移除其專屬 MCP 項目，頁面僅保留開關。
 
-所選瀏覽器會在本地記住。在瀏覽器允許的情況下會復用已有遠程除錯授權，必要時瀏覽器可能會再次請求確認。Antigravity原生的MCP工具審批規則同樣適用。外部瀏覽器工具僅對原生Antigravity代理程式可見，不會暴露給內嵌的Gemini網頁。
+所選瀏覽器會記錄於本機。在瀏覽器允許的前提下會重複使用既有遠端除錯授權，必要時瀏覽器可能會再次詢問確認。Antigravity 原生的 MCP 工具核准規則同樣適用。外部瀏覽器工具僅對原生 Antigravity Agent 可見，不會暴露給內嵌的 Gemini 網頁。
 
 ### 瀏覽器自動化提示橫幅
 
-瀏覽器頂部顯示的「正受到自動測試軟體的控制」橫幅由瀏覽器自身提供，外掛程式無法修改或隱藏它。代理程式配有**release_browser**工具，可在完成任務後主動釋放控制；作為兜底機制，外掛程式也會在**無瀏覽器操作60秒後**（含連接測試後）自動斷開連接，並等待正在執行的操作完成。重新整理設定頁或發現工具不會保持連接或自動重連，已打開的視窗與分頁都會保留。後續發起新的瀏覽器任務時會按需重連。狀態顯示**按需就緒(Ready when needed)**表示配置已通過，目前處於已釋放控制狀態。如果斷開後瀏覽器仍殘留橫幅，可在遠程除錯設定頁關閉再重新打開**允許遠程除錯**以重置。請勿使用啟動參數隱藏瀏覽器提示橫幅。
+瀏覽器頂部顯示的「正受到自動化測試軟體的控制」橫幅由瀏覽器本身提供，外掛無法修改或隱藏。Agent 內建 **release_browser** 工具，可於任務完成後主動釋放控制權；作為保底機制，外掛亦會在**無瀏覽器操作 60 秒後**（包含連線測試後）自動中斷連線，並等待執行中的操作完成。重新整理設定頁或探索工具不會維持連線或自動重連，已開啟的視窗與分頁皆會保留。日後發起新的瀏覽器任務時會按需重新連線。狀態顯示 **按需就緒（Ready when needed）** 代表設定已通過，目前處於已釋放控制狀態。若中斷後瀏覽器仍殘留橫幅，可於遠端除錯設定頁關閉再重新開啟 **允許遠端除錯** 以重設。請勿透過啟動參數隱藏瀏覽器提示橫幅。
 
-## 🧩 相容性
+## 相容性
 
-外掛程式直接使用官方未分叉的`chrome-devtools-mcp`（目前固定審核版本為**1.12.0**）。當Antigravity自帶版本較舊時，按一下連接會自動從npm下載該固定版本並驗證SHA-512完整性，然後私密解壓到外掛程式配置目錄，無需npm命令、瀏覽器擴充功能或複製設定檔。如果內置版本已滿足要求則直接復用。官方支援目標為Chrome與Chrome for Testing；檢測到Brave、Edge、Chromium、Vivaldi、Opera時也會在清單中提供，通過相同的DevTools協議工作（具體相容性取決於各瀏覽器的實現）。在macOS上會自動掃描`/Applications`與`~/Applications`中的受支援瀏覽器。
+外掛直接使用官方未分叉的 `chrome-devtools-mcp`（目前鎖定審核版本為 **1.12.0**）。當 Antigravity 內建版本較舊時，點擊連線會自動從 npm 下載該固定版本並校驗 SHA-512 完整性，再私密解壓縮至外掛設定目錄，不需本機 `npm` 指令、瀏覽器擴充功能或複製設定檔。若內建版本已符合要求則直接沿用。官方支援目標為 Chrome 與 Chrome for Testing；偵測到 Brave、Edge、Chromium、Vivaldi、Opera 時亦會列於清單中，以相同 DevTools 協定運作（實際相容性視各瀏覽器實作而定）。在 macOS 上會自動掃描 `/Applications` 與 `~/Applications` 中受支援的瀏覽器。
 
-原生的`/browser`命令仍使用Antigravity自身的瀏覽器配置。本功能通過新增獨立MCP註冊提供官方DevTools工具，不劫持原生命令。
+原生的 `/browser` 指令仍使用 Antigravity 本身的瀏覽器設定。本功能透過新增獨立 MCP 註冊提供官方 DevTools 工具，不劫持原生指令。
 
-## 🧹 舊版擴充功能清理
+## 舊版擴充功能清理
 
-外掛程式已不再部署或依賴舊版Antigravity Browser擴展。老使用者可以直接在瀏覽器擴充功能管理頁解除安裝該擴充功能，不會影響瀏覽器配置、登入態和歷史記錄。
+外掛已不再部署或相依舊版 Antigravity Browser 擴充功能。既有使用者可直接於瀏覽器擴充功能管理頁將其移除，不會影響瀏覽器設定檔、登入狀態與瀏覽紀錄。
 
-## 📚 上游文檔
+## 上游文件
 
 - [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp)
-- [瀏覽器連接配置說明](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/configuration.md)
-- [Antigravity原生`/browser`命令文檔](https://antigravity.google/docs/commands/browser)
+- [瀏覽器連線設定說明](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/configuration.md)
+- [Antigravity 原生 `/browser` 指令文件](https://antigravity.google/docs/commands/browser)

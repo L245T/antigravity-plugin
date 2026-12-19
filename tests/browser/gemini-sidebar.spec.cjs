@@ -1572,5 +1572,273 @@ test("signed-out Gemini immediately stops spinning and displays sign-in prompt a
     activeId: "",
     items: [],
     ready: true,
+    agent: { available: false, active: false, href: null },
+  });
+});
+
+test("Gemini Agent entry auto-detects account entitlement, routes cleanly, and hides when unavailable or signed out", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setContent(`<!doctype html>
+    <html lang="zh-CN"><head><style>
+      :root { --background:#fff; --foreground:#111; --muted-foreground:#666; --border:#e5e7eb; --primary:#2f75c3; }
+      body { margin:0; display:flex; height:100vh; font-family:system-ui,sans-serif; }
+      .sidebar { width:256px; display:flex; flex-direction:column; border-right:1px solid #e5e7eb; }
+      [data-sidebar-scroll-container="true"] { flex:1; overflow:auto; }
+    </style></head><body>
+      <aside class="sidebar">
+        <div class="px-2"><button data-testid="plugins-button">插件</button></div>
+        <div data-sidebar-scroll-container="true"></div>
+      </aside>
+      <main style="flex:1;position:relative">
+        <header data-testid="titlebar-right">
+          <button data-testid="new-conversation-button">新对话</button>
+        </header>
+      </main>
+    </body></html>`);
+
+  await page.evaluate(
+    ({
+      catalogs,
+      i18nCode,
+      switchCSS,
+      switchCode,
+      inlineCode,
+      sidebarCode,
+      icon,
+      createRulesSrc,
+      externalSrc,
+    }) => {
+      window.__AGPA_LOCALES__ = catalogs;
+      window.__AGPA_LOCALE__ = "zh";
+      eval(i18nCode);
+      window.__AGPA_TOGGLE_SHORTCUT__ = null;
+      window.__AGPA_SHORTCUT_RULES__ = eval("(" + createRulesSrc + ")");
+      window.__AGPA_SWITCH_ASSETS__ = { antigravity: icon, gemini: icon };
+      window.__AGPA_GEMINI_CSS__ = switchCSS;
+      window.__AGPA_GEMINI_PREWARM__ = true;
+      window.__AGPA_GEMINI_DOCKED__ = true;
+      window.__testAgentCalls = [];
+      window.electronNative = {
+        executeJavaScriptInIsolatedWorld: async (_id, _world, code) => {
+          window.__testAgentCalls.push(code);
+          return true;
+        },
+        openExternal: async () => {},
+      };
+      eval(switchCode);
+      window.__AGPA_EXTERNAL_URL__ = eval("(" + externalSrc + ")");
+      window.__AGPA_INLINE_ICON__ = icon;
+      window.__AGPA_GEMINI_SIDEBAR_LIMIT__ = -1;
+      window.__AGPA_GEMINI_RESTYLE__ = true;
+      window.__AGPA_GEMINI_SIDEBAR_CACHE__ = { items: [] };
+      eval(sidebarCode);
+      eval(inlineCode);
+      const guest = document.querySelector("[data-agpa-gemini] webview");
+      if (guest) {
+        guest.getURL = () => "https://gemini.google.com/app";
+        guest.getWebContentsId = () => 1;
+      }
+    },
+    {
+      catalogs: locales,
+      i18nCode,
+      switchCSS,
+      switchCode,
+      inlineCode,
+      sidebarCode,
+      icon: ICON,
+      createRulesSrc: shortcutsCfg.createShortcutRules.toString(),
+      externalSrc: externalURL.toString(),
+    },
+  );
+
+  const agentWrap = page.locator("[data-agpa-gs-agent-wrap]");
+  const agentBtn = page.locator("[data-agpa-gs-agent]");
+
+  // 1. Hidden by default when account does not have Gemini Agent
+  await expect(agentWrap).toBeHidden();
+
+  // 2. Appears right above Gemini chats when snapshot reports agent.available = true
+  await page.evaluate(() => {
+    window.__AGGeminiSidebar.setSnapshot({
+      signedOut: false,
+      activeId: "chat-1",
+      ready: true,
+      items: [
+        {
+          id: "chat-1",
+          href: "https://gemini.google.com/app/chat-1",
+          title: "普通对话",
+          pinned: false,
+          index: 0,
+        },
+      ],
+      agent: {
+        available: true,
+        active: false,
+        href: "https://gemini.google.com/agent",
+      },
+    });
+  });
+  await expect(agentWrap).toBeVisible();
+  await expect(agentBtn).toContainText("Gemini Agent");
+  await expect(agentBtn.locator("svg")).toHaveCount(0);
+  const positionedAboveHeader = await page.evaluate(() => {
+    const wrap = document.querySelector("[data-agpa-gs-agent-wrap]");
+    const header = document.querySelector(".agpa-gs-header");
+    return wrap?.nextElementSibling === header;
+  });
+  expect(positionedAboveHeader).toBe(true);
+
+  // 2b. Hovering Gemini Agent while hidden triggers prewarmAgent
+  await agentBtn.dispatchEvent("pointerenter");
+  await page.waitForTimeout(240);
+  const hoveredPrewarm = await page.evaluate(() =>
+    window.__testAgentCalls.some((c) => c.includes("prewarmAgent")),
+  );
+  expect(hoveredPrewarm).toBe(true);
+
+  // 3. Clicking Gemini Agent opens docked Fusion Mode and dispatches openAgent
+  await agentBtn.click();
+  const openedDocked = await page.evaluate(() => ({
+    open: !!document.querySelector("[data-agpa-gemini]")?.open,
+    docked: !!document
+      .querySelector("[data-agpa-gemini]")
+      ?.hasAttribute("data-agpa-docked"),
+    calledOpenAgent: window.__testAgentCalls.some((c) =>
+      c.includes("openAgent"),
+    ),
+  }));
+  expect(openedDocked).toEqual({
+    open: true,
+    docked: true,
+    calledOpenAgent: true,
+  });
+
+  // 4. Active state highlights Gemini Agent and clears regular chat row highlight
+  await page.evaluate(() => {
+    window.__AGGeminiSidebar.setSnapshot({
+      signedOut: false,
+      activeId: "chat-1",
+      ready: true,
+      items: [
+        {
+          id: "chat-1",
+          href: "https://gemini.google.com/app/chat-1",
+          title: "普通对话",
+          pinned: false,
+          index: 0,
+        },
+      ],
+      agent: {
+        available: true,
+        active: true,
+        href: "https://gemini.google.com/agent",
+      },
+    });
+  });
+  await expect(agentBtn).toHaveAttribute("data-active", "true");
+  await expect(
+    page.locator('[data-agpa-gemini-sidebar] .agpa-gs-row[data-active="true"]'),
+  ).toHaveCount(0);
+
+  // 5. Hides automatically when signed out or account lacks entitlement
+  await page.evaluate(() => {
+    window.__AGGeminiSidebar.setSnapshot({
+      signedOut: true,
+      activeId: "",
+      ready: true,
+      items: [],
+      agent: { available: false, active: false, href: null },
+    });
+  });
+  await expect(agentWrap).toBeHidden();
+
+  // 6. Guest-side DOM detection finds Agent entry ("Agent 新") and ignores normal chats titled "Agent"
+  await page.route("https://gemini.google.com/**", (route) =>
+    route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: "<!doctype html><html><body></body></html>",
+    }),
+  );
+  await page.goto("https://gemini.google.com/app");
+  const guestDetections = await page.evaluate(
+    ({ inlineCode, createRulesSrc, externalSrc, icon }) => {
+      const match = inlineCode.match(
+        /function installInGuest\([\s\S]*?\n {2}\}\n {2}async function isolated/,
+      );
+      const fnSrc = match[0].replace(/\n {2}async function isolated$/, "");
+      const installInGuest = eval("(" + fnSrc + ")");
+      const runWithDom = (html) => {
+        globalThis.__agpaInlineReturn?.destroy?.();
+        document.body.innerHTML = html;
+        installInGuest(
+          {
+            icon,
+            signal: "agpa-agent-test",
+            returnLabel: "Return",
+            toggleShortcut: null,
+            hideButton: true,
+            restyle: false,
+            syncTheme: false,
+            sidebarLimit: -1,
+            showFullSidebar: false,
+            prewarmed: true,
+            visible: false,
+            theme: "light",
+          },
+          eval("(" + createRulesSrc + ")"),
+          eval("(" + externalSrc + ")"),
+        );
+        return globalThis.__agpaInlineReturn.getConversations();
+      };
+      const withAgent = runWithDom(
+        '<bard-sidenav class="sidenav-open"><a href="/agent"><span>Agent</span><span>新</span></a><conversations-list><a data-test-id="conversation" href="/app/abc12345">普通对话</a></conversations-list></bard-sidenav>',
+      );
+      const prewarmOk = globalThis.__agpaInlineReturn.prewarmAgent({
+        immediate: true,
+      });
+      const prefetchHref =
+        document
+          .querySelector("link[data-agpa-agent-prefetch]")
+          ?.getAttribute("href") || null;
+      const withoutAgent = runWithDom(
+        '<bard-sidenav class="sidenav-open"><a href="/mystuff">库</a><conversations-list><a data-test-id="conversation" href="/app/abc12345">Agent</a></conversations-list></bard-sidenav>',
+      );
+      const prewarmWhenUnavailable = globalThis.__agpaInlineReturn.prewarmAgent(
+        { immediate: true },
+      );
+      globalThis.__agpaInlineReturn?.destroy?.();
+      return {
+        withAgent: withAgent.agent,
+        withoutAgent: withoutAgent.agent,
+        prewarmOk,
+        prefetchHref,
+        prewarmWhenUnavailable,
+      };
+    },
+    {
+      inlineCode,
+      createRulesSrc: shortcutsCfg.createShortcutRules.toString(),
+      externalSrc: externalURL.toString(),
+      icon: ICON,
+    },
+  );
+  expect(guestDetections).toEqual({
+    withAgent: {
+      available: true,
+      active: false,
+      href: "https://gemini.google.com/agent",
+    },
+    withoutAgent: {
+      available: false,
+      active: false,
+      href: null,
+    },
+    prewarmOk: true,
+    prefetchHref: "https://gemini.google.com/agent",
+    prewarmWhenUnavailable: false,
   });
 });

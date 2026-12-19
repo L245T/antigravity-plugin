@@ -326,3 +326,62 @@ test("writeBootstrapState persists sourceDir for source installs and resolveLoca
   });
   assert.equal(core.readJsonSafe(stateFile).sourceDir, undefined);
 });
+
+test("macOS bootstrap boots out launchd KeepAlive before stopping daemon so preserved Gemini views are never destroyed twice", (t) => {
+  const macBootstrap = require("../macos/bootstrap.cjs");
+  const dir = makeTempDir(t, "agpa-mac-boot-");
+  const configDir = path.join(dir, "config");
+  const home = path.join(dir, "home");
+  const fakeExe = path.join(dir, "Antigravity");
+  fs.writeFileSync(fakeExe, "#!/bin/sh\n");
+  const calls = [];
+  const execRunner = (cmd, args) => {
+    calls.push([cmd, ...args]);
+    return { status: 0 };
+  };
+
+  // Fresh install creates plist and runtime
+  macBootstrap.syncRuntime({
+    sourceDir: REPO_ROOT,
+    configDir,
+    appExe: fakeExe,
+    home,
+    sourceKind: "source",
+    manageLaunchd: true,
+    execRunner,
+  });
+
+  // Trigger a source-sync hot reload
+  const statePath = path.join(configDir, "bootstrap-state.json");
+  const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
+  state.fingerprint = "2".repeat(64);
+  fs.writeFileSync(statePath, JSON.stringify(state));
+  calls.length = 0;
+
+  macBootstrap.syncRuntime({
+    sourceDir: REPO_ROOT,
+    configDir,
+    appExe: fakeExe,
+    home,
+    sourceKind: "source",
+    manageLaunchd: true,
+    execRunner,
+  });
+
+  const prepareIdx = calls.findIndex(
+    (c) => c[1]?.endsWith("prepare-reload.cjs") && c.length === 2,
+  );
+  const bootoutIdx = calls.findIndex(
+    (c) => c[0] === "launchctl" && c[1] === "bootout",
+  );
+  const stopIdx = calls.findIndex(
+    (c) => c[1]?.endsWith("launcher.cjs") && c[2] === "--stop",
+  );
+  const bootstrapIdx = calls.findIndex(
+    (c) => c[0] === "launchctl" && c[1] === "bootstrap",
+  );
+  assert.ok(prepareIdx >= 0, "prepare-reload must run");
+  assert.ok(bootoutIdx > prepareIdx, "launchctl bootout must run after prepare-reload");
+  assert.ok(stopIdx > bootoutIdx, "launcher --stop must run after launchctl bootout");
+  assert.ok(bootstrapIdx > stopIdx, "launchctl bootstrap must run last after syncing");
+});

@@ -4,7 +4,7 @@ const path=require('node:path');
 const {execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const run=promisify(execFile);
-const {validate}=require('../common/app-preferences.cjs');
+const {validate,LANGUAGES}=require('../common/app-preferences.cjs');
 function createController({paths=require('../common/platform-paths.cjs').getPaths(),runProgram=run,base=__dirname,pidAlive=pid=>process.kill(pid,0)}={}){
 const session=require('../common/session-state.cjs').createSessionStore(path.join(paths.configDir,'session.json'));
 const preferences=path.join(paths.configDir,'app.json');
@@ -60,9 +60,10 @@ async function apply(choice){if(!['antigravity','gemini','dynamic'].includes(cho
 async function setStartupView(view){if(!['antigravity','gemini','last'].includes(view))throw Error('Invalid startup view.');return save({startupView:view});}
 async function setToggleShortcut(value){return save({toggleShortcut:require('../common/shortcut-config.cjs').normalize(value)});}
 async function setAutostart(value){if(typeof value!=='boolean')throw Error('Invalid autostart value.');return save({autostart:value});}
-async function setLanguage(value){if(!['system','zh','zh-TW','en'].includes(value))throw Error('Unsupported language preference.');return save({language:value});}
+async function setLanguage(value){if(!LANGUAGES.includes(value))throw Error('Unsupported language preference.');return save({language:value});}
 async function setSyncPlanningLanguage(value){if(typeof value!=='boolean')throw Error('Invalid planning language sync preference.');return save({syncPlanningLanguage:value});}
 async function setSyncTitleLanguage(value){if(typeof value!=='boolean')throw Error('Invalid title language sync preference.');return save({syncTitleLanguage:value});}
+async function setAutoTranslateThinking(value){if(typeof value!=='boolean')throw Error('Invalid auto-translate thinking preference.');return save({autoTranslateThinking:value});}
 async function setGeminiPrewarm(value){if(typeof value!=='boolean')throw Error('Invalid Gemini prewarm preference.');return save({geminiPrewarm:value});}
 async function setGeminiSidebarLimit(value){if(!Number.isInteger(value)||value<-1||value>100)throw Error('Invalid Gemini sidebar limit preference.');return save({geminiSidebarLimit:value});}
 async function setGeminiRestyle(value){if(typeof value!=='boolean')throw Error('Invalid Gemini restyle preference.');return save({geminiRestyle:value});}
@@ -108,6 +109,6 @@ async function checkMissingDebugPort(){
  return true;
 }
 async function restoreIntegration(){await initialize();await apply('antigravity');await setAutostart(false);await atomic(requestFile,{version:1,choice:'antigravity',restore:true});return getState();}
-return {pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setGeminiPrewarm,setGeminiSidebarLimit,setGeminiRestyle,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setContextIndicatorOverride,setDesktopPet,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,getState,validate,restoreIntegration};
+return {pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setAutoTranslateThinking,setGeminiPrewarm,setGeminiSidebarLimit,setGeminiRestyle,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setContextIndicatorOverride,setDesktopPet,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,getState,validate,restoreIntegration};
 }
 module.exports={...createController(),createController};

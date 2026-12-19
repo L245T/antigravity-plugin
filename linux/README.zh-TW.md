@@ -1,29 +1,25 @@
 <p align="center">
-  <a href="README.md">简体中文</a> · <a href="README.en.md">English</a> · <strong>繁體中文</strong>
+  <a href="README.md">简体中文</a> · <a href="README.en.md">English</a> · <strong>繁體中文</strong> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a>
 </p>
 
-# 🐧 Linux安裝與桌面整合指南
+# Linux 安裝與使用指南（x86-64 & ARM64）
 
-快速上手請參閱[主README](../README.zh-TW.md)，共用設定與工作階段說明請參閱[設定參考](../docs/zh-TW/CONFIGURATION.md)。
+快速上手請見 [主 README](../README.zh-TW.md)，完整設定項目請見 [設定參考](../docs/zh-TW/CONFIGURATION.md)。
 
-## 已測試Linux環境
+## 已測試環境與相依套件
 
-- 官方Antigravity Linux x86-64 AppImage（具體測試版本請參閱[主README](../README.zh-TW.md)平台說明表）。
-- Zorin OS（**GNOME Shell 46**、Wayland、Zorin工作列與Zorin AppIndicator）。
-- Node.js **22+**（須內建`fetch`與`WebSocket`）。
-- Python 3（含PyGObject/Gio）、使用者層級systemd工作階段、`update-desktop-database`與`gtk-update-icon-cache`。
+- 官方 Antigravity Linux `x86-64` / `ARM64` AppImage。
+- 實測桌面基準：Zorin OS（GNOME Shell 46、Wayland、Zorin 工作列與 AppIndicator）。
+- Node.js **22+**（需內建 `fetch` 與 `WebSocket`）。
+- Python 3（含 PyGObject/Gio）、使用者層級 `systemd` 工作階段、`update-desktop-database`、`gtk-update-icon-cache`；原生桌面寵物基於 X11 + EGL/GLES3 + Cairo/Pango。
 
-外掛透過本機回環偵錯連接埠附著渲染層。自Antigravity 2.33.0起，外掛會在偵測到的應用程式啟動器及其託管的登入啟動項目中明確啟用本機偵錯參數。其他版本、封裝格式、桌面環境或後續Google介面異動可能需要相應調整。系統匣圖示自訂會在執行階段依環境自動偵測且為選用功能，不保證適用於所有Linux系統匣實作。
+外掛透過本機迴路除錯連接埠附著算繪層，並在偵測到的應用程式啟動器與自管開機項目中明確啟用本機除錯參數。系統匣圖示依桌面環境自動偵測，不保證涵蓋所有 Linux 系統匣實作。
 
-## 在Linux上安裝
+## 安裝
 
-請先安裝最新版官方Antigravity AppImage。
+請先安裝最新版官方 Antigravity AppImage。自動探索會優先檢查 XDG 使用者與系統目錄中的 `.desktop` 啟動器（對系統層級啟動器僅建立使用者層級覆寫，不更動系統目錄）；若未找到，則繼續掃描 `~/.local/opt`、`~/.local/bin`、`~/Applications`、`~/AppImages` 與下載目錄（僅於找到唯一映像檔時自動建立啟動器，遇到多個不同版本不會猜測）。
 
-Linux自動偵測會優先讀取XDG使用者與系統應用程式目錄中有效的Antigravity `.desktop`項目，接受具備AppImage標頭的可執行檔（相容含引號路徑與啟動引數）。對系統層級啟動器僅建立使用者層級覆寫項目，不會修改系統檔案。
-
-若未找到相符啟動器，偵測邏輯會繼續掃描常見AppImage位置（`~/.local/opt`、`~/.local/bin`、`~/Applications`、`~/AppImages`及系統下載資料夾）。僅於存在單一映像檔時自動建立使用者啟動器；若有多個不同映像檔則不會猜測版本。
-
-如需手動指定安裝路徑，請執行`systemctl --user edit antigravity-plugin.service`並加入：
+如需明確指定路徑，請執行 `systemctl --user edit antigravity-plugin.service` 加入：
 
 ```ini
 [Service]
@@ -31,9 +27,11 @@ Environment="AGPA_APPIMAGE=/absolute/path/Antigravity.AppImage"
 Environment="AGPA_DESKTOP_FILE=/absolute/path/antigravity.desktop"
 ```
 
-啟動器須直接指向該AppImage（保留引號路徑與既有引數）。若尚未設定偵錯連接埠，外掛會自動附加`--remote-debugging-address=127.0.0.1 --remote-debugging-port=0`；停用時若指令仍符合外掛託管值則自動還原。儲存後執行`systemctl --user restart antigravity-plugin.service`重新啟動背景服務。若明確指定的路徑無效將直接回報錯誤，不會逕自切換為其他應用程式；即使桌面偵測失敗，其餘共用控制項仍可正常運作。
+儲存後執行 `systemctl --user restart antigravity-plugin.service`。若啟動器尚未附帶除錯參數，外掛會自動補上 `--remote-debugging-address=127.0.0.1 --remote-debugging-port=0`，停用時會自動還原。
 
-官方Antigravity AppImage更新後自動重啟時，可能會略過啟動器的本機偵錯旗標。看到外掛桌面通知後，請先儲存目前工作，從Antigravity選單選擇**結束(Quit)**，再從應用程式選單重新開啟，外掛即會自動重新連線。
+> 注意：官方 AppImage 自動更新後重新啟動時，可能會漏掉本機除錯參數。收到外掛桌面提示後，請先儲存工作，從選單點選 **結束（Quit）**，再從應用程式選單重新開啟即可重新連線。
+
+複製儲存庫並安裝：
 
 ```bash
 git clone https://github.com/L245T/antigravity-plugin.git
@@ -41,48 +39,41 @@ cd antigravity-plugin
 ./linux/install.sh
 ```
 
-如需於每次啟動時從本機儲存庫自動增量同步（拉取更新後無需重複執行`install.sh`），安裝時加上`--source-sync`並透過`linux/start.sh`啟動：
+若希望每次啟動自動同步本機儲存庫變更：
 
 ```bash
 ./linux/install.sh --source-sync
 ~/.local/share/antigravity-plugin/linux/start.sh
 ```
 
-直接從複製或解壓縮的儲存庫執行`./linux/start.sh`亦會於首次啟動時自動安裝，檔案未異動時略過複製（且內建防降版保護，絕不覆蓋應用程式內已更新的較新版本）。
-
-安裝指令碼會使用目前的`node`執行檔並建立使用者層級systemd服務，無需root權限或額外npm相依套件，請確保所選Node.js執行階段持續可用。
+直接於儲存庫執行 `./linux/start.sh` 也會在首次啟動時自動安裝，檔案無異動自動略過，且不會降級應用程式內已更新的較新版本。安裝流程不需 `root` 或額外 npm 套件，檢視背景服務狀態：
 
 ```bash
 systemctl --user status antigravity-plugin.service
 journalctl --user -u antigravity-plugin.service -n 30 --no-pager
 ```
 
-安裝完成後請透過偵測到的應用程式啟動器開啟Antigravity。若先前已在未啟用偵錯的狀態下執行，請先完全關閉再重新開啟一次。應用程式關閉期間背景服務會自動等待，並於新視窗開啟時重新套用UI強化。
+安裝完成後請從應用程式啟動器開啟 Antigravity（若先前未帶除錯參數執行，請先徹底結束再重開一次）。
 
-跨平台共用控制項位置與macOS、Windows一致：
+## 主要入口
 
-- **設定 → 外觀**：固定Antigravity/Gemini或動態圖示；語言選單（**跟隨系統/English/简体中文/繁體中文**），支援零閃爍可逆原生介面在地化（720+條文案、即時倒數計時、懸停提示與內建`/`與`@`選單）及選用**同步Agent規劃、狀態與對話標題語言**。
-- **設定 → 應用程式 → 啟動**：啟動檢視、記住上次檢視、**背景預載Gemini**（切換檢視時雙向自動聚焦輸入框）、登入桌面自動啟動，以及選用**修正已知原生介面問題**開關（預設開啟）。
-- **設定 → 應用程式 → 外掛更新**：自動/手動更新檢查與可逆啟停開關。
-- **設定 → 快速鍵**：可自訂檢視切換快速鍵（預設`Ctrl+Alt+G`），支援重設與停用。
-- **輸入框與模型選擇器**：精簡模型列與自動分組細線、蘋果物理彈簧拖曳吸附思考檔位選擇器（點選/拖曳後保持展開）及多Agent模式快速切換。
-- **專案 ⋯ → 編輯**：自訂專案圖示、Emoji、顏色與搜尋。
+- **設定 → 外觀**：應用程式與系統匣圖示模式；8 語系介面語言（跟隨系統及 8 種語系）、Agent 規劃語言同步與展開思考時抗限流分段翻譯；首頁本機用量卡與原生上下文指示器接管。
+- **設定 → 外掛**：外掛更新、熱重載與總開關；Gemini 融合（實驗性）與背景預熱；介面增強；**省電設定**（未接電源毛玻璃降級、2.2Hz 步進點陣與省略號、輪詢降頻）；原版相容與修復開關。
+- **設定 → 桌面寵物**：獨立 C++20 + X11/EGL/GLES3 + Cairo/Pango 原生多語右鍵選單桌寵，支援全螢幕避讓、四寵與供電模式下拉切換及未接電源 8fps 像素 2D 降維。
+- **設定 → 電腦操作**：按需安裝官方 Linux `x86-64`/`ARM64` Cua Driver `0.77.0`，詳見 [docs/zh-TW/COMPUTER_USE.md](../docs/zh-TW/COMPUTER_USE.md)。
+- **設定 → 快速鍵**：自訂檢視切換快速鍵（預設 `Ctrl+Alt+G`）。
 
-## Linux動態圖示運作方式
+## 動態圖示運作方式
 
-啟動器保留既有應用程式身分並使用穩定的圖示檔案路徑，視需要同步相容路徑與使用者hicolor佈景主題中的現有Antigravity圖示；原始圖檔會完整備份以供還原，Gemini來源素材與可變顯示檔案分開存放。
+外掛保留原版應用程式身分與穩定圖示路徑，並備份原始圖示以便還原。針對 GNOME 圖示快取問題，背景助手會短暫切換至繼承目前主題的空白臨時主題再切回，藉此無感重新整理圖示快取（不重啟 Shell）。系統匣圖示透過 Zorin/GNOME AppIndicator 的 `custom-icons` 比對 Antigravity 指示器 ID，保留其他應用程式指示器。
 
-GNOME在圖示檔案更新後仍可能保留舊快取。背景服務會短暫切換至繼承目前主題的空白內部主題再恢復原設定，以無感重新整理圖示快取（無需重啟Shell），同時記錄還原資訊以因應中斷或使用者同步變更主題的情況。
-
-系統匣支援沿用Zorin/GNOME AppIndicator的`custom-icons`設定對應Antigravity指示器ID，保留其他應用程式指示器並備份原始覆寫項，不取代原生系統匣行程或選單。
-
-## Linux本機檔案與資料路徑
+## 本機檔案路徑
 
 ```text
-~/.local/share/antigravity-plugin/       已安裝程式碼與圖示資源
+~/.local/share/antigravity-plugin/       外掛執行環境與圖示資源
 ~/.config/antigravity-plugin/projects.json
 ~/.config/antigravity-plugin/app.json
-~/.config/antigravity-plugin/session.json  僅記錄上次檢視
+~/.config/antigravity-plugin/session.json  上次檢視紀錄
 ~/.config/antigravity-plugin/icon-originals/
 ~/.config/antigravity-plugin/asset-originals/
 ~/.config/antigravity-plugin/tray-settings-original.json
@@ -90,31 +81,17 @@ GNOME在圖示檔案更新後仍可能保留舊快取。背景服務會短暫切
 ~/.config/antigravity-plugin/bootstrap-state.json
 ~/.config/systemd/user/antigravity-plugin.service
 ~/.config/autostart/antigravity-plugin.desktop  僅啟用開機自啟時存在
-~/.config/Antigravity/Partitions/agpa-gemini/         Chromium託管的Gemini獨立工作階段
+~/.config/Antigravity/Partitions/agpa-gemini/   獨立的 Gemini 網頁工作階段
 ```
 
-專案檔案、對話資料庫與官方AppImage皆不被修改。圖示選擇僅更新本機啟動器與圖示資源；開機自啟僅維護本外掛標記的啟動項目。
+官方 AppImage、專案檔案與對話資料庫皆不會被修改。請勿手動刪除 `icon-originals/`，以便隨時精確還原原圖示。
 
-個人偏好與原始圖示備份存放於本機且排除於儲存庫之外。如需精準還原原始圖示，請勿刪除`icon-originals/`備份資料夾。
+## 更新與停用
 
-## 在Linux上更新、停用與還原
-
-更新原始碼後執行：
-
-```bash
-./linux/install.sh
-```
-
-安裝指令碼在重新啟動背景服務時會盡量保留已開啟的Antigravity/Gemini頁面。若官方應用程式更新變更了DOM、preload介面、偵錯連接埠或封裝方式，外掛可能需要對應更新。
-
-如需停用整合並還原原始桌面與系統匣圖示：
+拉取新程式碼後重跑 `./linux/install.sh` 即可。停用並還原圖示：
 
 ```bash
 ./linux/disable.sh
 ```
 
-此指令會停用背景服務並移除本外掛的桌面自啟項目；程式碼、偏好設定、圖示備份與Google持久網頁工作階段仍保留於磁碟以供後續啟用。停用會移除內嵌檢視，操作前請先儲存或傳送未送出的Gemini草稿。
-
-## 🖱️ 電腦操作(Computer use)
-
-開啟**設定 → 電腦操作**即可按需安裝Cua Driver、選擇整個桌面或選定應用程式存取範圍、執行MCP檢查或中斷連線。完整設定流程、系統權限與限制請參閱[電腦操作指南](../docs/zh-TW/COMPUTER_USE.md)。
+停用會停止背景服務並移除自動啟動項目，保留偏好設定、圖示備份與 Gemini 登入狀態；操作前請先儲存尚未送出的 Gemini 草稿。

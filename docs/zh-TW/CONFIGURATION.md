@@ -1,90 +1,104 @@
 <p align="center">
-  <a href="../CONFIGURATION.md">简体中文</a> · <a href="../en/CONFIGURATION.md">English</a> · <strong>繁體中文</strong>
+  <a href="../CONFIGURATION.md">简体中文</a> · <a href="../en/CONFIGURATION.md">English</a> · <strong>繁體中文</strong> · <a href="../ja/CONFIGURATION.md">日本語</a> · <a href="../ko/CONFIGURATION.md">한국어</a> · <a href="../es/CONFIGURATION.md">Español</a> · <a href="../fr/CONFIGURATION.md">Français</a> · <a href="../de/CONFIGURATION.md">Deutsch</a>
 </p>
 
-# 配置與使用參考
+# 設定與使用參考
 
-安裝步驟請參閱[專案說明](../../README.zh-TW.md)、[macOS指南](../../macos/README.zh-TW.md)、[Linux指南](../../linux/README.zh-TW.md)與[Windows指南](../../windows/README.zh-TW.md)。
+安裝說明請見 [主 README](../../README.zh-TW.md)、[macOS 指南](../../macos/README.zh-TW.md)、[Windows 指南](../../windows/README.zh-TW.md) 與 [Linux 指南](../../linux/README.zh-TW.md)。
 
-## 設定項說明
-
-![外觀偏好設定](../images/preferences.png)
-
-![應用啟動偏好設定](../images/startup.png)
-
-![補丁狀態與恢復](../images/integration.png)
+## 設定頁各項說明
 
 ### 外觀（Settings → Appearance）
 
-- **應用圖示(Application icon)**：支援固定為Antigravity、固定為Gemini，或**動態(Dynamic)**模式。在動態模式下，任務欄/Dock(macOS Dock)與系統托盤圖示會自動跟隨目前所處視圖切換。
-- **語言(Language)**：
-  - **介面語言(Interface language)**：透過下拉選單選擇**跟隨系統**、**English**、**简体中文**或**繁體中文**。預設優先匹配作業系統顯示語言，並同步在地化外掛介面與Antigravity原生常見介面元素（可隨時切回原語言且不改動官方應用程式檔案）。
-  - **同步Agent規劃語言**：預設開啟，在`~/.gemini/GEMINI.md`中維護一段帶標記的全域規則，使Agent的步驟規劃清單、即時狀態摘要與任務規劃總結自動跟隨目前介面語言，且不引入額外首輪工具呼叫延遲；關閉開關時自動移除，不影響你原有的其他全域規則。
-  - **自動同步新對話標題**：預設關閉（避免為首輪對話帶來額外延遲）。開啟後僅於多步任務的新對話透過直接本機API將英文預設標題更新為目前語言標題，並自動略過簡短問候與短問答。
-- **使用電池時啟用動畫省電**：位於原生**外觀 → 節日點綴**下方（預設開啟），透過系統原生電源介面偵測供電狀態，使用電池時將飄雪動畫限頻至30 FPS並於視窗失焦時靜幀暫停。
-- **接管原生上下文指示器**：位於原生**外觀 → 進階設定 → 對話版面 → 上下文與配額指示器**下方（預設開啟，並自動展開進階設定），直接讀取原生上下文資料並依模型與思考檔位自動校準上限，同時隱藏重複的原版圖示；關閉後立即讓位給原版控制項。
-- **側邊欄(Sidebar)**：支援展開、精簡（僅保留導覽與專案圖示）或**游標停駐展開**模式。
-- **資料庫(Library)**：可開啟或隱藏側邊欄的「資料庫」入口，關閉時仍會保留收藏與手動新增的檔案路徑。
+- **應用程式圖示**：固定為 Antigravity、固定為 Gemini，或選擇 **動態**——工作列／Dock 與系統匣圖示會自動跟隨目前檢視切換。
+- **語言**：
+  - **介面語言**：下拉選單支援跟隨系統，以及 `English`、`简体中文`、`繁體中文`、`日本語`、`한국어`、`Español`、`Français`、`Deutsch` 共 8 種語系。在地化於算繪層完成，偵測到官方內建 i18n 時自動退讓；切回英文或停用外掛時立即還原。
+  - **同步 Agent 規劃語言**：預設啟用。於 `~/.gemini/GEMINI.md` 維護一段帶起訖註解的規則區塊，讓 Agent 的計畫清單、狀態摘要與總結跟隨目前介面語言，不增加首輪工具呼叫耗時；關閉或切回英文時自動移除該區塊，不動到你原有的規則。
+  - **展開思考時自動翻譯**：非英文介面下預設啟用。展開思考摺疊區塊時按段透過 Google Translate 自動翻譯，由主處理程序統一排程併發佇列、分段合併與 429/403 冷卻退避，不消耗 Gemini 配額；已完成段落具備獨立 LRU 快取不會閃回，每段皆可點擊「譯」檢視原文。
+  - **自動同步新對話標題**：預設停用，避免拖慢首輪回應。啟用後僅於多步驟任務的新對話中將英文預設標題同步為目前語言。
+- **首頁本機用量概覽卡片**：預設啟用，於新分頁置中顯示 6 項本機 KPI、活躍熱力圖與字數換算（視窗高度低於 550px 自動收合以留出輸入框空間）；點擊側邊欄 **檢視用量** 可進入 53 週完整看板，模型健康時間軸亦會自動跟隨最新可用模型。
+- **接管原生上下文指示器**：位於原生 **外觀 → 進階設定 → 對話版面配置** 下方（預設啟用），直接讀取原生上下文資料並依模型／思考檔位校準上限；關閉後立即讓位給原版控制項。
+- **側邊欄**：展開、精簡（僅保留導覽與專案圖示）或游標懸停展開。
+- **資料庫**：顯示或隱藏側邊欄的「資料庫」入口，隱藏時仍保留收藏與手動加入的檔案路徑。
 
-### 應用（Settings → Application）
+### 外掛（Settings → Plugin）
 
-- **啟動(Startup)**：
-  - **啟動視圖(Start in)**：可選擇Antigravity、Gemini或**記住上次視圖**（跨視窗共享並在重新啟動後保留）。
-  - **登入時啟動(Launch at desktop sign-in)**：設定開機/登入桌面時是否自動啟動應用程式（macOS透過`~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`管理；Linux透過`~/.config/autostart/`管理；Windows透過使用者啟動資料夾捷徑管理）。
-  - **背景預載Gemini(Preload Gemini in background)**：預設開啟。應用程式啟動後在背景靜默預熱內嵌Gemini頁面（有快取時直接靜默預載第一條對話，冷啟動尚未完成時於右側浮出「首次載入可能比較久…」提示），首次點選大幅縮短等待時間。
-  - **側邊欄Gemini對話(Gemini sidebar conversations)**：預設為**動態（不限數量）**，亦可設為前5/10/20/30則或停用。於Antigravity左側欄`專案`上方獨立掛載可收合的**Gemini對話**區塊（預設顯示3列高度，底部支援拖曳分隔線調整並雙擊重設），支援捲動動態載入、懸停手動重新整理`↻`與安全背景自動重新整理（自動避開草稿輸入與生成中狀態），右鍵或`⋯`可執行開啟、釘選、重新命名與刪除；本機以`0o600`權限持久化最近50則標題/連結快取（`gemini-sidebar-cache.json`，登出時自動清除），啟動秒顯快取並以`↻`旋轉提示背景同步中。
-  - **比對Gemini工作區風格(Match Gemini workspace style)**：預設開啟。點選左側欄Gemini對話進入**融合雙欄模式**（保留Antigravity左側欄與頂部`Gemini`按鈕，隱藏右側重複內嵌側欄與「下載應用程式」按鈕、保留新對話漸層光暈與輸入框模型選擇器）；同時於融合雙欄與原生全螢幕兩種模式下即時同步Antigravity的淺色/深色/跟隨系統主題（不重新載入頁面、不遺失草稿）。
-  - **修復原版已知介面問題**：預設開啟，修復macOS大圖預覽頂部列拖曳、內嵌確認卡卸載後視埠錯位、側邊欄右擊選單備援（於Antigravity 2.38.0仍保持啟用）及雪脊區域右擊才顯示「隱藏飄雪」；詳見[原版已知問題追蹤與退場策略](NATIVE_WORKAROUNDS.md)。
-  - **修復原版已知功能問題**：預設開啟，修復排隊模式下遇到模型提問時送出訊息誤取消提問並繞過排隊的問題；詳見[原版已知問題追蹤與退場策略](NATIVE_WORKAROUNDS.md)。
-  - **新對話頁本機用量概覽卡片**：預設開啟，於新對話頁置中顯示6項本機KPI、正方形活躍熱力圖與名著換算（視窗高度低於`550px`時自動隱藏以始終保留輸入框）；點選側邊欄**查看用量**可開啟完整53週用量儀表板，游標停駐彈出即時配額浮卡。
-- **外掛更新(Plugin updates)**：控制是否自動檢查/安裝更新、立即檢查更新，以及一鍵啟用/暫停外掛。
+<p align="center">
+  <img src="../images/settings-plugin.png" width="760" alt="設定 → 外掛總覽頁" />
+</p>
 
-### 快捷鍵（Settings → Shortcuts）
+- **外掛更新**：控制自動檢查與安裝、手動檢查、保留 Gemini 視窗與狀態的**一鍵熱重載**，以及**啟用外掛**總開關。
+- **Gemini 融合（實驗性）**：此卡片標註為實驗性功能，並提示網頁結構異動可能帶來的適配風險：
+  - **啟用 Gemini 融合**：在左側欄掛載 **Gemini 對話** 與 **Gemini Agent**（依帳號權限自動偵測）。
+  - **背景預熱 Gemini**：預設啟用，啟動後於背景預熱內嵌頁面，縮短首次點開的等待時間。
+  - **側邊欄 Gemini 對話**：預設動態不限數量，亦可限定前 5/10/20/30 筆或關閉；本機以 `0o600` 權限快取最近 50 筆標題與連結供秒開顯示，支援底部拖曳調高、捲動載入、手動／背景安全重新整理與右鍵置頂、重新命名、刪除。
+  - **匹配 Gemini 工作區風格**：預設啟用，進入融合雙欄（保留左側欄與頂部按鈕，隱藏重複的內嵌側欄與下載提示）並即時同步用戶端淺／深色主題。
+  - **Google Flow 2K 生圖**：啟用後自動註冊本機 `antigravity-plugin-google-flow` MCP 與 Skill，優先共用網頁端 Google Flow 額度生成 2K 原圖並寫入磁碟。
+- **介面增強**：右側擴充工作區樣式美化、全域主題強調色跟隨原生 `var(--primary)` 淺／深切換，以及流光邊框效果。
+- **省電設定**：
+  - **電池供電省電模式**：預設啟用。透過系統原生電源介面（macOS `pmset`／Linux `power_supply`／Windows `PowerStatus`）偵測拔掉電源後自動啟用：
+    1. 將全站重度 `backdrop-filter` 毛玻璃降級為原生實體卡片底色；
+    2. 停用 60fps 掃光與脈衝動畫，同時將側邊欄／步驟清單的 2×2 執行點陣與「正在工作」文字改為 **2.2Hz 純 CSS 步進跑馬燈與步進省略號**，省電且避免看似卡死；
+    3. 共用 30fps／失焦暫停的飄雪節流、未接電源流光漸出，並拉長桌寵閒置輪詢與背景定時監測週期。
+- **原版相容與修復**：
+  - **修復原版已知介面問題**：預設啟用，修補 macOS 預覽頂列拖曳遮擋、確認卡收合後視口錯位、側邊欄可本地化右鍵選單、游標懸停誤觸「隱藏飄雪」、背景工作尚未結束提前出現輪次操作列、側邊欄本機專案冗餘 `This computer` 標籤。
+  - **修復原版已知功能問題**：預設啟用，修補排隊模式下有活躍模型提問時送出新訊息誤取消提問並插隊的問題。
+  - 全部項目的版本矩陣與 3+1 退場規則請見 [NATIVE_WORKAROUNDS.md](NATIVE_WORKAROUNDS.md)。
 
-可自訂視窗內切換Antigravity與Gemini的快捷鍵（預設`Ctrl+Alt+G`）。按一下「更改快捷鍵」並按下`Ctrl+Alt`或`Ctrl+Shift`組合鍵後保存即可；按`Esc`取消錄制，也支援恢復預設或禁用快捷鍵。修改即時生效且不會重載頁面，不會註冊系統全局熱鍵，並自動忽略長按重復與輸入法組合態。
+### 桌面寵物（Settings → Desktop Pet）
 
-## 模型、推理深度與審批權限
+- **啟用桌面寵物**：預設啟用；首次啟用且本機未安裝原生桌寵程式時，啟動後會自動彈出引導視窗，亦可隨時於頁面內點擊 **安裝／修復程式** 或 **摸一摸**。
+- **外觀與供電**：透過附圖示下拉選單切換四種形態（**反重力拱／雙子星芒／流光靈珠／莫比烏斯環**）與供電模式（**跟隨系統／外接 3D／未接電源 2D 像素**）。
+- **互動操作**：出現等待確認、完成或錯誤的常駐氣泡時**單擊桌寵**直達對應主視窗並清除提醒；平時**雙擊**喚起 Antigravity 並跳至活躍工作階段；右鍵拖曳旋轉，右鍵選單可切換形態、視角、尺寸與模式。
 
-- **模型選單與管理**：按一下模型旁的星標即可置頂收藏；在**管理模型(Manage models)**中可設定收藏/隱藏、用上下箭頭調整分組內排序、重置順序，或為單個模型綁定`Ctrl+Alt+字母`快捷鍵。偏好保存在外掛程式私有`models.json`中，與Antigravity原生模型配置互不干擾。
-- **雙區推理深度滑桿與底列配置**：輸入框底部左側聚合狀態項（`+`、多代理🐝按鈕、純圓環上下文指示器與3秒瞬時更新`0–110 tok/s`中性動態碼表），右側聚合操作項（模型選擇器、無邊框語意著色審批權限、語音與傳送）；開啟模型選單可使用蘋果物理彈簧思考檔位滑桿，並支援**Orchestrator + Executor雙分區**靜默同步`設定 → 模型`，依模型單獨記憶推理深度。調整控制項不會觸發模型呼叫或修改審批權限。
-- **審批權限配色**：以無邊框文字配色區分原生審批檔位——藍色（請求審查）、綠色（預設）、琥珀色（自動）和紅色（極速），對話執行停用態維持完整顯色，不改變原有審批邏輯。
+### 應用程式啟動（Settings → Application → Startup）
 
-## 啟用或暫停外掛程式
+- **啟動檢視**：選擇 Antigravity、Gemini 或 **記住上次檢視**（跨視窗共用、重新啟動保留）。
+- **登入時啟動**：設定登入桌面是否自動啟動（macOS 使用 LaunchAgent，Linux 使用 `~/.config/autostart/`，Windows 使用使用者啟動資料夾捷徑）。
 
-開啟**設定 → 應用 → 外掛程式更新 → 啟用外掛程式**。關閉開關並確認後，外掛程式會斷開電腦操作與外部瀏覽器、移除注入控件並恢復原生圖示，同時保留所有偏好、對話資料、開機啟動選項以及內嵌Gemini的會話與草稿。系統會保留極簡管理層，方便隨時在同一位置重新開啟（包括重新啟動應用後）；停用後再啟用時，桌面和瀏覽器存取權限不會靜默恢復，需手動重新打開。
+### 快速鍵（Settings → Shortcuts）
 
-如需徹底停止背景助手服務，請執行對應平台的停用腳本：
-- **macOS**：`./macos/disable.sh`
-- **Linux**：`./linux/disable.sh`
-- **Windows**：參閱[Windows停用說明](../../windows/README.zh-TW.md)
+自訂視窗內切換 Antigravity 與 Gemini 的快速鍵（預設 `Ctrl+Alt+G`）。支援錄製 `Ctrl+Alt` 或 `Ctrl+Shift` 組合、恢復預設或停用，設定後立即生效且不會註冊系統全域熱鍵。
 
-## Gemini會話與頂部視圖切換
+## 模型選單、思考滑桿與核准配色
 
-Gemini執行在獨立的持久化WebView會話中。使用者按一下的外部連結會在系統預設瀏覽器打開，而Google登入跳轉保留在嵌入式會話內，不會導入瀏覽器Cookie或密碼，也不復用原生Antigravity憑據。
+- **模型選擇器**：保留原版模型排序與重新整理按鈕位置，僅加入廠商圖示、分組細線、模型簡介多語提示與 **Orchestrator + Executor 雙分區**彈簧思考滑桿（依模型個別記憶思考檔位，寫入私有 `models.json`）。
+- **底列配置與窄視窗縮寫**：輸入框左側整合 `+`、多代理按鈕、上下文圓環與 3 秒瞬時 `tok/s` 速率表；右側為模型選擇器、無邊框語意著色核准權限（藍＝請求審查、綠＝預設、琥珀＝自動、紅＝極速）、語音與送出按鈕。視窗變窄時，所有新舊模型統一優先省略廠商前綴並保留完整型號（例如 `Gemini Neon High` → `Neon High`）。
 
-頂部欄提供與原生按鈕風格一致的**Gemini / Antigravity**切換按鈕，並與左側欄**Gemini對話**區分兩種互補檢視模式：
-- **融合雙欄模式**：自左側欄點選任意Gemini對話或`+`新增按鈕時，Antigravity左側欄保持可見，右側以隔離`<webview>`承載真實Gemini頁面，頂部路徑同步顯示`Gemini / 目前對話標題`，右上角按鈕仍維持**Gemini**（工作列圖示維持Antigravity）；
-- **原生全螢幕Gemini模式**：點選右上角**Gemini**按鈕（無論由Antigravity或融合雙欄模式）皆切入100%全螢幕原生Gemini檢視（顯示Gemini原生側欄並同步用戶端深/淺色主題），右上角按鈕變為**Antigravity**，按一下即可返回；雙方檢視均保持掛載狀態，未送出草稿不會遺失。
+## 啟用、暫停與徹底停用
 
-網頁安全策略、上下文隔離與沙盒均保持啟用，Gemini頁面無法存取Node.js、Antigravity預載入API或本地設定橋接介面。
+於 **設定 → 外掛 → 外掛更新** 關閉 **啟用外掛** 並確認後，外掛會中斷電腦操作與外部瀏覽器連線、停止桌面寵物、移除注入介面並還原原生圖示，同時保留所有偏好設定、工作階段與草稿；隨時可在同一位置重新開啟（桌面與瀏覽器權限不會靜默恢復，需手動重新授權）。
 
-## 資料目錄與原始碼結構
+徹底停止背景常駐服務：
 
-- **macOS資料目錄**：`~/Library/Application Support/antigravity-plugin/`（執行時位於其中的`runtime/`）
-- **Linux資料目錄**：`~/.config/antigravity-plugin/`與`~/.local/share/antigravity-plugin/`
-- **Windows資料目錄**：`%APPDATA%\antigravity-plugin\`與`%LOCALAPPDATA%\antigravity-plugin\`
+- macOS：`./macos/disable.sh`
+- Linux：`./linux/disable.sh`
+- Windows：請見 [windows/README.zh-TW.md#更新與停用](../../windows/README.zh-TW.md#更新與停用)
 
-原始碼目錄結構：
-- `common/`：跨平台共享渲染注入腳本、設定介面、多語言詞庫、偏好設定與背景常駐程式。
-- `macos/`：macOS啟動器、Dock/選單列圖示附著、LaunchAgent、瀏覽器與電腦操作適配器及安裝/停用腳本。
-- `linux/`：GNOME/托盤集成與Linux安裝/停用腳本。
-- `windows/`：原生圖示附著、啟動器、開機自啟與PowerShell腳本。
-- `tests/`：共享與各平台自動化單元測試；`common/distribution.json`定義實際部署的檔案清單。
+## Gemini 工作階段與兩種檢視模式
 
-## 品牌與歸屬聲明
+Gemini 執行於獨立的持久化 WebView 工作階段中：外部連結交由系統預設瀏覽器開啟，Google 登入導向留在嵌入式工作階段內，不匯入系統瀏覽器 Cookie，也不共用原生 Antigravity 憑證。
 
-請參閱[NOTICE.md](../../NOTICE.md) 與[assets/SOURCES.md](../../assets/SOURCES.md)。Antigravity與Gemini商標及官方應用歸Google所有，本倉庫不授予任何Google品牌或專有軟體權利。
+- **融合雙欄**：點擊左側欄的 Gemini 對話或 `+` 新增時，保留 Antigravity 左側欄，右側載入真實 Gemini 頁面，右上角按鈕維持 **Gemini**。
+- **全螢幕原生 Gemini**：點擊右上角 **Gemini** 按鈕切入全螢幕 Gemini（保留 Gemini 原生側欄並同步淺／深色主題），右上角按鈕切換為 **Antigravity** 供一鍵返回；兩個檢視維持掛載狀態，切換不會遺失草稿。
 
-## 🖱️ 電腦操作
+WebView 沙箱與上下文隔離全程保持開啟，Gemini 頁面無法存取 Node.js、Antigravity 預載介面或外掛設定橋接。
 
-開啟**設定 → 電腦操作**即可按需安裝Cua Driver並管理全桌面或指定應用權限。詳細說明請參閱[電腦操作指南](COMPUTER_USE.md)。
+## 本機資料目錄與儲存庫結構
+
+- macOS：`~/Library/Application Support/antigravity-plugin/`（執行環境位於其中的 `runtime/`）
+- Linux：`~/.config/antigravity-plugin/` 與 `~/.local/share/antigravity-plugin/`
+- Windows：`%APPDATA%\antigravity-plugin\` 與 `%LOCALAPPDATA%\antigravity-plugin\`
+
+儲存庫主要目錄：
+
+- `common/`：跨平台共用算繪注入、設定頁、8 語系詞庫、抗限流翻譯服務、偏好設定與背景常駐程式。
+- `native/pet/`：macOS（Swift/Metal）、Windows（C++20/D3D11）、Linux（C++20/X11/EGL/GLES3）三端桌面寵物原始碼與共用狀態協定。
+- `native/launcher-windows/`：Windows 圖形化啟動器原始碼（`x64` / `arm64`）。
+- `macos/`、`linux/`、`windows/`：各平台啟動器、圖示附著、自動啟動與安裝停用指令碼。
+- `tests/`：Node 單元測試與 Playwright 瀏覽器回歸測試；`common/distribution.json` 列出實際發佈檔案清單。
+
+## 電腦操作與聲明
+
+- 電腦操作設定與權限說明請見 [COMPUTER_USE.md](COMPUTER_USE.md)。
+- 商標與資產歸屬請見 [NOTICE.md](../../NOTICE.md) 與 [assets/SOURCES.md](../../assets/SOURCES.md)。

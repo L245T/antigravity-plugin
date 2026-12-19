@@ -39,7 +39,8 @@ test('Windows persists language, planning-language sync, and Gemini prewarm pref
  await c.setLanguage('zh-TW');await c.setSyncPlanningLanguage(false);await c.setGeminiPrewarm(false);
  const next=f.make();await next.initialize();
  assert.equal(next.getState().language,'zh-TW');assert.equal(next.getState().syncPlanningLanguage,false);assert.equal(next.getState().geminiPrewarm,false);
- await assert.rejects(next.setLanguage('fr'));await assert.rejects(next.setSyncPlanningLanguage('yes'));await assert.rejects(next.setGeminiPrewarm('no'));
+ await next.setLanguage('fr');assert.equal(next.getState().language,'fr');
+ await assert.rejects(next.setLanguage('xx'));await assert.rejects(next.setSyncPlanningLanguage('yes'));await assert.rejects(next.setGeminiPrewarm('no'));
 });
 test('Windows skips redundant icon-request writes on restart and notifies when debug port is missing',async t=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'agpa-win-notify-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
