@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-2.0.0-2563eb?style=flat-square" alt="Version 2.0.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-2.1.0-2563eb?style=flat-square" alt="Version 2.1.0" /></a>
   <a href="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml"><img src="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-0BSD-16a34a?style=flat-square" alt="License 0BSD" /></a>
   <a href="NOTICE.md"><img src="https://img.shields.io/badge/unofficial-Google%20Antigravity-64748b?style=flat-square" alt="Unofficial" /></a>
@@ -161,7 +161,7 @@ cd antigravity-plugin
 
 ### 컴퓨터 제어, 외부 브라우저, 라이브러리 및 원본 버그 수정
 
-- **컴퓨터 제어 (Computer Use)**: **설정 → 컴퓨터 제어**에서 SHA-256 검증을 거친 Cua Driver `0.77.0`을 한 번에 설치하고 「전체 데스크톱」 또는 「선택한 앱 화이트리스트」 모드를 지정할 수 있습니다. 자세한 내용은 [docs/ko/COMPUTER_USE.md](docs/ko/COMPUTER_USE.md)를 참고하십시오.
+- **컴퓨터 제어 (Computer Use)**: **설정 → 컴퓨터 제어**에서 SHA-256 검증을 거친 Cua Driver `0.85.0`을 한 번에 설치하고 「전체 데스크톱」 또는 「선택한 앱 화이트리스트」 모드를 지정할 수 있습니다. 자세한 내용은 [docs/ko/COMPUTER_USE.md](docs/ko/COMPUTER_USE.md)를 참고하십시오.
 - **외부 브라우저**: Playwright 확장(작업별 색상 탭 그룹 지원)과 원격 디버깅(CDP) 두 모드를 지원해 평소에 로그인해 둔 브라우저를 그대로 재사용합니다. 자세한 내용은 [docs/ko/BROWSER_USE.md](docs/ko/BROWSER_USE.md)를 참고하십시오.
 - **오프라인 라이브러리 (Library)**: 사이드바에서 대화가 생성하거나 업로드한 파일을 한데 모아 이미지, PDF, Office, Markdown, 오디오/비디오 및 주요 3D 모델을 로컬 오프라인으로 미리 봅니다. 자세한 내용은 [docs/ko/LIBRARY.md](docs/ko/LIBRARY.md)를 참고하십시오.
 - **원본 알려진 문제 임시 수정**: **설정 → 플러그인 → 원본 호환성 및 수정**에서 되돌릴 수 있는 스위치를 제공합니다. macOS 미리보기 상단 바 드래그 가림, 컨텍스트 메뉴 미번역, 호버 시 「눈송이 숨기기」 오작동, 백그라운드 작업 종료 전 액션 바 조기 노출 등을 보완하며, 공식 수정 후 3개 버전 관찰·4번째 버전 제거 규칙을 따릅니다. 자세한 내용은 [docs/ko/NATIVE_WORKAROUNDS.md](docs/ko/NATIVE_WORKAROUNDS.md)를 참고하십시오.
@@ -189,7 +189,7 @@ cd antigravity-plugin
 | Windows 11 (x64 / ARM64) | [windows/README.ko.md](windows/README.ko.md) | 모든 `.ps1` 스크립트, 이중 아키텍처 런처, 네이티브 데스크톱 펫에 Certum 오픈소스 코드 서명 완료. 데스크톱 고급 기능은 실기기 피드백 지속 수집 중 |
 | Linux (x86-64 / ARM64) | [linux/README.ko.md](linux/README.ko.md) | 공통 기능 및 이중 아키텍처 네이티브 데스크톱 펫 준비 완료, 자동화 테스트 및 CI 통과 |
 
-> 현재 정식 버전은 `v2.0.0`입니다. 로컬 전체 단위 테스트 실행: `node --test tests/*.test.cjs`.
+> 현재 정식 버전은 `v2.1.0`입니다. 로컬 전체 단위 테스트 실행: `node --test tests/*.test.cjs`.
 
 ## 주제별 문서
 

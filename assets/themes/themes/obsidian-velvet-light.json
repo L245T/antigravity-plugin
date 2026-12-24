@@ -1,0 +1,48 @@
+{
+  "id": "obsidian-velvet-light",
+  "label": "Obsidian Velvet",
+  "mode": "light",
+  "seeds": {
+    "background": "#faf8f4",
+    "foreground": "#1c1916",
+    "primary": "#8f5906",
+    "primaryForeground": "#ffffff",
+    "codeForeground": "#784905",
+    "sidebar": "#f2eee6",
+    "card": "#ffffff",
+    "homeGlow": "#b87a1422",
+    "border": "#1c191618",
+    "cardBorder": "#1c191624",
+    "link": "#8f5906",
+    "success": "#177245",
+    "warning": "#9a5500",
+    "error": "#b91c2c"
+  },
+  "syntax": {
+    "comment": "#6a6258",
+    "punctuation": "#574f47",
+    "property": "#0f5e8c",
+    "deleted": "#b91c2c",
+    "inserted": "#177245",
+    "tag": "#b4234a",
+    "constant": "#9a5500",
+    "number": "#9a5500",
+    "string": "#1b6e4b",
+    "attrName": "#5b21b6",
+    "builtin": "#0e6b7c",
+    "operator": "#443d36",
+    "variable": "#1c1916",
+    "attrValue": "#1b6e4b",
+    "keyword": "#6d28d9",
+    "function": "#8f5906",
+    "className": "#7c2d12",
+    "regex": "#be123c"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/obsidian-velvet-light-home.svg",
+      "rendering": "auto",
+      "opacity": 0.88
+    }
+  }
+}

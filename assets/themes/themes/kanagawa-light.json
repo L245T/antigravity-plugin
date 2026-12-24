@@ -1,0 +1,41 @@
+{
+  "id": "kanagawa-light",
+  "label": "Kanagawa",
+  "mode": "light",
+  "seeds": {
+    "background": "#f2ecbc",
+    "foreground": "#2a2a37",
+    "primary": "#395296",
+    "primaryForeground": "#ffffff",
+    "codeForeground": "#2e5f70",
+    "sidebar": "#e7dfa8",
+    "card": "#f7f3d0",
+    "homeGlow": "#4d699b22",
+    "border": "#2a2a3720",
+    "cardBorder": "#2a2a372c",
+    "link": "#395296",
+    "success": "#4c6e2f",
+    "warning": "#8d580a",
+    "error": "#b82e39"
+  },
+  "syntax": {
+    "comment": "#635f52",
+    "punctuation": "#4d4b44",
+    "property": "#8d580a",
+    "deleted": "#b82e39",
+    "inserted": "#4c6e2f",
+    "tag": "#b82e39",
+    "constant": "#a64c12",
+    "number": "#9b3d63",
+    "string": "#4c6e2f",
+    "attrName": "#2e5f70",
+    "builtin": "#356862",
+    "operator": "#7a5b21",
+    "variable": "#2a2a37",
+    "attrValue": "#4c6e2f",
+    "keyword": "#624c83",
+    "function": "#395296",
+    "className": "#356862",
+    "regex": "#7a5b21"
+  }
+}

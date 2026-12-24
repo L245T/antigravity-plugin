@@ -1,0 +1,41 @@
+{
+  "id": "ayu-mirage-light",
+  "label": "Ayu Mirage",
+  "mode": "light",
+  "seeds": {
+    "background": "#fafafa",
+    "foreground": "#2e3540",
+    "primary": "#b85c00",
+    "primaryForeground": "#ffffff",
+    "codeForeground": "#1f6a99",
+    "sidebar": "#f1f3f5",
+    "card": "#ffffff",
+    "homeGlow": "#e67e2220",
+    "border": "#2e354018",
+    "cardBorder": "#2e354024",
+    "link": "#1f6a99",
+    "success": "#4c7a1f",
+    "warning": "#9a5700",
+    "error": "#c7352c"
+  },
+  "syntax": {
+    "comment": "#67727e",
+    "punctuation": "#55606e",
+    "property": "#1f6a99",
+    "deleted": "#c7352c",
+    "inserted": "#4c7a1f",
+    "tag": "#1c758a",
+    "constant": "#7b43a8",
+    "number": "#7b43a8",
+    "string": "#4c7a1f",
+    "attrName": "#a35a00",
+    "builtin": "#1c758a",
+    "operator": "#b85c00",
+    "variable": "#2e3540",
+    "attrValue": "#4c7a1f",
+    "keyword": "#b85c00",
+    "function": "#9a5700",
+    "className": "#1f6a99",
+    "regex": "#1d7a64"
+  }
+}

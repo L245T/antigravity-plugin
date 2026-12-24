@@ -1,7 +1,7 @@
 /* Visual Context Budget indicator and /compact recommendation. */
 (() => {
   'use strict';
-  const VERSION = '1.5.27';
+  const VERSION = '1.5.28';
   const initialOverride = globalThis.__AGPA_CONTEXT_OVERRIDE__ !== false;
   if (globalThis.__AGContextBudget?.version === VERSION) {
     globalThis.__AGContextBudget.setOverrideNative?.(initialOverride);
@@ -2274,7 +2274,7 @@
     .agpa-speed-chart-right {display:flex;flex-direction:column;align-items:flex-end;gap:1px;min-width:0;flex:1}
     .agpa-speed-chart-turn {font-weight:600;color:var(--foreground,#0a0a0c);white-space:nowrap;font-variant-numeric:tabular-nums}
     .agpa-speed-chart-val {font-weight:600;color:var(--primary,#2563eb);white-space:nowrap;font-variant-numeric:tabular-nums}
-    .agpa-speed-chart-model {max-width:100%;color:var(--muted-foreground,#71717a);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+    .agpa-speed-chart-model {max-width:100%;color:var(--muted-foreground,#71717a);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:inherit}
     .agpa-speed-chart-time {color:var(--muted-foreground,#71717a);white-space:nowrap;font-variant-numeric:tabular-nums}
     .agpa-speed-scroll {overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;padding-bottom:2px;scrollbar-width:thin}
     .agpa-speed-scroll::-webkit-scrollbar {height:4px}

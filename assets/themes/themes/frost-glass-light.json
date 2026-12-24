@@ -1,0 +1,48 @@
+{
+  "id": "frost-glass-light",
+  "label": "Frost Glass",
+  "mode": "light",
+  "seeds": {
+    "background": "#f4f7fb",
+    "foreground": "#131c29",
+    "primary": "#0f6cbd",
+    "primaryForeground": "#ffffff",
+    "codeForeground": "#0b5394",
+    "sidebar": "#eaf0f7",
+    "card": "#ffffff",
+    "homeGlow": "#0f6cbd24",
+    "border": "#131c2918",
+    "cardBorder": "#131c2924",
+    "link": "#0b5cab",
+    "success": "#0f7a5a",
+    "warning": "#9a5b00",
+    "error": "#c42b3c"
+  },
+  "syntax": {
+    "comment": "#556579",
+    "punctuation": "#475569",
+    "property": "#0f6cbd",
+    "deleted": "#c42b3c",
+    "inserted": "#0f7a5a",
+    "tag": "#b42362",
+    "constant": "#9a5b00",
+    "number": "#9a5b00",
+    "string": "#0e746e",
+    "attrName": "#4338ca",
+    "builtin": "#0369a1",
+    "operator": "#334155",
+    "variable": "#131c29",
+    "attrValue": "#0e746e",
+    "keyword": "#6938ef",
+    "function": "#0b5cab",
+    "className": "#92400e",
+    "regex": "#b54708"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/frost-glass-light-home.svg",
+      "rendering": "auto",
+      "opacity": 0.88
+    }
+  }
+}

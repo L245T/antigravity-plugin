@@ -39,7 +39,7 @@ Esta comprobación nunca instala ni ejecuta versiones nuevas automáticamente. E
 
 Tras cambiar el alcance es necesario pulsar **Aplicar cambios de acceso** para que entre en vigor. Antes de aplicar el cambio se revoca la conexión anterior y luego se inicia con el nuevo alcance. Elegir **Todo el escritorio** no desactiva los controles de aprobación: las reglas nativas de aprobación de acciones de Antigravity siguen aplicándose.
 
-En ambos modos, el puente expone solo el conjunto revisado de herramientas GUI (en el controlador 0.77.0, 17 herramientas para «Todo el escritorio» y 14 para «Aplicaciones seleccionadas»), excluyendo explícitamente ejecución directa de shell, scripts arbitrarios, herramientas de sistema de archivos, terminación de procesos y acople a perfiles del navegador. Aun así, operar aplicaciones mediante la GUI puede modificar archivos, cuentas o el estado de sesiones abiertas, y el contenido visible en pantalla puede enviarse al modelo activo de Antigravity. Estas restricciones se aplican únicamente a este controlador y no afectan a la terminal integrada propia de Antigravity ni a otros procesos del sistema.
+En ambos modos, el puente expone solo el conjunto revisado de herramientas GUI (en el controlador 0.85.0, 17 herramientas para «Todo el escritorio» y 14 para «Aplicaciones seleccionadas»), excluyendo explícitamente ejecución directa de shell, scripts arbitrarios, herramientas de sistema de archivos, terminación de procesos y acople a perfiles del navegador. Aun así, operar aplicaciones mediante la GUI puede modificar archivos, cuentas o el estado de sesiones abiertas, y el contenido visible en pantalla puede enviarse al modelo activo de Antigravity. Estas restricciones se aplican únicamente a este controlador y no afectan a la terminal integrada propia de Antigravity ni a otros procesos del sistema.
 
 ## Activación, desactivación y cambio de estado
 
@@ -67,7 +67,7 @@ Otros servidores MCP, el historial de conversaciones, los datos de Antigravity/G
 
 ## macOS
 
-El asistente descarga y verifica automáticamente el paquete universal oficial para macOS (Apple Silicon `arm64` e Intel `x64`) de Cua Driver (`cua-driver-rs-0.77.0-darwin-universal-binary.tar.gz`) y ejecuta el puente MCP en modo directo (`cua-driver mcp --direct`), sin requerir instalar `CuaDriver.app` ni extensiones de escritorio adicionales.
+El asistente descarga y verifica automáticamente el paquete universal oficial para macOS (Apple Silicon `arm64` e Intel `x64`) de Cua Driver (`cua-driver-rs-0.85.0-darwin-universal-binary.tar.gz`) y ejecuta el puente MCP en modo directo (`cua-driver mcp --direct`), sin requerir instalar `CuaDriver.app` ni extensiones de escritorio adicionales.
 
 Antes del primer uso, concede estos dos permisos a Antigravity en **Ajustes del Sistema → Privacidad y seguridad**:
 
@@ -92,10 +92,10 @@ Windows cuenta actualmente con pruebas de adaptadores, configuración, estructur
 
 ## Instalación, privacidad y compatibilidad
 
-- **Versión verificada del controlador**: **0.77.0**, validada estrictamente mediante SHA-256 del paquete oficial. Si tanto Uso del equipo como las actualizaciones automáticas del plugin están activados y se detecta un controlador gestionado más antiguo, el auxiliar lo actualiza al arrancar a la versión verificada manteniendo tu alcance configurado.
+- **Versión verificada del controlador**: **0.85.0**, validada estrictamente mediante SHA-256 del paquete oficial. Si tanto Uso del equipo como las actualizaciones automáticas del plugin están activados y se detecta un controlador gestionado más antiguo, el auxiliar lo actualiza al arrancar a la versión verificada manteniendo tu alcance configurado.
 - **Sin scripts remotos de instalación**: el controlador es una dependencia externa bajo licencia MIT y no se relicencia bajo la licencia 0BSD de este plugin. El repositorio no redistribuye binarios del controlador ni configuraciones privadas. La verificación SHA-256 garantiza la integridad del archivo y no equivale a una verificación de firma Sigstore.
 - **Telemetría desactivada**: todas las invocaciones del controlador lanzadas por el plugin fijan obligatoriamente `CUA_DRIVER_RS_TELEMETRY_ENABLED=0` y `CUA_TELEMETRY_ENABLED=0`, sin afectar a otros componentes Cua instalados por el usuario.
-- **Almacenamiento local**: los archivos se guardan en `computer-use/` dentro del directorio de configuración del plugin (en macOS: `~/Library/Application Support/antigravity-plugin/computer-use/`), incluyendo `state.json`, `capabilities.json` y `driver-0.77.0/`; pueden contener rutas locales de aplicaciones, por lo que no deben subirse ni compartirse.
+- **Almacenamiento local**: los archivos se guardan en `computer-use/` dentro del directorio de configuración del plugin (en macOS: `~/Library/Application Support/antigravity-plugin/computer-use/`), incluyendo `state.json`, `capabilities.json` y `driver-0.85.0/`; pueden contener rutas locales de aplicaciones, por lo que no deben subirse ni compartirse.
 - **Fusión segura de MCP y Skill**: el asistente fusiona de forma segura `~/.gemini/config/mcp_config.json` e instala la Skill en `~/.gemini/config/skills/antigravity-plugin-computer-use/`. Las entradas MCP ajenas y las Skills editadas manualmente se preservan; ante JSON inválido, enlaces simbólicos, conflictos de nombre o modificaciones concurrentes, la operación se detiene automáticamente.
 - **Refresco nativo del estado MCP**: refresca únicamente el servidor del plugin a través de una interfaz restringida de estado nativo de Antigravity, con detección adaptable o respaldo a refresco manual si cambia la estructura interna de Redux.
 
@@ -110,4 +110,4 @@ Windows cuenta actualmente con pruebas de adaptadores, configuración, estructur
 - [Documentación de MCP de Google Antigravity](https://antigravity.google/docs/mcp)
 - [Guía de uso de Cua con Antigravity / Gemini](https://cua.ai/docs/cua-driver/guides/gemini)
 - [Modelo de permisos de Cua](https://cua.ai/docs/cua-driver/guides/permissions)
-- [Página de lanzamiento de Cua Driver 0.77.0](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.77.0)
+- [Página de lanzamiento de Cua Driver 0.85.0](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.85.0)

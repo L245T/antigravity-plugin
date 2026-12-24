@@ -10,6 +10,27 @@ function readRendererState() {
     !/^https?:\/\/127\.0\.0\.1:\d+$/.test(location.origin)
   )
     return null;
+  // Reject arbitrary localhost web pages that define a plain JS stub on window.electronNative:
+  // Electron's contextBridge.exposeInMainWorld freezes the exposed bridge object and wraps functions natively.
+  const bridgeObj = globalThis.electronNative;
+  const bridgeFnSrc = (() => {
+    try {
+      return Function.prototype.toString.call(
+        bridgeObj.executeJavaScriptInIsolatedWorld,
+      );
+    } catch {
+      return "";
+    }
+  })();
+  const hasNativeBridgeShape =
+    Object.isFrozen(bridgeObj) || /\[native code\]/.test(bridgeFnSrc);
+  const hostAnchorCount = [
+    "[data-testid=settings-button]",
+    "[data-testid=sidebar-toggle]",
+    "[data-testid=titlebar-more-actions]",
+    "[data-testid=pane-titlebar-toolbar]",
+  ].reduce((acc, sel) => acc + (document.querySelector(sel) ? 1 : 0), 0);
+  if (!hasNativeBridgeShape && hostAnchorCount < 2) return null;
 
   let guestId = null;
   try {
@@ -67,6 +88,7 @@ function readRendererState() {
       nativeWorkarounds: globalThis.__AGNativeWorkarounds?.version,
       settingsNavigation: globalThis.__AGSettingsNavigation?.version,
       computerUse: globalThis.__AGComputerUse?.version,
+      envSetup: globalThis.__AGEnvSetup?.version,
       models: globalThis.__AGModelUI?.version,
       modelControls: globalThis.__AGModelControls?.version,
       contextBudget: globalThis.__AGContextBudget?.version,

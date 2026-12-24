@@ -1,0 +1,48 @@
+{
+  "id": "frost-glass-dark",
+  "label": "Frost Glass",
+  "mode": "dark",
+  "seeds": {
+    "background": "#0e131a",
+    "foreground": "#edf3fa",
+    "primary": "#6cb8ff",
+    "primaryForeground": "#07131f",
+    "codeForeground": "#9ad4ff",
+    "sidebar": "#0b1016",
+    "card": "#161f2a",
+    "homeGlow": "#6cb8ff33",
+    "border": "#c8defa24",
+    "cardBorder": "#c8defa30",
+    "link": "#82c4ff",
+    "success": "#4cd4a3",
+    "warning": "#f4bf64",
+    "error": "#ff7a84"
+  },
+  "syntax": {
+    "comment": "#8698ae",
+    "punctuation": "#a7b8cc",
+    "property": "#8ac9ff",
+    "deleted": "#ff7a84",
+    "inserted": "#4cd4a3",
+    "tag": "#f28cb1",
+    "constant": "#f4bf64",
+    "number": "#f4bf64",
+    "string": "#7de2d1",
+    "attrName": "#a9b7ff",
+    "builtin": "#75d5f0",
+    "operator": "#bdcde0",
+    "variable": "#edf3fa",
+    "attrValue": "#7de2d1",
+    "keyword": "#b5a1ff",
+    "function": "#7abaff",
+    "className": "#f8d58b",
+    "regex": "#ffa07a"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/frost-glass-dark-home.svg",
+      "rendering": "auto",
+      "opacity": 0.92
+    }
+  }
+}

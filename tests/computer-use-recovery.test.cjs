@@ -87,7 +87,54 @@ test('screen diagnostic discards image data and normal checks never request capt
  const captured=await probe(process.execPath,fake,{desktop:true});assert.equal(captured.desktop.ok,true);assert.ok(!JSON.stringify(captured).includes('private-pixels'));
 });
 
+test('screen diagnostic records concise text reason when capture returns an error',async t=>{
+ const {root}=await fixture(t);const fake=path.join(root,'fake-mcp-fail.cjs');
+ await fs.writeFile(fake,`const readline=require('node:readline');readline.createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);if(!m.id)return;let result={};if(m.id===2)result={tools:[{name:'get_window_state'},{name:'click'},{name:'get_desktop_state'}]};if(m.id===3){result={isError:true,content:[{type:'text',text:'Screen Recording permission required'}]};}process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n');});`);
+ const {probe}=require('../common/computer-use-protocol.cjs');
+ const failed=await probe(process.execPath,fake,{desktop:true});
+ assert.equal(failed.ok,true);
+ assert.equal(failed.desktop.ok,false);
+ assert.match(failed.desktop.reason,/Screen Recording permission required/);
+});
+
+test('installing a newer reviewed driver prunes stale owned driver folders even while install operation is active',async t=>{
+ const oldVersion='0.77.0';
+ const oldHashes={
+  x64:'e933536b476c778008f545bdd39e08aa0274fd8d4a6e7ca5dc80bf386949efb9',
+  arm64:'8bf5f14eea036e9cb035adac3785fcdd43ffdf4a511fd327475c9a815e49817f',
+ };
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'agpa-cu-prune-')));
+ t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const expectedSha=ASSETS[`linux-${process.arch}`][1];
+ const oldDir=path.join(root,'plugin','computer-use','driver-'+oldVersion);
+ await fs.mkdir(oldDir,{recursive:true});
+ await fs.writeFile(path.join(oldDir,'cua-driver'),'old-driver');
+ await fs.writeFile(path.join(oldDir,'receipt.json'),JSON.stringify({version:oldVersion,sha256:oldHashes[process.arch]}));
+ const releaseMod=require('../common/computer-use-release.cjs');
+ const origInstall=releaseMod.install;
+ releaseMod.install=async(targetDir,_adapter,{validate})=>{
+  await fs.mkdir(targetDir,{recursive:true});
+  const bin=path.join(targetDir,'cua-driver');
+  await fs.writeFile(bin,'#!'+process.execPath+'\nconsole.log('+JSON.stringify('cua-driver '+VERSION)+');\n',{mode:0o700});
+  await fs.writeFile(path.join(targetDir,'receipt.json'),JSON.stringify({version:VERSION,sha256:expectedSha}));
+  if(validate)await validate(bin);
+  return {version:VERSION,folder:targetDir,file:bin};
+ };
+ t.after(()=>{releaseMod.install=origInstall;});
+ const adapter={executable:'cua-driver',environment:async()=>({session:'x11',needsHelper:false}),defaultApps:async()=>[]};
+ const manager=createManager({platform:'linux',home:root,configDir:path.join(root,'plugin'),adapter});
+ assert.equal((await manager.status()).driverVersion,oldVersion);
+ const done=await finish(manager,'install');
+ assert.equal(done.error,null);
+ assert.equal(done.driverVersion,VERSION);
+ await assert.rejects(fs.lstat(oldDir),{code:'ENOENT'});
+});
+
 for (const [version, digests] of [
+ ['0.77.0', {
+  x64: 'e933536b476c778008f545bdd39e08aa0274fd8d4a6e7ca5dc80bf386949efb9',
+  arm64: '8bf5f14eea036e9cb035adac3785fcdd43ffdf4a511fd327475c9a815e49817f',
+ }],
  ['0.52.9', {
   x64: 'f20c3d3b468778d03ec25bef32a40be2b83b3ef8961cf7816295acdbcf5ff273',
   arm64: 'b3c1be792b132b9af8a0b3f54e9d2e3edab74860d27c1ed539f4907d111daf0a',

@@ -60,7 +60,7 @@ Después de instalar, abre Antigravity desde el lanzador de aplicaciones (si ya 
 - **Ajustes → Apariencia**: modo de icono de aplicación y bandeja; interfaz en 8 idiomas (seguir sistema y 8 idiomas), sincronización del idioma de planificación del agente y traducción por párrafos de los bloques de pensamiento con control de límite de peticiones; tarjeta local de uso en inicio y reemplazo del indicador nativo de contexto.
 - **Ajustes → Plugin**: actualizaciones del plugin, recarga en caliente e interruptor general; Integración de Gemini (experimental) y precalentamiento en segundo plano; mejoras visuales; **Ahorro de energía** (sustitución de desenfoque con batería, indicadores paso a paso a 2.2Hz y reducción de sondeos); interruptores de compatibilidad y correcciones nativas.
 - **Ajustes → Mascota de escritorio**: mascota nativa independiente en C++20 + X11/EGL/GLES3 + Cairo/Pango con menú contextual multilingüe, evasión en pantalla completa, selector de las cuatro formas y modo de energía, y paso a pixel art 2D a 8fps con batería.
-- **Ajustes → Uso del equipo**: instalación bajo demanda del paquete oficial Cua Driver `0.77.0` para Linux `x86-64`/`ARM64`; consulta [docs/es/COMPUTER_USE.md](../docs/es/COMPUTER_USE.md).
+- **Ajustes → Uso del equipo**: instalación bajo demanda del paquete oficial Cua Driver `0.85.0` para Linux `x86-64`/`ARM64`; consulta [docs/es/COMPUTER_USE.md](../docs/es/COMPUTER_USE.md).
 - **Ajustes → Atajos**: personaliza el atajo de cambio de vista (por defecto `Ctrl+Alt+G`).
 
 ## Cómo funcionan los iconos dinámicos

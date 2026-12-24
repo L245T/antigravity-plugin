@@ -1,0 +1,48 @@
+{
+  "id": "aurora-silk-dark",
+  "label": "Aurora Silk",
+  "mode": "dark",
+  "seeds": {
+    "background": "#091318",
+    "foreground": "#e6f5f2",
+    "primary": "#2dd4bf",
+    "primaryForeground": "#041c19",
+    "codeForeground": "#76e8d9",
+    "sidebar": "#070f14",
+    "card": "#102028",
+    "homeGlow": "#2dd4bf34",
+    "border": "#76e8d922",
+    "cardBorder": "#76e8d930",
+    "link": "#53dfce",
+    "success": "#4ade80",
+    "warning": "#fbbf24",
+    "error": "#fb7185"
+  },
+  "syntax": {
+    "comment": "#7698a0",
+    "punctuation": "#9ab9c0",
+    "property": "#67d7f4",
+    "deleted": "#fb7185",
+    "inserted": "#4ade80",
+    "tag": "#f472b6",
+    "constant": "#fbbf24",
+    "number": "#fbbf24",
+    "string": "#5eead4",
+    "attrName": "#93c5fd",
+    "builtin": "#38bdf8",
+    "operator": "#a7c4cb",
+    "variable": "#e6f5f2",
+    "attrValue": "#5eead4",
+    "keyword": "#c4b5fd",
+    "function": "#60a5fa",
+    "className": "#fde047",
+    "regex": "#fda4af"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/aurora-silk-dark-home.svg",
+      "rendering": "auto",
+      "opacity": 0.92
+    }
+  }
+}

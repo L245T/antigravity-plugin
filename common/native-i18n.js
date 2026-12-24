@@ -1,7 +1,7 @@
 /* Safe, reversible zh/zh-TW localization for native Antigravity UI chrome. */
 (() => {
   "use strict";
-  const VERSION = "1.2.27";
+  const VERSION = "1.2.30";
   let catalogs = globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   delete globalThis.__AGPA_NATIVE_TRANSLATIONS__;
   const initialAutoTranslateThinking =
@@ -200,6 +200,33 @@
     "Done",
     "Copied to clipboard",
     "Comment on plan",
+    "A holiday reset, on us",
+    "Holiday reset gift",
+    "Holiday gift",
+    "Enjoy the reset!",
+    "Enjoy the reset! Happy holidays.",
+    "Happy holidays.",
+    "Your Gemini usage limits have been reset!",
+    "Hide holiday hat",
+    "Hide Seasonal Touches",
+    "Holiday reset",
+    "Banked Resets",
+    "Covered by Banked Resets",
+    "Banked resets vault",
+    "No banked resets",
+    "Use banked reset",
+  ]);
+
+  // 2.43.0 official zh-CN / zh-TW catalogs still leave these newest holiday strings in English.
+  const OFFICIAL_ZH_GAP_FILL = new Set([
+    "A holiday reset, on us",
+    "Holiday reset gift",
+    "Holiday gift",
+    "Enjoy the reset!",
+    "Enjoy the reset! Happy holidays.",
+    "Happy holidays.",
+    "Your Gemini usage limits have been reset!",
+    "Hide holiday hat",
   ]);
 
   const STEP_ACTION_VERBS = {
@@ -802,6 +829,114 @@
       return isTw ? `將於${dur}後重設` : `将于${dur}后重置`;
     }
 
+    const outOfQuotaResets = /^Out of quota\s*·\s*resets in\s+(.+)$/i.exec(
+      trimmed,
+    );
+    if (outOfQuotaResets) {
+      const dur = outOfQuotaResets[1]
+        .replace(/,\s*/g, " ")
+        .replace(/\b(\d+)\s*(?:days?|d)\b/gi, "$1天")
+        .replace(/\b(\d+)\s*(?:hours?|hr|h)\b/gi, isTw ? "$1小時" : "$1小时")
+        .replace(/\b(\d+)\s*(?:minutes?|mins?|m)\b/gi, isTw ? "$1分鐘" : "$1分钟")
+        .replace(/\b(\d+)\s*(?:seconds?|secs?|s)\b/gi, "$1秒")
+        .replace(/\s+/g, "");
+      return isTw ? `配額已用完 · ${dur}後重設` : `配额已用完 · ${dur}后重置`;
+    }
+
+    const useBankedReset = /^Use banked reset\s*\((\d+)\s+left\)$/i.exec(
+      trimmed,
+    );
+    if (useBankedReset) {
+      return isTw
+        ? `使用儲備重設（剩餘 ${useBankedReset[1]} 次）`
+        : `使用储备重置（剩余 ${useBankedReset[1]} 次）`;
+    }
+    const bankedAvailable = /^(\d+)\s+banked resets?\s+available$/i.exec(
+      trimmed,
+    );
+    if (bankedAvailable) {
+      return isTw
+        ? `可用 ${bankedAvailable[1]} 次儲備重設`
+        : `可用 ${bankedAvailable[1]} 次储备重置`;
+    }
+    const bankedCount = /^(\d+)\s+banked resets?$/i.exec(trimmed);
+    if (bankedCount) {
+      return isTw
+        ? `${bankedCount[1]} 次儲備重設`
+        : `${bankedCount[1]} 次储备重置`;
+    }
+    const redeemedReset =
+      /^Redeemed\s+(.+?)!\s*(.+?)\s+back to 100%\.?$/i.exec(trimmed);
+    if (redeemedReset) {
+      return isTw
+        ? `已兌換 ${redeemedReset[1]}！${redeemedReset[2]} 已恢復至 100%。`
+        : `已兑换 ${redeemedReset[1]}！${redeemedReset[2]} 已恢复至 100%。`;
+    }
+    const haveResetOffer =
+      /^You have\s+(.+?)\s+[—-]\s+use it now to restore 100%\.?$/i.exec(
+        trimmed,
+      );
+    if (haveResetOffer) {
+      return isTw
+        ? `您有 ${haveResetOffer[1]}，立即使用即可恢復至 100%。`
+        : `您有 ${haveResetOffer[1]}，立即使用即可恢复至 100%。`;
+    }
+    const restoreConfirm =
+      /^This will restore your\s+(.+?)\s+back to 100% using your\s+(?:(soonest-expiring)\s+)?banked reset\s+\((.+?)\)\.\s*You will have\s+(no banked resets|(\d+)\s+banked resets?)\s+remaining afterwards\.?$/i.exec(
+        trimmed,
+      );
+    if (restoreConfirm) {
+      const cov = restoreConfirm[1];
+      const soonest = Boolean(restoreConfirm[2]);
+      const resetMeta = restoreConfirm[3].replace(
+        /,\s*expires\s+(.+)$/i,
+        (_, exp) => (isTw ? `，${exp} 到期` : `，${exp} 到期`),
+      );
+      const remNum = restoreConfirm[5];
+      const which = soonest
+        ? isTw
+          ? "最快過期的儲備重設"
+          : "最快过期的储备重置"
+        : isTw
+          ? "儲備重設"
+          : "储备重置";
+      const remPart = remNum
+        ? isTw
+          ? `使用後，您還將剩餘 ${remNum} 次儲備重設。`
+          : `使用后，您还将剩余 ${remNum} 次储备重置。`
+        : isTw
+          ? "使用後，您將沒有剩餘的儲備重設。"
+          : "使用后，您将没有剩余的储备重置。";
+      return isTw
+        ? `這將使用您${which}（${resetMeta}）將您的 ${cov} 恢復至 100%。${remPart}`
+        : `这将使用您${which}（${resetMeta}）将您的 ${cov} 恢复至 100%。${remPart}`;
+    }
+    const autoLocaleBanner =
+      /^Display language was automatically set to\s+(.+?)\s+based on your system settings\.?$/i.exec(
+        trimmed,
+      );
+    if (autoLocaleBanner) {
+      return isTw
+        ? `已根據您的系統設定將顯示語言自動設為「${autoLocaleBanner[1]}」。`
+        : `已根据您的系统设置将显示语言自动设为“${autoLocaleBanner[1]}”。`;
+    }
+    const limitReached5h =
+      /^Your 5-hour usage limit has been reached\.\s*It will refresh on\s+(.+?)\.?$/i.exec(
+        trimmed,
+      );
+    if (limitReached5h) {
+      return isTw
+        ? `您已達到 5 小時用量限額。限額將於 ${limitReached5h[1]} 重新整理。`
+        : `您已达到 5 小时用量限额。限额将于 ${limitReached5h[1]} 刷新。`;
+    }
+    const modelQuotaResetsOn =
+      /^Your quota for this model resets on\s+(.+?)\.?$/i.exec(trimmed);
+    if (modelQuotaResetsOn) {
+      return isTw
+        ? `您使用此模型的配額將於 ${modelQuotaResetsOn[1]} 重設。`
+        : `您使用此模型的配额将于 ${modelQuotaResetsOn[1]} 重置。`;
+    }
+
     const seasonalThrough =
       /^Small holiday details through ([A-Za-z]{3,9})\s+(\d{1,2})\.?$/i.exec(
         trimmed,
@@ -1305,7 +1440,7 @@
       padding: 8px 10px;
       border-radius: 6px;
       background: color-mix(in srgb, currentColor 6%, transparent);
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-family: var(--font-mono, inherit);
       font-size: 0.92em;
       white-space: pre-wrap;
       overflow-x: auto;
@@ -2585,24 +2720,79 @@
     return low;
   }
 
-  function isHostOfficiallyLocalized(targetLang) {
+  function getHostOfficialLang() {
     const docLang = normalizeHostLang(document.documentElement?.lang);
-    if (docLang === targetLang) return true;
+    if (docLang && docLang !== "en") return docLang;
     try {
       const uiLang = normalizeHostLang(
         globalThis.chrome?.i18n?.getUILanguage?.(),
       );
-      if (uiLang === targetLang && docLang !== "en") return true;
+      if (uiLang && uiLang !== "en" && docLang !== "en") return uiLang;
     } catch {}
-    return false;
+    return null;
+  }
+
+  function getLocalizationMode(lang) {
+    if (lang !== "zh" && lang !== "zh-TW") return "off";
+    const hostLang = getHostOfficialLang();
+    if (!hostLang) return "full";
+    if (hostLang === lang) return "gap-fill";
+    return "off";
+  }
+
+  function processGapFillNode(node, lang) {
+    if (!node || typeof node.nodeValue !== "string") return;
+    const parent = node.parentElement;
+    if (!parent || typeof parent.closest !== "function") return;
+    if (parent.closest(SKIP_SELECTOR) || parent.closest(PROSE_SKIP_SELECTOR)) return;
+    let entry = tracked.get(node);
+    const current = node.nodeValue;
+    if (entry && current !== entry.translated) {
+      entry.original = current;
+    }
+    const source = entry ? entry.original : current;
+    const trimmed = source.trim();
+    if (!OFFICIAL_ZH_GAP_FILL.has(trimmed)) {
+      if (entry && current !== entry.original) node.nodeValue = entry.original;
+      return;
+    }
+    const next = translateString(source, lang, "chrome");
+    if (!next) return;
+    if (!entry) {
+      entry = { original: source, translated: next };
+      tracked.set(node, entry);
+      refs.add(new WeakRef(node));
+    } else {
+      entry.translated = next;
+    }
+    if (node.nodeValue !== next) node.nodeValue = next;
+  }
+
+  function walkGapFill(root, lang) {
+    if (!root) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) processGapFillNode(node, lang);
   }
 
   function apply() {
     if (stopped) return;
     const lang = i18n.language;
     scanThinkingTranslations();
-    if ((lang !== "zh" && lang !== "zh-TW") || isHostOfficiallyLocalized(lang)) {
+    const locMode = getLocalizationMode(lang);
+    if (locMode === "off") {
       restoreAll();
+      return;
+    }
+    if (locMode === "gap-fill") {
+      restoreAll();
+      if (document.body && typeof document.body.nodeType === "number") {
+        walkGapFill(document.body, lang);
+      } else {
+        for (const root of document.querySelectorAll(CHROME_SELECTOR)) {
+          walkGapFill(root, lang);
+        }
+      }
       return;
     }
     const chromeRoots = [...document.querySelectorAll(CHROME_SELECTOR)];
@@ -2623,11 +2813,70 @@
     processPlaceholderAttrs(lang);
   }
 
-  function schedule() {
+  const dirtyRoots = new Set();
+  let pendingFullApply = false;
+  function applyIncremental() {
+    if (stopped) return;
+    if (pendingFullApply || dirtyRoots.size === 0 || dirtyRoots.size > 40) {
+      dirtyRoots.clear();
+      pendingFullApply = false;
+      apply();
+      return;
+    }
+    const lang = i18n.language;
+    scanThinkingTranslations();
+    const locMode = getLocalizationMode(lang);
+    if (locMode === "off") {
+      dirtyRoots.clear();
+      restoreAll();
+      return;
+    }
+    const roots = [...dirtyRoots];
+    dirtyRoots.clear();
+    if (locMode === "gap-fill") {
+      for (const root of roots) {
+        if (!root?.isConnected) continue;
+        if (root.nodeType === 3) processGapFillNode(root, lang);
+        else if (root.nodeType === 1) walkGapFill(root, lang);
+      }
+      return;
+    }
+    for (const root of roots) {
+      if (!root?.isConnected) continue;
+      if (root.nodeType === 3) {
+        const parent = root.parentElement;
+        if (!parent || typeof parent.closest !== "function") continue;
+        const scope = parent.closest(CHROME_SELECTOR) ? "chrome" : "main";
+        processTextNode(root, lang, scope);
+        continue;
+      }
+      if (root.nodeType !== 1) continue;
+      if (typeof root.closest === "function" && root.closest(SKIP_SELECTOR)) continue;
+      const inChrome =
+        (typeof root.matches === "function" && root.matches(CHROME_SELECTOR)) ||
+        (typeof root.closest === "function" && !!root.closest(CHROME_SELECTOR));
+      if (inChrome) {
+        walkRoot(root, lang, "chrome");
+      } else {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          const parent = node.parentElement;
+          if (!parent || typeof parent.closest !== "function") continue;
+          const scope = parent.closest(CHROME_SELECTOR) ? "chrome" : "main";
+          processTextNode(node, lang, scope);
+        }
+      }
+    }
+    processPlaceholderAttrs(lang);
+  }
+
+  function schedule(full = false) {
+    if (full) pendingFullApply = true;
     if (stopped || timer) return;
     timer = setTimeout(() => {
       timer = null;
-      apply();
+      applyIncremental();
     }, 30);
   }
 
@@ -2735,7 +2984,36 @@
       }
       if (needThinkingScan) scheduleThinkingScan();
     }
-    if ((lang !== "zh" && lang !== "zh-TW") || isHostOfficiallyLocalized(lang)) return;
+    const locMode = getLocalizationMode(lang);
+    if (locMode === "off") return;
+    if (locMode === "gap-fill") {
+      let needScheduleGap = false;
+      for (const r of records) {
+        if (r.type === "childList" && r.addedNodes?.length) {
+          for (const added of r.addedNodes) {
+            if (added && added.nodeType === 1) {
+              if (
+                (typeof added.matches === "function" &&
+                  added.matches(POPUP_SELECTOR)) ||
+                (typeof added.closest === "function" &&
+                  added.closest(POPUP_SELECTOR))
+              ) {
+                walkGapFill(added, lang);
+              } else {
+                dirtyRoots.add(added);
+                needScheduleGap = true;
+              }
+            } else if (added && added.nodeType === 3) {
+              processGapFillNode(added, lang);
+            }
+          }
+        } else if (r.type === "characterData" && r.target?.nodeType === 3) {
+          processGapFillNode(r.target, lang);
+        }
+      }
+      if (needScheduleGap) schedule(false);
+      return;
+    }
     let needSchedule = false;
     for (const r of records) {
       if (
@@ -2799,9 +3077,18 @@
       ) {
         continue;
       }
+      if (r.type === "childList" && r.addedNodes?.length) {
+        for (const added of r.addedNodes) {
+          if (added && (added.nodeType === 1 || added.nodeType === 3)) {
+            dirtyRoots.add(added);
+          }
+        }
+      } else {
+        dirtyRoots.add(target);
+      }
       needSchedule = true;
     }
-    if (needSchedule) schedule();
+    if (needSchedule) schedule(false);
   });
   observer.observe(document.body, {
     subtree: true,
@@ -2832,8 +3119,7 @@
   const unsubscribe = i18n.subscribe(() => {
     const lang = i18n.language;
     scanThinkingTranslations();
-    if ((lang !== "zh" && lang !== "zh-TW") || isHostOfficiallyLocalized(lang))
-      restoreAll();
+    if (getLocalizationMode(lang) === "off") restoreAll();
     else apply();
   });
 

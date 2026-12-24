@@ -1,0 +1,41 @@
+{
+  "id": "paper-ink-dark",
+  "label": "Paper Ink",
+  "mode": "dark",
+  "seeds": {
+    "background": "#161716",
+    "foreground": "#e5e3dc",
+    "primary": "#8eb897",
+    "primaryForeground": "#0f1912",
+    "codeForeground": "#a6cbb0",
+    "sidebar": "#121312",
+    "card": "#1e201e",
+    "homeGlow": "#8eb89722",
+    "border": "#e5e3dc1c",
+    "cardBorder": "#e5e3dc28",
+    "link": "#8eb897",
+    "success": "#7cc98e",
+    "warning": "#dfb86b",
+    "error": "#e57c73"
+  },
+  "syntax": {
+    "comment": "#8b8f88",
+    "punctuation": "#a7aba4",
+    "property": "#90b8cc",
+    "deleted": "#e57c73",
+    "inserted": "#7cc98e",
+    "tag": "#de8a82",
+    "constant": "#dfb86b",
+    "number": "#dfb86b",
+    "string": "#96c79a",
+    "attrName": "#b4a7d6",
+    "builtin": "#82b9b2",
+    "operator": "#b7bbb4",
+    "variable": "#e5e3dc",
+    "attrValue": "#96c79a",
+    "keyword": "#c2a6dc",
+    "function": "#8eb8d6",
+    "className": "#e2c482",
+    "regex": "#e09c72"
+  }
+}

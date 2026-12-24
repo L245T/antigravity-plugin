@@ -935,3 +935,240 @@ test('backgroundTaskSummaryFor distinguishes daemon-only long-lived tasks from b
   assert.equal(mixedSummary.blockingActive, 1);
   assert.equal(mixedSummary.daemonOnly, false);
 });
+
+test('openSubagentDetail dispatches native sidePanelV2/setContent and sidePanel/setSidePanelOpen when Overview DOM is closed', () => {
+  const parentId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const childId = '11111111-2222-4333-8444-555555555555';
+  const dispatched = [];
+  const fakeStore = {
+    getState: () => ({
+      trajectorySummaries: {
+        summaries: {
+          [childId]: {
+            status: 2,
+            notFullyIdle: true,
+            killed: false,
+            trajectoryMetadata: {
+              parentConversationId: parentId,
+              subagentSpec: { role: '代码架构分析员', typeName: 'research' }
+            }
+          }
+        },
+        indexes: { byParent: { [parentId]: { [childId]: true } } }
+      }
+    }),
+    dispatch: action => dispatched.push(action)
+  };
+  const rootEl = {
+    __reactContainer$test: {
+      memoizedProps: { value: { store: fakeStore } },
+      child: null,
+      sibling: null,
+      return: null
+    }
+  };
+  const root = {
+    defaultView: { location: { pathname: `/c/${parentId}`, hash: '', search: '' } },
+    getElementById: id => (id === 'root' ? rootEl : null),
+    querySelector: () => null,
+    querySelectorAll: () => []
+  };
+
+  const list = rules.scanSubagents(root);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].element, null);
+  assert.equal(list[0].parentCascadeId, parentId);
+
+  const opened = rules.openSubagentDetail(root, list[0]);
+  assert.equal(opened, true);
+  assert.equal(dispatched.length, 2);
+  assert.deepEqual(dispatched[0], {
+    type: 'sidePanelV2/setContent',
+    payload: {
+      panelScope: { kind: 'cascadeId', cascadeId: parentId },
+      content: {
+        type: 'subagentView',
+        subagentView: {
+          childCascadeId: childId,
+          title: '代码架构分析员'
+        }
+      }
+    }
+  });
+  assert.deepEqual(dispatched[1], {
+    type: 'sidePanel/setSidePanelOpen',
+    payload: {
+      panelScope: { kind: 'cascadeId', cascadeId: parentId },
+      isOpen: true
+    }
+  });
+});
+
+test('openBackgroundTaskDetail opens native backgroundTaskView tab from agentStateProvider or closedTabs without mounted DOM', () => {
+  const cascadeId = '7d2ff801-7948-4eb6-b5cf-6959aa5717f0';
+  const trajectoryId = '2110fa1d-331d-4040-90fe-9bfdad68026a';
+  const taskId = `${cascadeId}/task-17089`;
+  const dispatched = [];
+
+  const provider = {
+    getState: () => ({
+      backgroundTasks: [
+        {
+          taskSnapshot: {
+            taskId,
+            stepIndex: 17089,
+            toolName: 'run_command',
+            toolSummary: '重编并校验 Linux 双架构桌宠包',
+            description: 'docker build --platform linux/amd64 ...',
+            logUri: 'file:///tmp/task-17089.log'
+          }
+        }
+      ]
+    }),
+    onDidChange: () => ({ dispose() {} })
+  };
+
+  const fakeStore = {
+    getState: () => ({
+      trajectorySummaries: {
+        summaries: {
+          [cascadeId]: { trajectoryId }
+        }
+      },
+      sidePanelV2: {
+        conversationPanes: {
+          [cascadeId]: {
+            tabs: [],
+            closedTabs: [
+              {
+                tab: {
+                  id: `bgtask__${cascadeId}/task-20001`,
+                  content: {
+                    type: 'backgroundTaskView',
+                    backgroundTaskView: {
+                      cascadeId,
+                      taskId: `${cascadeId}/task-20001`,
+                      trajectoryId,
+                      stepIndex: 20001,
+                      commandText: 'npm test',
+                      title: '历史缓存任务'
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }),
+    dispatch: action => dispatched.push(action)
+  };
+
+  const viewportEl = {
+    __reactFiber$test: {
+      memoizedProps: { value: { cascadeContext: { state: { agentStateProvider: provider } } } },
+      return: null
+    }
+  };
+  const rootEl = {
+    __reactContainer$test: {
+      memoizedProps: { value: { store: fakeStore } },
+      child: null,
+      sibling: null,
+      return: null
+    }
+  };
+  const root = {
+    defaultView: { location: { pathname: `/c/${cascadeId}`, hash: '', search: '' } },
+    getElementById: id => (id === 'root' ? rootEl : null),
+    querySelector: sel => (sel === '[data-testid="autoscroll-viewport"]' ? viewportEl : null),
+    querySelectorAll: () => []
+  };
+
+  const tasks = rules.scanBackgroundTasks(root);
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].element, null);
+  assert.equal(tasks[0].cascadeId, cascadeId);
+  assert.equal(tasks[0].trajectoryId, trajectoryId);
+  assert.equal(tasks[0].stepIndex, 17089);
+
+  const ok = rules.openBackgroundTaskDetail(root, tasks[0]);
+  assert.equal(ok, true);
+  assert.equal(dispatched.length, 2);
+  assert.deepEqual(dispatched[0], {
+    type: 'sidePanelV2/setContent',
+    payload: {
+      panelScope: { kind: 'cascadeId', cascadeId },
+      content: {
+        type: 'backgroundTaskView',
+        backgroundTaskView: {
+          cascadeId,
+          taskId,
+          trajectoryId,
+          stepIndex: 17089,
+          commandText: 'docker build --platform linux/amd64 ...',
+          title: '重编并校验 Linux 双架构桌宠包',
+          logUri: 'file:///tmp/task-17089.log'
+        }
+      }
+    }
+  });
+  assert.deepEqual(dispatched[1], {
+    type: 'sidePanel/setSidePanelOpen',
+    payload: {
+      panelScope: { kind: 'cascadeId', cascadeId },
+      isOpen: true
+    }
+  });
+
+  // Also test enriching sparse runningItemsApi task from sidePanelV2 closedTabs cache
+  dispatched.length = 0;
+  const okSparse = rules.openBackgroundTaskDetail(root, {
+    id: `${cascadeId}/task-20001`,
+    title: '历史缓存任务',
+    cascadeId,
+    element: null
+  });
+  assert.equal(okSparse, true);
+  assert.equal(dispatched[0].payload.content.backgroundTaskView.stepIndex, 20001);
+  assert.equal(dispatched[0].payload.content.backgroundTaskView.commandText, 'npm test');
+});
+
+test('openBackgroundTaskDetail falls back to clicking role=button background-task-row or idle-status-text when Redux is absent', () => {
+  let rowClicked = false;
+  const rowEl = {
+    tagName: 'DIV',
+    isConnected: true,
+    textContent: '运行回归校验',
+    getAttribute: attr => (attr === 'data-testid' ? 'background-task-row' : attr === 'role' ? 'button' : null),
+    click: () => { rowClicked = true; }
+  };
+  const domRoot = {
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: sel => (sel === '[data-testid="background-task-row"]' ? [rowEl] : [])
+  };
+  assert.equal(
+    rules.openBackgroundTaskDetail(domRoot, { id: 'raw-1', title: '运行回归校验', element: null }),
+    true
+  );
+  assert.equal(rowClicked, true);
+
+  let idleClicked = false;
+  const idleBtn = {
+    tagName: 'BUTTON',
+    isConnected: true,
+    closest: () => null,
+    click: () => { idleClicked = true; }
+  };
+  const idleRoot = {
+    getElementById: () => null,
+    querySelector: sel => (sel === '[data-testid="idle-status-text"]' ? idleBtn : null),
+    querySelectorAll: () => []
+  };
+  assert.equal(
+    rules.openBackgroundTaskDetail(idleRoot, { id: 'idle-status-task-1', title: '1 task running', element: idleBtn }),
+    true
+  );
+  assert.equal(idleClicked, true);
+});

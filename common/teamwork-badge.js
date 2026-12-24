@@ -1,7 +1,7 @@
 /* Top titlebar badge displaying active and completed subagents in Teamwork mode. */
 (() => {
   'use strict';
-  const VERSION = '1.0.15';
+  const VERSION = '1.0.16';
   if (globalThis.__AGTeamworkBadge?.version === VERSION) return;
   globalThis.__AGTeamworkBadge?.destroy();
 
@@ -186,7 +186,9 @@
 
         item.append(statusDot, info);
         item.addEventListener('click', () => {
-          if (sa.element && sa.element.isConnected) {
+          if (typeof rules.openSubagentDetail === 'function') {
+            rules.openSubagentDetail(document, sa);
+          } else if (sa.element && sa.element.isConnected) {
             if (sa.element.getAttribute?.('data-testid') === 'subagent-node' && typeof sa.element.click === 'function') {
               sa.element.click();
             } else {
@@ -262,7 +264,9 @@
 
         item.append(statusDot, info);
         item.addEventListener('click', () => {
-          if (task.element && task.element.isConnected) {
+          if (typeof rules.openBackgroundTaskDetail === 'function') {
+            rules.openBackgroundTaskDetail(document, task);
+          } else if (task.element && task.element.isConnected) {
             if (typeof task.element.click === 'function' && task.element.tagName === 'BUTTON') {
               task.element.click();
             } else if (typeof task.element.scrollIntoView === 'function') {

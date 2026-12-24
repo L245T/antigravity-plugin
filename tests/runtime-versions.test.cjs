@@ -36,6 +36,7 @@ test("renderer versions match the daemon's injection guards", () => {
     nativeWorkarounds: "native-workarounds.js",
     shortcuts: "shortcuts.js",
     computerUse: "computer-use-settings.js",
+    envSetup: "env-setup-ui.js",
     settingsNavigation: "settings-navigation.js",
     headerPlacement: "header-placement.js",
     companion: "companion-ui.js",

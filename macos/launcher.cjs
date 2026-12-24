@@ -7,7 +7,7 @@ const net = require("node:net");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 const paths = require("../common/platform-paths.cjs").getPaths();
-const { attachNative } = require("./native-attach.cjs");
+const { attachNative, closeInspector } = require("./native-attach.cjs");
 const { nativePageTarget } = require("../common/cdp-connection.cjs");
 const { rotateLogFile } = require("../common/cache-maintenance.cjs");
 
@@ -27,7 +27,65 @@ const socketPath =
     : rawSocketPath;
 let daemon = null,
   launching = null,
-  server = null;
+  server = null,
+  initialExeIdentity = null,
+  relaunching = false,
+  exeCheckTimer = null;
+
+async function captureExeIdentity(appExe, statFn = fsp.stat) {
+  try {
+    const stat = await statFn(appExe);
+    return {
+      path: appExe,
+      dev: Number(stat.dev),
+      ino: Number(stat.ino),
+      size: Number(stat.size),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function hasExeIdentityChanged(previous, current) {
+  if (!previous || !current) return false;
+  if (previous.path && current.path && previous.path !== current.path) {
+    return true;
+  }
+  return previous.dev !== current.dev || previous.ino !== current.ino;
+}
+
+async function relaunchIfAppExecutableChanged() {
+  if (relaunching || !initialExeIdentity) return false;
+  let data;
+  try {
+    data = await installation();
+  } catch {
+    return false;
+  }
+  const current = await captureExeIdentity(data.appExe);
+  if (!hasExeIdentityChanged(initialExeIdentity, current)) return false;
+  relaunching = true;
+  log(
+    "Antigravity executable changed on disk (e.g. host auto-update); restarting watcher to refresh macOS code-signature/TCC identity.",
+  );
+  await shutdown();
+  const managedByLaunchd =
+    process.env.XPC_SERVICE_NAME === "com.antigravity-plugin.helper";
+  if (!managedByLaunchd) {
+    try {
+      const next = spawn(data.appExe, [__filename, "--watch"], {
+        cwd: __dirname,
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+        detached: true,
+        stdio: "ignore",
+      });
+      next.unref();
+    } catch (error) {
+      log("Watcher handoff spawn failed: " + error.message);
+    }
+  }
+  process.exit(0);
+}
 
 function appBundleFromExecutable(appExe) {
   const contentsDir = path.dirname(path.dirname(appExe));
@@ -231,6 +289,7 @@ async function launch() {
               await attachNative(wsUrl, paths);
               log("Native icon controller attached; inspector cleanup scheduled.");
             } catch (error) {
+              await closeInspector(wsUrl).catch(() => {});
               log("Native icon setup unavailable: " + error.message);
             }
           })
@@ -263,9 +322,17 @@ async function launch() {
         await attachNative(match[1], paths);
         log("Native icon controller attached; inspector cleanup scheduled.");
       } catch (error) {
+        await closeInspector(match[1]).catch(() => {});
         log("Native icon setup unavailable: " + error.message);
       }
+      child.stderr.destroy();
     });
+    setTimeout(() => {
+      if (!attached) {
+        attached = true;
+        try { child.stderr.destroy(); } catch {}
+      }
+    }, 60000).unref();
     child.stderr.on("error", () => {});
     await new Promise((resolve) => {
       child.once("spawn", resolve);
@@ -278,7 +345,11 @@ async function launch() {
 }
 
 async function startDaemon() {
+  if (await relaunchIfAppExecutableChanged()) return;
   const data = await installation();
+  if (!initialExeIdentity) {
+    initialExeIdentity = await captureExeIdentity(data.appExe);
+  }
   await fsp.mkdir(paths.configDir, { recursive: true, mode: 0o700 });
   const helperLog = path.join(paths.configDir, "helper.log");
   rotateLogFile(helperLog);
@@ -329,6 +400,10 @@ async function connectAndSend(command, retries = 0, delayMs = 150) {
 }
 
 async function shutdown() {
+  if (exeCheckTimer) {
+    clearInterval(exeCheckTimer);
+    exeCheckTimer = null;
+  }
   if (server) {
     const active = server;
     server = null;
@@ -399,6 +474,10 @@ async function main() {
     shutdown().finally(() => process.exit(0));
   });
   await startDaemon();
+  exeCheckTimer = setInterval(() => {
+    relaunchIfAppExecutableChanged().catch((e) => log(e.message));
+  }, 30000);
+  exeCheckTimer.unref();
 }
 
 if (require.main === module) {
@@ -411,6 +490,8 @@ if (require.main === module) {
 module.exports = {
   appBundleFromExecutable,
   buildLaunchSpec,
+  captureExeIdentity,
   cleanEnvironment,
   discoverInspectorEndpoint,
+  hasExeIdentityChanged,
 };

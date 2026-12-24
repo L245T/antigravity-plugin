@@ -1,7 +1,7 @@
 /* Layout extension for the existing Gemini guest; no session or native API bridge. */
 (() => {
   'use strict';
-  const VERSION='1.2.33';
+  const VERSION='1.2.35';
   const i18n=globalThis.__AGPAI18n;
   const externalURL=globalThis.__AGPA_EXTERNAL_URL__;delete globalThis.__AGPA_EXTERNAL_URL__;
   const icon=globalThis.__AGPA_INLINE_ICON__;
@@ -30,13 +30,9 @@
   let showFullSidebar=!!validInlineHandoff?.showFullSidebar;
   let lastSnapshot=validInlineHandoff?.lastSnapshot||{signedOut:false,activeId:'',items:[],ready:false,agent:{available:false,active:false,href:null}};
   const signal='agpa-return-antigravity:'+crypto.randomUUID();
-  let destroyed=false,tracked=null,installed=false,busy=false,rerun=false,themeTimer=null,refreshTimer=null,lastRefreshAt=validInlineHandoff?.lastRefreshAt||Date.now(),firstLoadAt=validInlineHandoff?.firstLoadAt||Date.now(),lastActiveAt=validInlineHandoff?.lastActiveAt||0,lastKnownVisible=false,openingViaAction=false,refreshInFlight=false,agentPrewarmRequested=false;
-  const chatVisitedAt=new Map(Array.isArray(validInlineHandoff?.chatVisitedAt)?validInlineHandoff.chatVisitedAt:[]);
-  const AUTO_REFRESH_MIN_GAP_MS=2700000;
-  const AUTO_REFRESH_INTERVAL_MS=3600000;
-  const AUTO_REFRESH_IDLE_GRACE_MS=300000;
-  const AUTO_REFRESH_MAX_INACTIVE_MS=7200000;
-  const CHAT_STALE_MS=300000;
+  let destroyed=false,tracked=null,installed=false,busy=false,rerun=false,themeTimer=null,lastRefreshAt=validInlineHandoff?.lastRefreshAt||Date.now(),firstLoadAt=validInlineHandoff?.firstLoadAt||Date.now(),lastActiveAt=validInlineHandoff?.lastActiveAt||0,lastKnownVisible=false,openingViaAction=false,refreshInFlight=false,agentPrewarmRequested=false;
+  let lastConnectionHealth=validInlineHandoff?.lastConnectionHealth||{online:typeof navigator==='undefined'?true:navigator.onLine!==false,state:'connected',needsRecovery:false,reason:'',channelSeen:false,lastAliveAt:0,lastChannelAt:0,recoveryArmedAt:0};
+  const RECONNECT_GRACE_MS=4000;
   const unbind=[];
   const css=document.createElement('style');css.id='agpa-gemini-inline-styles';
   css.textContent=`
@@ -90,7 +86,7 @@
   function installInGuest(settings,createRules,validateExternal){
     if(location.origin!=='https://gemini.google.com')return {installed:false};
     const rules=createRules();
-    const VERSION='1.2.33';
+    const VERSION='1.2.35';
     const old=globalThis.__agpaInlineReturn;
     if(old?.version===VERSION){old.configure(settings);return old.status();}
     old?.destroy();
@@ -99,11 +95,19 @@
       light:!!document.body?.classList?.contains('light-theme'),
       scheme:document.documentElement?.style?.colorScheme||''
     };
-    let themeApplied=false;
+    const SIGNALS_RE=/^https:\/\/(?:signaler-pa\.clients6\.google\.com\/punctual\/(?:multi-watch\/channel|v1\/(?:refreshCreds|chooseServer))|geminiweb-pa\.clients6\.google\.com\/v1\/processSession)\b/i;
+    const RPC_RE=/^https:\/\/gemini\.google\.com\/_\/BardChatUi\/data\/(?:batchexecute|assistant\.lamda\.BardFrontendService\/StreamGenerate)\b/i;
+    const CHANNEL_STALE_MS=420000;
+    const SLEEP_CHECK_MS=30000;
+    const SLEEP_JUMP_MS=90000;
+    let themeApplied=false,lastRestyleCss=null;
+    let connOnline=typeof navigator==='undefined'?true:navigator.onLine!==false;
+    let connChannelSeen=false,connLastAliveAt=0,connLastChannelAt=0,connNeedsRecovery=false,connRecoveryReason='',connRecoveryArmedAt=0,connLastTickAt=Date.now(),connLastReportedSig='1|connected|0||0',connPerfObserver=null,connHealthTimer=null;
+    const canTrackConnection=typeof navigator!=='undefined';
     let current=settings,stopped=false,queued=false,lastReportedTitle='',lastReportedChats=null,chatsTimer=null,hydrateAttempts=0,hydrateTimer=null,openNavSeq=0,openNavTimer=null,dockedModeSwitcher=null,modeSpacer=null,modeResizeObserver=null,observedComposer=null,agentPrewarmState='idle',agentPrewarmTimer=null,agentPrewarmReturnTimer=null,agentPrewarmFallbackTimer=null,agentPrefetchLink=null;
     const style=document.createElement('style');style.id='agpa-inline-return-styles';
     style.textContent=`
-      #agpa-inline-return {display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;height:32px;padding:0 12px;margin-inline-end:8px;border:1px solid transparent;border-radius:999px;background:var(--gem-sys-color--surface-container,#242424);color:var(--gem-sys-color--on-surface,#e9eef6);font:500 13px/1.2 'Google Sans',system-ui,sans-serif;cursor:pointer;white-space:nowrap;box-sizing:border-box;transition:background-color 180ms ease,border-color 200ms ease,transform 150ms ease}
+      #agpa-inline-return {display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;height:32px;padding:0 12px;margin-inline-end:8px;border:1px solid transparent;border-radius:999px;background:var(--gem-sys-color--surface-container,#242424);color:var(--gem-sys-color--on-surface,#e9eef6);font-family:inherit;font-weight:500;font-size:13px;line-height:1.2;cursor:pointer;white-space:nowrap;box-sizing:border-box;transition:background-color 180ms ease,border-color 200ms ease,transform 150ms ease}
       #agpa-inline-return:active {transform:scale(.97)}
       #agpa-inline-return[hidden] {display:none!important}
       #agpa-inline-return:hover {filter:brightness(1.12);border-color:var(--gem-sys-color--outline-variant,#45474a)}
@@ -144,6 +148,9 @@
         }else if(payload.title!==undefined){
           const idx=pending.findIndex(item=>item.title!==undefined);
           if(idx>=0)pending.splice(idx,1);
+        }else if(payload.conn!==undefined){
+          const idx=pending.findIndex(item=>item.conn!==undefined);
+          if(idx>=0)pending.splice(idx,1);
         }
         if(pending.length>=12)pending.shift();
         pending.push(payload);
@@ -154,6 +161,7 @@
       else if(payload.url)console.info(current.signal+':external:'+JSON.stringify(payload.url));
       else if(payload.title!==undefined)console.info(current.signal+':title:'+JSON.stringify(payload.title));
       else if(payload.chats!==undefined)console.info(current.signal+':chats:'+payload.chats);
+      else if(payload.conn!==undefined)console.info(current.signal+':conn:'+payload.conn);
       else console.info(current.signal);
     }
     const activate=e=>{e.preventDefault();e.stopImmediatePropagation();notify({back:true});};
@@ -338,6 +346,147 @@
         }
       }
     }
+    function getConnectionHealth(now=Date.now()){
+      const effectiveOnline=connOnline&&(typeof navigator==='undefined'||navigator.onLine!==false);
+      if(!effectiveOnline){
+        return {
+          online:false,
+          state:'offline',
+          needsRecovery:false,
+          reason:'offline',
+          channelSeen:connChannelSeen,
+          lastAliveAt:connLastAliveAt,
+          lastChannelAt:connLastChannelAt,
+          recoveryArmedAt:0
+        };
+      }
+      if(connNeedsRecovery){
+        const state=connRecoveryReason==='channel_stale'?'stale':'recovering';
+        return {
+          online:true,
+          state,
+          needsRecovery:true,
+          reason:connRecoveryReason||'recovering',
+          channelSeen:connChannelSeen,
+          lastAliveAt:connLastAliveAt,
+          lastChannelAt:connLastChannelAt,
+          recoveryArmedAt:connRecoveryArmedAt
+        };
+      }
+      if(connChannelSeen&&connLastAliveAt>0&&now-connLastAliveAt>=CHANNEL_STALE_MS){
+        connNeedsRecovery=true;
+        connRecoveryReason='channel_stale';
+        connRecoveryArmedAt=now;
+        return {
+          online:true,
+          state:'stale',
+          needsRecovery:true,
+          reason:'channel_stale',
+          channelSeen:true,
+          lastAliveAt:connLastAliveAt,
+          lastChannelAt:connLastChannelAt,
+          recoveryArmedAt:connRecoveryArmedAt
+        };
+      }
+      return {
+        online:true,
+        state:'connected',
+        needsRecovery:false,
+        reason:'',
+        channelSeen:connChannelSeen,
+        lastAliveAt:connLastAliveAt,
+        lastChannelAt:connLastChannelAt,
+        recoveryArmedAt:0
+      };
+    }
+    function reportConnectionHealth(force=false){
+      if(stopped)return;
+      const health=getConnectionHealth();
+      const sig=`${health.online?1:0}|${health.state}|${health.needsRecovery?1:0}|${health.reason}|${health.channelSeen?1:0}`;
+      if(!force&&sig===connLastReportedSig)return;
+      connLastReportedSig=sig;
+      notify({conn:JSON.stringify(health)});
+    }
+    function recordNetworkEntry(entry){
+      if(stopped||!entry)return;
+      const url=String(entry.name||'');
+      const isSignal=SIGNALS_RE.test(url);
+      const isRpc=!isSignal&&RPC_RE.test(url);
+      if(!isSignal&&!isRpc)return;
+      const status=Number(entry.responseStatus||0);
+      if(Number.isFinite(status)&&status>=400)return;
+      const now=Date.now();
+      const origin=typeof performance?.timeOrigin==='number'&&Number.isFinite(performance.timeOrigin)?performance.timeOrigin:0;
+      const offset=Number(entry.responseEnd||entry.startTime||0);
+      let endMs=origin>0&&offset>0?Math.round(origin+offset):now;
+      if(!Number.isFinite(endMs)||endMs<=0||endMs>now+5000)endMs=now;
+      if(endMs>connLastAliveAt)connLastAliveAt=endMs;
+      if(isSignal){
+        connChannelSeen=true;
+        if(endMs>connLastChannelAt)connLastChannelAt=endMs;
+      }
+      if(connNeedsRecovery&&endMs>connRecoveryArmedAt){
+        connNeedsRecovery=false;
+        connRecoveryReason='';
+        connRecoveryArmedAt=0;
+      }
+      reportConnectionHealth();
+    }
+    const onGuestOffline=()=>{
+      if(stopped)return;
+      connOnline=false;
+      connNeedsRecovery=false;
+      connRecoveryReason='offline';
+      connRecoveryArmedAt=0;
+      reportConnectionHealth();
+    };
+    const onGuestOnline=()=>{
+      if(stopped)return;
+      const now=Date.now();
+      connOnline=true;
+      connNeedsRecovery=true;
+      connRecoveryReason='reconnected';
+      connRecoveryArmedAt=now;
+      reportConnectionHealth();
+    };
+    try{
+      const existing=typeof performance?.getEntriesByType==='function'?performance.getEntriesByType('resource'):[];
+      if(Array.isArray(existing)){
+        for(const entry of existing)recordNetworkEntry(entry);
+      }
+    }catch{}
+    if(typeof PerformanceObserver==='function'){
+      try{
+        connPerfObserver=new PerformanceObserver(list=>{
+          try{
+            for(const entry of list.getEntries())recordNetworkEntry(entry);
+          }catch{}
+        });
+        try{connPerfObserver.observe({type:'resource',buffered:false});}
+        catch{connPerfObserver.observe({entryTypes:['resource']});}
+      }catch{connPerfObserver=null;}
+    }
+    if(canTrackConnection){
+      window.addEventListener('offline',onGuestOffline);
+      window.addEventListener('online',onGuestOnline);
+    }
+    if(typeof setInterval==='function'){
+      connHealthTimer=setInterval(()=>{
+        if(stopped)return;
+        const now=Date.now();
+        const delta=now-connLastTickAt;
+        connLastTickAt=now;
+        if(delta>=SLEEP_JUMP_MS){
+          const onlineNow=connOnline&&(typeof navigator==='undefined'||navigator.onLine!==false);
+          if(onlineNow){
+            connNeedsRecovery=true;
+            connRecoveryReason='wake';
+            connRecoveryArmedAt=now;
+          }
+        }
+        reportConnectionHealth();
+      },SLEEP_CHECK_MS);
+    }
     function applyRestyle(){
       if(stopped||!document.documentElement?.dataset)return;
       syncGuestThemePolarity();
@@ -345,7 +494,10 @@
       const hideNav=active&&!current.showFullSidebar;
       document.documentElement.dataset.agpaGeminiRestyle=active?'true':'false';
       document.documentElement.dataset.agpaHideGeminiNav=hideNav?'true':'false';
-      if(!active){restyleStyle.textContent='';return;}
+      if(!active){
+        if(lastRestyleCss!==''){restyleStyle.textContent='';lastRestyleCss='';}
+        return;
+      }
       const theme=current.theme||{};
       const guestDark=typeof getComputedStyle==='function'?isGuestDark():false;
       const samePolarity=typeof theme.isDark==='boolean'?theme.isDark===guestDark:false;
@@ -362,7 +514,7 @@
         }`:'';
       // Keep mat-sidenav / bard-sidenav at real 320px width off-screen so Angular's
       // lazy/virtualized <gem-nav-list-item> stays hydrated for live sidebar sync!
-      restyleStyle.textContent=`
+      const nextCss=`
         ${bgRule}
         ${fontRule}
         html[data-agpa-gemini-restyle="true"] *::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -425,6 +577,10 @@
           pointer-events: none;
         }
       `;
+      if(nextCss!==lastRestyleCss){
+        restyleStyle.textContent=nextCss;
+        lastRestyleCss=nextCss;
+      }
     }
     function restoreModeSwitcher(){
       if(modeResizeObserver){try{modeResizeObserver.disconnect();}catch{}modeResizeObserver=null;observedComposer=null;}
@@ -460,8 +616,8 @@
         restoreModeSwitcher();
         return;
       }
-      // Desktop layout (>=960px) natively renders bard-mode-switcher inside composerButtons.
-      if(composerButtons.querySelector('bard-mode-switcher')){
+      // Desktop layout (>=960px) and lr26 UI natively render bard-mode-switcher inside composer/input area.
+      if(composerButtons.querySelector('bard-mode-switcher')||document.querySelector('.model-picker-container bard-mode-switcher, input-area-v2 bard-mode-switcher')){
         restoreModeSwitcher();
         return;
       }
@@ -697,7 +853,7 @@
           agentPrewarmReturnTimer=setTimeout(()=>{
             agentPrewarmReturnTimer=null;
             if(stopped||agentPrewarmState!=='warming')return;
-            if(current.visible){
+            if(current.visible||!isSafeToReload()){
               agentPrewarmState='done';
               syncTitle();syncConversations();
               return;
@@ -706,7 +862,7 @@
               try{history.back();}catch{}
               agentPrewarmFallbackTimer=setTimeout(()=>{
                 agentPrewarmFallbackTimer=null;
-                if(stopped||current.visible)return;
+                if(stopped||current.visible||!isSafeToReload())return;
                 if(currentIsAgentRoute()&&/^\/(?:u\/\d+\/)?app\/?$/i.test(beforePath)){
                   const newBtn=document.querySelector('[data-test-id="new-chat-button"] button,[data-test-id="new-chat-button"] a,[data-test-id="new-chat-button"],a[href="/app"]');
                   try{newBtn?.click();}catch{}
@@ -1248,6 +1404,7 @@
       conversationAction,
       loadMoreConversations,
       isSafeToReload,
+      getConnectionHealth,
       syncNow,
       getConversations:readConversations,
       configure(next){
@@ -1276,6 +1433,12 @@
         if(cometFadeTimer&&typeof clearTimeout==='function'){clearTimeout(cometFadeTimer);cometFadeTimer=null;}
         if(cometStopTimer&&typeof clearTimeout==='function'){clearTimeout(cometStopTimer);cometStopTimer=null;}
         if(cometPulseTimer&&typeof clearTimeout==='function'){clearTimeout(cometPulseTimer);cometPulseTimer=null;}
+        if(connHealthTimer&&typeof clearInterval==='function'){clearInterval(connHealthTimer);connHealthTimer=null;}
+        if(connPerfObserver){try{connPerfObserver.disconnect();}catch{}connPerfObserver=null;}
+        if(canTrackConnection){
+          window.removeEventListener('offline',onGuestOffline);
+          window.removeEventListener('online',onGuestOnline);
+        }
         observer.disconnect();
         window.removeEventListener('resize',place);
         button.removeEventListener('click',activate);
@@ -1303,6 +1466,7 @@
     };
     place();
     syncConversations();
+    reportConnectionHealth(false);
     return globalThis.__agpaInlineReturn.status();
   }
   async function isolated(code){
@@ -1353,17 +1517,65 @@
     }
     return false;
   }
-  function recordFreshLoad(targetId){
-    const now=Date.now();
-    lastRefreshAt=now;
-    chatVisitedAt.clear();
-    const id=targetId||extractUrlChatId(safeGetURL());
-    if(id)chatVisitedAt.set(id,now);
+  function recordFreshLoad(){
+    lastRefreshAt=Date.now();
+    applyConnectionHealth({
+      online:typeof navigator==='undefined'?true:navigator.onLine!==false,
+      state:typeof navigator!=='undefined'&&navigator.onLine===false?'offline':'connected',
+      needsRecovery:false,
+      reason:typeof navigator!=='undefined'&&navigator.onLine===false?'offline':'',
+      channelSeen:false,
+      lastAliveAt:lastRefreshAt,
+      lastChannelAt:0,
+      recoveryArmedAt:0
+    });
   }
-  function isChatStale(chatId,now,isCurrentChat){
-    if(!chatId)return false;
-    const visitedAt=chatVisitedAt.get(chatId)||(isCurrentChat?(lastRefreshAt||firstLoadAt):0);
-    return !!(visitedAt&&now-visitedAt>=CHAT_STALE_MS);
+  function normalizeConnectionHealth(raw){
+    const fallbackOnline=typeof navigator==='undefined'?true:navigator.onLine!==false;
+    const online=typeof raw?.online==='boolean'?raw.online:fallbackOnline;
+    let state=typeof raw?.state==='string'?raw.state:(online?'connected':'offline');
+    if(!['connected','offline','stale','recovering'].includes(state))state=online?'connected':'offline';
+    if(!online)state='offline';
+    const needsRecovery=online&&!!raw?.needsRecovery;
+    const reason=typeof raw?.reason==='string'?raw.reason:(online?(needsRecovery?state:''):'offline');
+    return {
+      online,
+      state,
+      needsRecovery,
+      reason,
+      channelSeen:!!raw?.channelSeen,
+      lastAliveAt:Number.isFinite(raw?.lastAliveAt)?raw.lastAliveAt:0,
+      lastChannelAt:Number.isFinite(raw?.lastChannelAt)?raw.lastChannelAt:0,
+      recoveryArmedAt:Number.isFinite(raw?.recoveryArmedAt)?raw.recoveryArmedAt:0
+    };
+  }
+  function applyConnectionHealth(raw){
+    lastConnectionHealth=normalizeConnectionHealth(raw);
+    globalThis.__AGGeminiSidebar?.setConnectionState?.(lastConnectionHealth);
+    return lastConnectionHealth;
+  }
+  function handleConnPayload(raw){
+    try{
+      const parsed=typeof raw==='string'?JSON.parse(raw):raw;
+      if(parsed&&typeof parsed==='object')applyConnectionHealth(parsed);
+    }catch{}
+  }
+  async function queryConnectionHealth(){
+    if(destroyed||!isTrustedGeminiGuest())return lastConnectionHealth;
+    try{
+      const res=await isolated('globalThis.__agpaInlineReturn?.getConnectionHealth?.()');
+      if(res&&typeof res==='object')return applyConnectionHealth(res);
+    }catch{}
+    return lastConnectionHealth;
+  }
+  async function shouldRecoverConnection(){
+    if(destroyed||!isTrustedGeminiGuest())return {recover:false,health:lastConnectionHealth};
+    const health=await queryConnectionHealth();
+    if(!health.online||!health.needsRecovery)return {recover:false,health};
+    if(health.reason!=='channel_stale'&&health.recoveryArmedAt>0&&Date.now()-health.recoveryArmedAt<RECONNECT_GRACE_MS){
+      return {recover:false,health,grace:true};
+    }
+    return {recover:true,health};
   }
   function isGoogleAuthUrl(rawUrl){
     try{
@@ -1494,12 +1706,12 @@
       const now=Date.now();
       if(!firstLoadAt)firstLoadAt=now;
       agentPrewarmRequested=false;
-      recordFreshLoad('');
+      recordFreshLoad();
       inject();
     });
     listen('did-navigate',()=>{
       agentPrewarmRequested=false;
-      recordFreshLoad('');
+      recordFreshLoad();
       inject();
     });
     listen('did-redirect-navigation',()=>{
@@ -1509,8 +1721,6 @@
       inject();
     });
     listen('did-navigate-in-page',()=>{
-      const curId=extractUrlChatId(safeGetURL());
-      if(curId&&!chatVisitedAt.has(curId))chatVisitedAt.set(curId,Date.now());
       inject();
     });
     listen('did-fail-load',event=>{
@@ -1532,6 +1742,10 @@
             }
             if(action.chats!==undefined){
               handleChatsPayload(action.chats);
+              continue;
+            }
+            if(action.conn!==undefined){
+              handleConnPayload(action.conn);
               continue;
             }
             if(!dialog.open)continue;
@@ -1558,6 +1772,12 @@
         }catch{}
         return;
       }
+      if(event.message.startsWith(signal+':conn:')){
+        try{if(new URL(guest.getURL()).origin!=='https://gemini.google.com')return;
+          handleConnPayload(event.message.slice((signal+':conn:').length));
+        }catch{}
+        return;
+      }
       if(!event.message.startsWith(signal+':external:'))return;
       try{if(new URL(guest.getURL()).origin!=='https://gemini.google.com')return;
         const url=externalURL(JSON.parse(event.message.slice((signal+':external:').length)));
@@ -1578,23 +1798,23 @@
     if(!force){
       if(sw.visible||document.visibilityState==='hidden')return {ok:false,reloaded:false};
       if(globalThis.__AGPA_POWER_STATE__?.onBattery)return {ok:false,reloaded:false};
-      const now=Date.now();
-      if(!lastActiveAt||now-lastActiveAt>AUTO_REFRESH_MAX_INACTIVE_MS)return {ok:false,reloaded:false};
-      if(now-lastRefreshAt<AUTO_REFRESH_MIN_GAP_MS)return {ok:false,reloaded:false};
-      if(now-lastActiveAt<AUTO_REFRESH_IDLE_GRACE_MS)return {ok:false,reloaded:false};
+      const check=await shouldRecoverConnection();
+      if(!check.recover)return {ok:false,reloaded:false,reason:check.health?.state||'connected'};
     }
     refreshInFlight=true;
     let reloaded=false;
     try{
       if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(true,{minDuration:550,safetyMs:20000});
+      const health=await queryConnectionHealth();
       await isolated('globalThis.__agpaInlineReturn?.syncNow?.(true)').catch(()=>{});
+      if(!health.online)return {ok:false,reloaded:false,reason:'offline'};
       const safe=!!(await isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').catch(()=>false));
       if(!safe)return {ok:true,reloaded:false,reason:'busy'};
       lastRefreshAt=Date.now();
       if(typeof tracked.reload==='function'){
         if(force)globalThis.__AGGeminiSidebar?.setSyncing?.(true,{minDuration:550,safetyMs:20000});
         tracked.reload();
-        recordFreshLoad('');
+        recordFreshLoad();
         reloaded=true;
         return {ok:true,reloaded:true};
       }
@@ -1609,16 +1829,19 @@
     const sw=currentSwitchState();
     const wasVisible=lastKnownVisible;
     const now=Date.now();
-    const curId=sw.visible&&!wasVisible&&!openingViaAction?extractUrlChatId(safeGetURL()):'';
-    const shouldRefreshOnShow=!!(curId&&isChatStale(curId,now,true));
+    const becameVisible=sw.visible&&!wasVisible&&!openingViaAction;
     lastKnownVisible=sw.visible;
     if(sw.visible||wasVisible)lastActiveAt=now;
     inject();
-    if(shouldRefreshOnShow&&isTrustedGeminiGuest()){
-      isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').then(safe=>{
+    if(becameVisible&&isTrustedGeminiGuest()){
+      const expectedId=extractUrlChatId(safeGetURL());
+      shouldRecoverConnection().then(async ({recover})=>{
+        if(!recover||destroyed||!currentSwitchState().visible||!isTrustedGeminiGuest())return;
+        if(extractUrlChatId(safeGetURL())!==expectedId)return;
+        const safe=!!(await isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').catch(()=>false));
         if(!safe||destroyed||!currentSwitchState().visible||!isTrustedGeminiGuest())return;
-        if(extractUrlChatId(safeGetURL())!==curId)return;
-        if(forceFreshLoad(null,true))recordFreshLoad(curId);
+        if(extractUrlChatId(safeGetURL())!==expectedId)return;
+        if(forceFreshLoad(null,true))recordFreshLoad();
       }).catch(()=>{});
     }else if(!sw.visible&&isTrustedGeminiGuest()){
       isolated('globalThis.__agpaInlineReturn?.syncNow?.()').catch(()=>{});
@@ -1626,14 +1849,23 @@
   };
   const onWindowFocus=()=>{
     if(destroyed||sidebarLimit===0||!isTrustedGeminiGuest())return;
-    // Only do a zero-cost DOM sync on focus; never full-reload right as the user returns to click Gemini!
+    // Only do a zero-cost DOM sync and health read on focus; never blind-reload!
     isolated('globalThis.__agpaInlineReturn?.syncNow?.()').catch(()=>{});
+    queryConnectionHealth().catch(()=>{});
+  };
+  const onHostOffline=()=>{
+    if(destroyed)return;
+    applyConnectionHealth({...lastConnectionHealth,online:false,state:'offline',needsRecovery:false,reason:'offline',recoveryArmedAt:0});
+  };
+  const onHostOnline=()=>{
+    if(destroyed)return;
+    applyConnectionHealth({...lastConnectionHealth,online:true,state:'recovering',needsRecovery:true,reason:'reconnected',recoveryArmedAt:Date.now()});
+    if(isTrustedGeminiGuest())queryConnectionHealth().catch(()=>{});
   };
   document.addEventListener('agpa:gemini-view-change',onViewChange);
   window.addEventListener('focus',onWindowFocus);
-  refreshTimer=setInterval(()=>{
-    if(!destroyed)refreshConversations({force:false}).catch(()=>{});
-  },AUTO_REFRESH_INTERVAL_MS);
+  window.addEventListener('offline',onHostOffline);
+  window.addEventListener('online',onHostOnline);
   const observer=new MutationObserver(records=>{
     if(globalThis.__AGPAAffectsRegion?.(records,'[data-agpa-gemini],webview,[data-agpa-gemini-view]')!==false)track();
   });observer.observe(document.body,{subtree:true,childList:true});
@@ -1671,7 +1903,7 @@
       if(!isTrustedGeminiGuest()){
         if(tracked&&targetHref){
           forceFreshLoad(targetHref,false);
-          recordFreshLoad(targetId);
+          recordFreshLoad();
           return true;
         }
         return false;
@@ -1679,28 +1911,26 @@
       const curUrl=safeGetURL();
       const curId=extractUrlChatId(curUrl);
       const sameUrl=!!(targetId&&curId===targetId);
-      const needsCloudRefresh=isChatStale(targetId,now,sameUrl);
-      if(needsCloudRefresh&&(sameUrl||targetHref)){
+      const {recover}=await shouldRecoverConnection();
+      if(recover&&(sameUrl||targetHref)){
         const safe=!!(await isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').catch(()=>false));
         if(safe&&forceFreshLoad(targetHref,sameUrl)){
-          recordFreshLoad(targetId);
+          recordFreshLoad();
           return true;
         }
       }
       if(sameUrl){
-        if(targetId&&!chatVisitedAt.has(targetId))chatVisitedAt.set(targetId,now);
         return true;
       }
       try{
         const opened=!!(await isolated(`globalThis.__agpaInlineReturn?.openConversation?.(${JSON.stringify(spec||{})})`));
         if(opened){
-          if(targetId&&!chatVisitedAt.has(targetId))chatVisitedAt.set(targetId,now);
           return true;
         }
       }catch{}
       if(tracked&&targetHref){
         forceFreshLoad(targetHref,false);
-        recordFreshLoad(targetId);
+        recordFreshLoad();
         return true;
       }
       return false;
@@ -1717,7 +1947,7 @@
       }
       track();
       if(!isTrustedGeminiGuest()){
-        if(tracked){forceFreshLoad('https://gemini.google.com/app',false);recordFreshLoad('');return true;}
+        if(tracked){forceFreshLoad('https://gemini.google.com/app',false);recordFreshLoad();return true;}
         return false;
       }
       try{return !!(await isolated('globalThis.__agpaInlineReturn?.newChat?.()'));}
@@ -1740,32 +1970,30 @@
       }
       track();
       if(!isTrustedGeminiGuest()){
-        if(tracked){forceFreshLoad(targetHref,false);recordFreshLoad(targetId);return true;}
+        if(tracked){forceFreshLoad(targetHref,false);recordFreshLoad();return true;}
         return false;
       }
       const curId=extractUrlChatId(safeGetURL());
       const sameUrl=curId===targetId;
-      const needsCloudRefresh=isChatStale(targetId,now,sameUrl);
-      if(needsCloudRefresh){
+      const {recover}=await shouldRecoverConnection();
+      if(recover){
         const safe=!!(await isolated('globalThis.__agpaInlineReturn?.isSafeToReload?.()').catch(()=>false));
         if(safe&&forceFreshLoad(targetHref,sameUrl)){
-          recordFreshLoad(targetId);
+          recordFreshLoad();
           return true;
         }
       }
       if(sameUrl){
-        if(!chatVisitedAt.has(targetId))chatVisitedAt.set(targetId,now);
         await isolated('globalThis.__agpaInlineReturn?.focusInput?.()').catch(()=>{});
         return true;
       }
       try{
         const opened=!!(await isolated(`globalThis.__agpaInlineReturn?.openAgent?.(${JSON.stringify({href:targetHref})})`));
         if(opened){
-          if(!chatVisitedAt.has(targetId))chatVisitedAt.set(targetId,now);
           return true;
         }
       }catch{}
-      if(tracked){forceFreshLoad(targetHref,false);recordFreshLoad(targetId);return true;}
+      if(tracked){forceFreshLoad(targetHref,false);recordFreshLoad();return true;}
       return false;
     },
     prewarmAgent(){
@@ -1843,14 +2071,15 @@
     },
     isFullSidebarShown(){return showFullSidebar;},
     getSnapshot(){return lastSnapshot;},
+    getConnectionHealth:queryConnectionHealth,
     async reapply(){if(!css.isConnected)document.head.append(css);track();await inject();},
-    status(){return{version:VERSION,toolbarRemoved:!!css.isConnected,guestButtonInstalled:installed,guestTracked:!!tracked,sidebarLimit,restyleEnabled,showFullSidebar};},
+    status(){return{version:VERSION,toolbarRemoved:!!css.isConnected,guestButtonInstalled:installed,guestTracked:!!tracked,sidebarLimit,restyleEnabled,showFullSidebar,connectionState:lastConnectionHealth.state};},
     async destroy(){
-      if(lastSnapshot.items?.length||lastSnapshot.ready||lastSnapshot.agent?.available||chatVisitedAt.size){
+      if(lastSnapshot.items?.length||lastSnapshot.ready||lastSnapshot.agent?.available){
         globalThis.__AGPA_GEMINI_INLINE_HANDOFF__={
           at:Date.now(),
           lastSnapshot,
-          chatVisitedAt:[...chatVisitedAt.entries()],
+          lastConnectionHealth,
           firstLoadAt,
           lastRefreshAt,
           lastActiveAt,
@@ -1859,9 +2088,10 @@
       }
       destroyed=true;
       if(themeTimer){clearTimeout(themeTimer);themeTimer=null;}
-      if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null;}
       document.removeEventListener('agpa:gemini-view-change',onViewChange);
       window.removeEventListener('focus',onWindowFocus);
+      window.removeEventListener('offline',onHostOffline);
+      window.removeEventListener('online',onHostOnline);
       untranslate();
       observer.disconnect();
       themeObserver.disconnect();

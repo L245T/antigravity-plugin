@@ -4,7 +4,7 @@ const fs = require("node:fs/promises"),
   path = require("node:path"),
   zlib = require("node:zlib");
 const core = require("../common/plugin-update-core.cjs");
-async function build(root, output) {
+async function build(root, output, { requiresFullRestart = false } = {}) {
   const version = require(path.join(root, "common/versions.cjs")).suite;
   if (core.version(version).preview)
     throw Error("Only stable versions can be published.");
@@ -37,24 +37,41 @@ async function build(root, output) {
       arch,
     };
   }
+  const updateManifest = {
+    schema: 1,
+    repository: core.REPO,
+    version,
+    packages,
+  };
+  if (requiresFullRestart === true) {
+    updateManifest.requiresFullRestart = true;
+  }
   await fs.writeFile(
     path.join(output, "plugin-update.json"),
-    JSON.stringify(
-      { schema: 1, repository: core.REPO, version, packages },
-      null,
-      2,
-    ) + "\n",
+    JSON.stringify(updateManifest, null, 2) + "\n",
   );
   return packages;
 }
-if (require.main === module)
-  build(
-    path.resolve(__dirname, ".."),
-    path.resolve(process.argv[2] || "output/update"),
-  )
+if (require.main === module) {
+  const args = process.argv.slice(2);
+  let outputArg = "output/update";
+  let requiresFullRestart =
+    process.env.AGPA_REQUIRES_FULL_RESTART === "1" ||
+    process.env.AGPA_REQUIRES_FULL_RESTART === "true";
+  for (const arg of args) {
+    if (arg === "--requires-restart" || arg === "--requires-full-restart") {
+      requiresFullRestart = true;
+    } else if (!arg.startsWith("--")) {
+      outputArg = arg;
+    }
+  }
+  build(path.resolve(__dirname, ".."), path.resolve(outputArg), {
+    requiresFullRestart,
+  })
     .then((v) => console.log(JSON.stringify(v)))
     .catch((e) => {
       console.error(e.message);
       process.exitCode = 1;
     });
+}
 module.exports = { build };

@@ -39,7 +39,7 @@ Linux에서 그래픽 로그인 전에 백그라운드 서비스가 시작된 �
 
 접근 범위를 전환한 뒤에는 **앱 접근 권한 변경 적용**을 클릭해야 반영됩니다. 변경 전 기존 연결을 먼저 해지하고 새 범위로 다시 시작합니다. **전체 데스크톱** 선택은 승인 절차를 건너뛰는 무제한 모드가 아니며, Antigravity 기본 작업 승인 정책이 그대로 적용됩니다.
 
-어느 모드에서든 브리지 계층은 검증된 GUI 도구 세트만 노출합니다(0.77.0 드라이버 기준 「전체 데스크톱」 17개, 「선택한 앱」 14개). 직접 셸 실행, 임의 스크립트, 파일 시스템 도구, 프로세스 종료, 브라우저 프로필 연결은 명시적으로 제외됩니다. 다만 GUI 조작을 통해 앱의 파일, 계정 또는 로그인 상태가 변경될 수 있으며, 화면에 표시된 내용이 현재 Antigravity 모델로 전송되어 처리될 수 있습니다. 이 제한은 본 드라이버에만 적용되며 Antigravity 자체의 독립 터미널 기능이나 시스템의 다른 프로세스에는 영향을 주지 않습니다.
+어느 모드에서든 브리지 계층은 검증된 GUI 도구 세트만 노출합니다(0.85.0 드라이버 기준 「전체 데스크톱」 17개, 「선택한 앱」 14개). 직접 셸 실행, 임의 스크립트, 파일 시스템 도구, 프로세스 종료, 브라우저 프로필 연결은 명시적으로 제외됩니다. 다만 GUI 조작을 통해 앱의 파일, 계정 또는 로그인 상태가 변경될 수 있으며, 화면에 표시된 내용이 현재 Antigravity 모델로 전송되어 처리될 수 있습니다. 이 제한은 본 드라이버에만 적용되며 Antigravity 자체의 독립 터미널 기능이나 시스템의 다른 프로세스에는 영향을 주지 않습니다.
 
 ## 활성화, 비활성화 및 상태 전환
 
@@ -67,7 +67,7 @@ Linux에서 그래픽 로그인 전에 백그라운드 서비스가 시작된 �
 
 ## macOS
 
-구성 마법사는 공식 macOS 유니버설 아키텍처(Apple Silicon `arm64` 및 Intel `x64`) Cua Driver 바이너리 패키지(`cua-driver-rs-0.77.0-darwin-universal-binary.tar.gz`)를 자동 다운로드·검증하며, 별도의 `CuaDriver.app`이나 데스크톱 확장 없이 직결 모드(`cua-driver mcp --direct`)로 MCP 브리지 프로세스를 실행합니다.
+구성 마법사는 공식 macOS 유니버설 아키텍처(Apple Silicon `arm64` 및 Intel `x64`) Cua Driver 바이너리 패키지(`cua-driver-rs-0.85.0-darwin-universal-binary.tar.gz`)를 자동 다운로드·검증하며, 별도의 `CuaDriver.app`이나 데스크톱 확장 없이 직결 모드(`cua-driver mcp --direct`)로 MCP 브리지 프로세스를 실행합니다.
 
 최초 사용 전 **시스템 설정 → 개인정보 보호 및 보안**에서 Antigravity에 아래 두 권한을 부여하십시오.
 
@@ -92,10 +92,10 @@ Windows는 현재 어댑터, 설정, 압축 패키지 구조 및 PowerShell 구�
 
 ## 설치, 개인정보 및 호환성
 
-- **검증된 드라이버 버전**: **0.77.0**이며 공식 릴리스 패키지의 SHA-256을 엄격하게 검증합니다. 컴퓨터 제어와 플러그인 자동 업데이트가 모두 켜져 있고 구버전 관리 드라이버가 감지되면, 백그라운드 헬퍼가 시작 시 기존 접근 범위 설정을 유지한 채 현재 검증 버전으로 업그레이드합니다.
+- **검증된 드라이버 버전**: **0.85.0**이며 공식 릴리스 패키지의 SHA-256을 엄격하게 검증합니다. 컴퓨터 제어와 플러그인 자동 업데이트가 모두 켜져 있고 구버전 관리 드라이버가 감지되면, 백그라운드 헬퍼가 시작 시 기존 접근 범위 설정을 유지한 채 현재 검증 버전으로 업그레이드합니다.
 - **원격 설치 스크립트 미실행**: 드라이버는 독립된 상위 MIT 라이선스 의존성이며 본 플러그인의 0BSD 라이선스로 재배포되지 않습니다. 이 저장소는 드라이버 바이너리나 개인 설정을 포함하지 않습니다. SHA-256 고정 검증은 파일 무결성을 보장하며 Sigstore 서명 검증과는 다릅니다.
 - **텔레메트리 비활성화**: 플러그인이 실행하는 모든 드라이버 호출에 `CUA_DRIVER_RS_TELEMETRY_ENABLED=0`과 `CUA_TELEMETRY_ENABLED=0`을 강제 설정하며, 사용자가 별도 설치한 다른 Cua 구성 요소에는 영향을 주지 않습니다.
-- **로컬 저장 경로**: 관련 파일은 플러그인 설정 디렉터리 하위의 `computer-use/`(macOS 기준 `~/Library/Application Support/antigravity-plugin/computer-use/`)에 저장됩니다. `state.json`, `capabilities.json`, `driver-0.77.0/`가 포함되며 로컬 앱 경로가 들어 있을 수 있으므로 커밋하거나 공유하지 마십시오.
+- **로컬 저장 경로**: 관련 파일은 플러그인 설정 디렉터리 하위의 `computer-use/`(macOS 기준 `~/Library/Application Support/antigravity-plugin/computer-use/`)에 저장됩니다. `state.json`, `capabilities.json`, `driver-0.85.0/`가 포함되며 로컬 앱 경로가 들어 있을 수 있으므로 커밋하거나 공유하지 마십시오.
 - **MCP 및 스킬 병합**: 마법사는 `~/.gemini/config/mcp_config.json`을 안전하게 병합하고 기본 스킬을 `~/.gemini/config/skills/antigravity-plugin-computer-use/`에 설치합니다. 무관한 MCP 항목과 로컬에서 편집한 스킬은 모두 보존되며, 잘못된 JSON·심볼릭 링크·이름 충돌·동시 수정이 감지되면 구성을 자동 중단합니다.
 - **네이티브 MCP 상태 새로고침**: 제한된 Antigravity 네이티브 상태 인터페이스를 통해 본 플러그인 서버만 새로고침하며, 네이티브 Redux 상태 구조가 변경된 경우 호환 감지하거나 수동 새로고침으로 폴백합니다.
 
@@ -110,4 +110,4 @@ Windows는 현재 어댑터, 설정, 압축 패키지 구조 및 PowerShell 구�
 - [Google Antigravity MCP 문서](https://antigravity.google/docs/mcp)
 - [Cua 및 Antigravity / Gemini 사용 가이드](https://cua.ai/docs/cua-driver/guides/gemini)
 - [Cua 권한 모델 안내](https://cua.ai/docs/cua-driver/guides/permissions)
-- [Cua Driver 0.77.0 릴리스 페이지](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.77.0)
+- [Cua Driver 0.85.0 릴리스 페이지](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.85.0)

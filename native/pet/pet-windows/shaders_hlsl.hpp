@@ -1202,6 +1202,71 @@ float4 ps_bubble(BubbleOut input) : SV_TARGET {
     float4 c = bub_tex.Sample(bub_samp, input.uv);
     return c * params.x;
 }
+
+// --- 2D Chibi Anime Sprite Pet Renderer ---
+cbuffer SpriteCB : register(b4) {
+    float4 s0; // (time, aspect, pet_center_ndc_y, alpha_scale)
+    float4 s1; // (cell_col, cell_row, grid_cols, grid_rows)
+    float4 s2; // (scale_x, scale_y, tilt_rad, offset_y_ndc)
+    float4 s3; // (offset_x_ndc, flip_x, dark, glow_intensity)
+    float4 s4; // (tint_r, tint_g, tint_b, tint_mix)
+};
+
+float4 ps_sprite2d(QuadOut input) : SV_TARGET {
+    float time = s0.x;
+    float aspect = max(0.2, s0.y);
+    float centerY = s0.z;
+    float alphaScale = saturate(s0.w);
+    if (alphaScale < 0.004) discard;
+
+    float2 p = input.uv;
+    float2 q = float2((p.x - s3.x) * aspect, p.y - centerY - s2.w);
+
+    float dark = s3.z;
+    float glowAmt = s3.w;
+    float2 qh = q * float2(1.15, 1.05);
+    float halo = exp(-dot(qh, qh) * 5.2) * (dark * 0.14 + glowAmt * 0.24) * alphaScale;
+    float3 haloCol = lerp(float3(0.55, 0.72, 1.0), s4.rgb, saturate(s4.a * 0.75 + glowAmt * 0.45));
+
+    float anchorY = -0.56;
+    float2 rel = q - float2(0.0, anchorY);
+    float cs = cos(-s2.z);
+    float sn = sin(-s2.z);
+    rel = float2(rel.x * cs - rel.y * sn, rel.x * sn + rel.y * cs);
+    rel.x /= max(0.15, s2.x);
+    rel.y /= max(0.15, s2.y);
+    float2 qx = rel + float2(0.0, anchorY);
+
+    float halfExt = 0.68;
+    float2 cellUv = qx / (halfExt * 2.0) + 0.5;
+    cellUv.y = 1.0 - cellUv.y;
+    if (s3.y > 0.5) cellUv.x = 1.0 - cellUv.x;
+
+    float4 texCol = float4(0.0, 0.0, 0.0, 0.0);
+    if (cellUv.x > 0.002 && cellUv.x < 0.998 && cellUv.y > 0.002 && cellUv.y < 0.998) {
+        float cols = max(1.0, s1.z);
+        float rows = max(1.0, s1.w);
+        float2 inset = clamp(cellUv, float2(0.008, 0.008), float2(0.992, 0.992));
+        float2 atlasUv = float2((s1.x + inset.x) / cols, (s1.y + inset.y) / rows);
+        texCol = bub_tex.Sample(bub_samp, atlasUv);
+    }
+
+    float spriteA = saturate(texCol.a * alphaScale);
+    float3 spriteRgb = texCol.rgb;
+    if (spriteA > 0.004) {
+        float tintMix = clamp(s4.a * 0.22, 0.0, 0.25);
+        spriteRgb = lerp(spriteRgb, spriteRgb * 0.72 + s4.rgb * 0.42, tintMix);
+        if (glowAmt > 0.3) {
+            float sweep = exp(-pow((cellUv.x + cellUv.y - frac(time * 0.85) * 2.4 + 0.35), 2.0) * 14.0);
+            spriteRgb = saturate(spriteRgb + float3(0.18, 0.20, 0.24) * sweep * glowAmt);
+        }
+    }
+
+    float outA = saturate(spriteA + halo * (1.0 - spriteA));
+    if (outA < 0.004) discard;
+    float3 premul = spriteRgb * spriteA + haloCol * halo * (1.0 - spriteA);
+    return float4(min(premul, float3(outA, outA, outA)), outA);
+}
 )HLSL";
 
 } // namespace agpet

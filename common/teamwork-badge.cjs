@@ -131,6 +131,7 @@ function scanFromRedux(root) {
     const domNode = root?.querySelector?.(`[data-testid="subagent-node"][data-cascade-id="${cid}"]`) || null;
     list.push({
       id: cid,
+      parentCascadeId: parentId,
       role,
       typeName,
       isRunning,
@@ -344,21 +345,46 @@ function isTaskRunningValue(task) {
   return false;
 }
 
+function toFiniteNumber(v) {
+  if (v === null || v === undefined || v === '') return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function parseStepIndexFromTaskId(id) {
+  if (typeof id !== 'string' || !id) return undefined;
+  const m = id.match(/(?:\/task-|step__)(\d+)$/i);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function parseCascadeIdFromTaskId(id) {
+  if (typeof id !== 'string' || !id) return '';
+  const slashIdx = id.indexOf('/');
+  if (slashIdx > 0) {
+    const prefix = id.slice(0, slashIdx);
+    if (UUID_RE.test(prefix)) return prefix;
+  }
+  return '';
+}
+
 function normalizeReduxTask(item, fallbackId = '') {
   if (!item || typeof item !== 'object') return null;
   const snap = item.taskSnapshot && typeof item.taskSnapshot === 'object' ? item.taskSnapshot : null;
   const src = snap || item;
-  const stepIdx = src.stepIndex ?? item.stepIndex;
+  const rawStepIdx = src.stepIndex ?? item.stepIndex;
   const id = String(
     src.taskId ||
     src.id ||
     item.taskId ||
     item.id ||
     src.commandId ||
-    (stepIdx !== undefined ? `step__${stepIdx}` : '') ||
+    (rawStepIdx !== undefined ? `step__${rawStepIdx}` : '') ||
     fallbackId ||
     ''
   ).trim();
+  const parsedStepIdx = toFiniteNumber(rawStepIdx) ?? parseStepIndexFromTaskId(id);
   const title = String(
     src.toolSummary ||
     src.summary ||
@@ -374,23 +400,40 @@ function normalizeReduxTask(item, fallbackId = '') {
     ''
   ).replace(/\s+/g, ' ').trim();
   if (!title && !id) return null;
+  const commandText = String(
+    src.description ||
+    src.commandLine ||
+    src.command ||
+    item.description ||
+    item.commandLine ||
+    item.command ||
+    title ||
+    ''
+  ).trim();
   const isDaemon = Boolean(src.isDaemon || item.isDaemon || src.is_daemon || item.is_daemon);
   const kind = String(isDaemon ? 'daemon' : (src.kind || src.type || src.toolName || item.kind || item.type || '')).trim();
+  const cascadeId = String(
+    item.cascadeId ||
+    item.conversationId ||
+    item.parentConversationId ||
+    src.cascadeId ||
+    src.conversationId ||
+    parseCascadeIdFromTaskId(id) ||
+    ''
+  ).trim();
+  const trajectoryId = String(src.trajectoryId || item.trajectoryId || '').trim();
+  const logUri = String(src.logUri || item.logUri || '').trim();
   return {
     id: id || title,
     title: title || id,
+    commandText,
     kind,
     isDaemon,
     isRunning: snap ? true : isTaskRunningValue(item),
-    cascadeId: String(
-      item.cascadeId ||
-      item.conversationId ||
-      item.trajectoryId ||
-      item.parentConversationId ||
-      src.cascadeId ||
-      src.conversationId ||
-      ''
-    ).trim(),
+    cascadeId,
+    trajectoryId,
+    stepIndex: parsedStepIdx,
+    logUri,
     element: null
   };
 }
@@ -448,10 +491,14 @@ function collectRunningItemsApiTasks(state, parentId, out, seen) {
       out.push({
         id: dedupKey,
         title,
+        commandText: String(item.description || item.commandLine || item.command || title).trim(),
         kind: item.isDaemon ? 'daemon' : 'task',
         isDaemon: Boolean(item.isDaemon),
         isRunning: true,
-        cascadeId: cid,
+        cascadeId: cid || parseCascadeIdFromTaskId(dedupKey),
+        trajectoryId: String(item.trajectoryId || '').trim(),
+        stepIndex: toFiniteNumber(item.stepIndex) ?? parseStepIndexFromTaskId(dedupKey),
+        logUri: String(item.logUri || '').trim(),
         element: null
       });
     }
@@ -541,7 +588,17 @@ function scanBackgroundTasksFromAgentState(root) {
   const list = [];
   const seen = new Set();
   collectTaskCollection(agentState.backgroundTasks, list, seen);
+  const store = findReduxStore(root);
+  let summaries = null;
+  try {
+    summaries = store?.getState?.()?.trajectorySummaries?.summaries || null;
+  } catch {}
+  const activeCascadeId = resolveActiveCascadeId(root, summaries);
   for (const task of list) {
+    if (!task.cascadeId && activeCascadeId) task.cascadeId = activeCascadeId;
+    if (!task.trajectoryId && task.cascadeId && summaries?.[task.cascadeId]?.trajectoryId) {
+      task.trajectoryId = String(summaries[task.cascadeId].trajectoryId);
+    }
     if (task.id) {
       task.element =
         root?.querySelector?.(`[data-task-id="${task.id}"], [data-testid="background-task-node"][data-task-id="${task.id}"]`) ||
@@ -609,6 +666,10 @@ function scanBackgroundTasksFromRedux(root) {
     : raw;
 
   for (const task of filtered) {
+    if (!task.cascadeId && parentId) task.cascadeId = parentId;
+    if (!task.trajectoryId && task.cascadeId && summaries?.[task.cascadeId]?.trajectoryId) {
+      task.trajectoryId = String(summaries[task.cascadeId].trajectoryId);
+    }
     if (task.id) {
       task.element =
         root?.querySelector?.(`[data-task-id="${task.id}"], [data-testid="background-task-node"][data-task-id="${task.id}"]`) ||
@@ -828,10 +889,276 @@ function backgroundTaskSummaryFor(tasks = []) {
   };
 }
 
+function highlightAndScroll(el) {
+  if (!el || typeof el.scrollIntoView !== 'function') return false;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList?.add?.('agpa-subagent-highlight');
+  setTimeout(() => el.classList?.remove?.('agpa-subagent-highlight'), 1800);
+  return true;
+}
+
+function isInteractiveElement(el) {
+  if (!el || typeof el.click !== 'function') return false;
+  const tag = String(el.tagName || '').toUpperCase();
+  if (tag === 'BUTTON' || tag === 'A') return true;
+  if (el.getAttribute?.('role') === 'button') return true;
+  const testId = String(el.getAttribute?.('data-testid') || '');
+  return (
+    testId === 'subagent-node' ||
+    testId === 'computer-subagent-row' ||
+    testId === 'background-task-row' ||
+    testId.startsWith('background-task') ||
+    testId === 'idle-status-text'
+  );
+}
+
+function findMatchingBackgroundTaskElement(root, task) {
+  if (!root || !task) return null;
+  if (task.id && !String(task.id).startsWith('idle-status-task-')) {
+    const byAttr = root.querySelector?.(
+      `[data-task-id="${task.id}"], [data-testid="background-task-node"][data-task-id="${task.id}"]`
+    );
+    if (byAttr) return byAttr;
+  }
+  const rows = root.querySelectorAll?.('[data-testid="background-task-row"]') || [];
+  const targetTitle = String(task.title || '').trim().toLowerCase();
+  if (targetTitle && rows.length) {
+    for (const row of rows) {
+      const label = cleanTaskLabel(row).toLowerCase();
+      if (label === targetTitle || (label && label.includes(targetTitle))) return row;
+    }
+  }
+  return null;
+}
+
+function lookupExistingBgTaskView(state, cascadeId, taskId) {
+  if (!state || !cascadeId || !taskId) return null;
+  const pane = state?.sidePanelV2?.conversationPanes?.[cascadeId];
+  if (!pane || typeof pane !== 'object') return null;
+  const tabId = `bgtask__${taskId}`;
+  const candidates = [];
+  if (Array.isArray(pane.tabs)) candidates.push(...pane.tabs);
+  if (Array.isArray(pane.closedTabs)) {
+    for (const entry of pane.closedTabs) {
+      if (entry?.tab) candidates.push(entry.tab);
+    }
+  }
+  for (const tab of candidates) {
+    const view = tab?.content?.type === 'backgroundTaskView' ? tab.content.backgroundTaskView : null;
+    if (!view) continue;
+    if (tab.id === tabId || view.taskId === taskId) return view;
+  }
+  return null;
+}
+
+function openSubagentDetail(root, sa) {
+  if (!root || !sa) return false;
+
+  // Tier 1a: If native Overview row is already mounted in DOM, click it directly so host handles all subagent subtypes.
+  const directOverviewNode =
+    sa.element &&
+    sa.element.isConnected &&
+    (sa.element.getAttribute?.('data-testid') === 'subagent-node' ||
+      sa.element.getAttribute?.('data-testid') === 'computer-subagent-row')
+      ? sa.element
+      : sa.id
+        ? root.querySelector?.(`[data-testid="subagent-node"][data-cascade-id="${sa.id}"]`)
+        : null;
+  if (directOverviewNode && typeof directOverviewNode.click === 'function') {
+    directOverviewNode.click();
+    return true;
+  }
+
+  // Tier 1b: Dispatch Antigravity's native sidePanelV2/setContent + sidePanel/setSidePanelOpen actions.
+  if (sa.id) {
+    const store = findReduxStore(root);
+    if (store && typeof store.dispatch === 'function') {
+      let state = null;
+      try {
+        state = store.getState?.();
+      } catch {}
+      const summaries = state?.trajectorySummaries?.summaries || null;
+      const parentId =
+        sa.parentCascadeId ||
+        summaries?.[sa.id]?.trajectoryMetadata?.parentConversationId ||
+        resolveActiveCascadeId(root, summaries);
+      if (parentId) {
+        const panelScope = { kind: 'cascadeId', cascadeId: parentId };
+        const subagentView = { childCascadeId: sa.id };
+        if (sa.role) subagentView.title = sa.role;
+        try {
+          store.dispatch({
+            type: 'sidePanelV2/setContent',
+            payload: {
+              panelScope,
+              content: { type: 'subagentView', subagentView }
+            }
+          });
+          store.dispatch({
+            type: 'sidePanel/setSidePanelOpen',
+            payload: { panelScope, isOpen: true }
+          });
+          return true;
+        } catch {}
+      }
+    }
+  }
+
+  // Tier 2: Connected fallback element in conversation viewport (scroll + highlight to preserve legacy behavior).
+  if (sa.element && sa.element.isConnected) {
+    if (highlightAndScroll(sa.element)) return true;
+    if (isInteractiveElement(sa.element)) {
+      sa.element.click();
+      return true;
+    }
+  }
+
+  // Tier 3: Last-resort fallback — open native Overview panel toggle if present.
+  const overviewToggle = root.querySelector?.('[data-testid="toggle-overview-panel"]');
+  if (overviewToggle && typeof overviewToggle.click === 'function') {
+    overviewToggle.click();
+    return true;
+  }
+  return false;
+}
+
+function openBackgroundTaskDetail(root, task) {
+  if (!root || !task) return false;
+  const taskId = String(task.id || '').trim();
+  const isSyntheticIdleTask = taskId.startsWith('idle-status-task-');
+
+  // Synthetic entries parsed from idle-status-text have no real taskId — click the native status button directly.
+  if (isSyntheticIdleTask) {
+    const target =
+      (task.element && task.element.isConnected ? task.element : null) ||
+      root.querySelector?.('[data-testid="idle-status-text"]');
+    if (target) {
+      const clickable = target.closest?.('button, [role="button"]') || target;
+      if (typeof clickable.click === 'function') {
+        clickable.click();
+        return true;
+      }
+      if (highlightAndScroll(target)) return true;
+    }
+    return false;
+  }
+
+  // Tier 1: Dispatch Antigravity's native sidePanelV2/setContent + sidePanel/setSidePanelOpen actions.
+  if (taskId) {
+    const store = findReduxStore(root);
+    if (store && typeof store.dispatch === 'function') {
+      let state = null;
+      try {
+        state = store.getState?.();
+      } catch {}
+      const summaries = state?.trajectorySummaries?.summaries || null;
+      const cascadeId =
+        task.cascadeId ||
+        parseCascadeIdFromTaskId(taskId) ||
+        resolveActiveCascadeId(root, summaries);
+      if (cascadeId) {
+        const existingView = lookupExistingBgTaskView(state, cascadeId, taskId);
+        let liveMatch = null;
+        if (task.stepIndex === undefined || !task.commandText || !task.logUri) {
+          try {
+            const bgList = findAgentStateProvider(root)?.getState?.()?.backgroundTasks;
+            if (Array.isArray(bgList)) {
+              for (const rawItem of bgList) {
+                const norm = normalizeReduxTask(rawItem);
+                if (norm && (norm.id === taskId || (task.title && norm.title === task.title))) {
+                  liveMatch = norm;
+                  break;
+                }
+              }
+            }
+          } catch {}
+        }
+
+        const trajectoryId = String(
+          task.trajectoryId ||
+          existingView?.trajectoryId ||
+          liveMatch?.trajectoryId ||
+          summaries?.[cascadeId]?.trajectoryId ||
+          ''
+        ).trim();
+        const stepIndex =
+          toFiniteNumber(task.stepIndex) ??
+          toFiniteNumber(existingView?.stepIndex) ??
+          toFiniteNumber(liveMatch?.stepIndex) ??
+          parseStepIndexFromTaskId(taskId);
+        const commandText = String(
+          task.commandText ||
+          existingView?.commandText ||
+          liveMatch?.commandText ||
+          task.title ||
+          ''
+        ).trim();
+        const logUri = String(task.logUri || existingView?.logUri || liveMatch?.logUri || '').trim();
+
+        const bgView = {
+          cascadeId,
+          taskId,
+          trajectoryId,
+          commandText
+        };
+        if (typeof stepIndex === 'number') bgView.stepIndex = stepIndex;
+        if (task.title) bgView.title = task.title;
+        if (logUri) bgView.logUri = logUri;
+
+        const panelScope = { kind: 'cascadeId', cascadeId };
+        try {
+          store.dispatch({
+            type: 'sidePanelV2/setContent',
+            payload: {
+              panelScope,
+              content: { type: 'backgroundTaskView', backgroundTaskView: bgView }
+            }
+          });
+          store.dispatch({
+            type: 'sidePanel/setSidePanelOpen',
+            payload: { panelScope, isOpen: true }
+          });
+          return true;
+        } catch {}
+      }
+    }
+  }
+
+  // Tier 2: Connected DOM element or live matching row in panel DOM.
+  const domTarget =
+    (task.element && task.element.isConnected ? task.element : null) ||
+    findMatchingBackgroundTaskElement(root, task);
+  if (domTarget) {
+    if (isInteractiveElement(domTarget)) {
+      domTarget.click();
+      return true;
+    }
+    if (highlightAndScroll(domTarget)) return true;
+  }
+
+  // Tier 3: Fallback to native idle-status-text or Overview panel toggle.
+  const idleBtn = root.querySelector?.('[data-testid="idle-status-text"]');
+  if (idleBtn) {
+    const clickable = idleBtn.closest?.('button, [role="button"]') || idleBtn;
+    if (typeof clickable.click === 'function') {
+      clickable.click();
+      return true;
+    }
+  }
+  const overviewToggle = root.querySelector?.('[data-testid="toggle-overview-panel"]');
+  if (overviewToggle && typeof overviewToggle.click === 'function') {
+    overviewToggle.click();
+    return true;
+  }
+  return false;
+}
+
 module.exports = {
   findAgentStateProvider,
   scanSubagents,
   summaryFor,
   scanBackgroundTasks,
-  backgroundTaskSummaryFor
+  backgroundTaskSummaryFor,
+  openSubagentDetail,
+  openBackgroundTaskDetail
 };

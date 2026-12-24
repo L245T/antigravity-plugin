@@ -46,7 +46,7 @@ After installation, launch via `Antigravity (customized)`. The launcher enables 
 - **Settings → Appearance**: App and tray icon modes; 8-language UI selector (Follow System, English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch), agent planning language sync (CRLF-safe), and rate-limit-aware paragraph thinking translation; home local usage card and native context indicator takeover.
 - **Settings → Plugin**: Plugin updates, one-click hot reload, and master switch; Gemini Fusion (marked experimental, with background pre-warming); UI enhancements; **Power saving** (blur fallback on battery, 2.2Hz stepped dot matrix and ellipsis, reduced polling); native compatibility & workaround switches.
 - **Settings → Desktop Pet**: Standalone C++20 + D3D11 + DirectComposition native pet (with WARP software fallback and high-DPI scaling), dropdown pickers for all four forms and power modes; enabled by default with a first-run install prompt when missing.
-- **Settings → Computer use**: On-demand download of verified Cua Driver `0.77.0` and access-scope controls; see [docs/en/COMPUTER_USE.md](../docs/en/COMPUTER_USE.md).
+- **Settings → Computer use**: On-demand download of verified Cua Driver `0.85.0` and access-scope controls; see [docs/en/COMPUTER_USE.md](../docs/en/COMPUTER_USE.md).
 - **Settings → Shortcuts**: Custom view-toggle shortcut (default `Ctrl+Alt+G`), with reset or disable options.
 
 ## Native Window & Tray Icons

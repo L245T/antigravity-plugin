@@ -1,7 +1,7 @@
 /* Browser choice and native consent; automation is provided by Chrome DevTools MCP. */
 (() => {
   "use strict";
-  const VERSION = "1.9.21";
+  const VERSION = "1.9.22";
   if (globalThis.__AGCompanion?.version === VERSION) return;
   globalThis.__AGCompanion?.destroy();
   const i18n = globalThis.__AGPAI18n,
@@ -730,6 +730,7 @@
   style.id = "agpa-companion-styles";
   style.textContent = `
  .agpa-comp-section{display:flex;flex-direction:column;gap:0;font-family:var(--agpa-settings-font,inherit);font-size:13px;color:var(--foreground,#0a0a0c);border:1px solid var(--border,rgba(10,10,12,.08));border-radius:var(--agpa-card-radius,var(--nux-radius-lg,12px));background:transparent;overflow:hidden}
+ .agpa-comp-section :is(button,input,select,textarea){font-family:inherit}
  .agpa-comp-section>*{box-sizing:border-box;width:100%;padding:var(--agpa-row-pad-top,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-right,calc(var(--spacing,.25rem) * 3)) var(--agpa-row-pad-bottom,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-left,calc(var(--spacing,.25rem) * 3))}
  .agpa-comp-section>*+*{border-top:1px solid var(--border,rgba(10,10,12,.08))}
  .agpa-comp-section p{margin:0;line-height:var(--agpa-row-desc-lh,1.5)}
@@ -772,7 +773,7 @@
  .agpa-comp-spinner{width:12px;height:12px;border:2px solid #8884;border-top-color:var(--primary,#2f75c3);border-radius:50%;animation:agpa-browser-spin .8s linear infinite}
  @keyframes agpa-browser-spin{to{transform:rotate(360deg)}}
  .agpa-comp-browser-address{display:flex;gap:8px;align-items:center}
- .agpa-comp-browser-address input{flex:1;min-width:0;padding:6px 10px;border-radius:8px;border:1px solid var(--border,rgba(10,10,12,.12));background:var(--background,#fff);color:var(--foreground,#0a0a0c);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
+ .agpa-comp-browser-address input{flex:1;min-width:0;padding:6px 10px;border-radius:8px;border:1px solid var(--border,rgba(10,10,12,.12));background:var(--background,#fff);color:var(--foreground,#0a0a0c);font-family:inherit;font-size:12.5px;line-height:1.4}
  .agpa-comp-stack{display:flex;flex-direction:column;gap:6px}
  .agpa-comp-actions{display:inline-flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto;min-width:0;flex-wrap:wrap}
  .agpa-comp-label-row{display:flex;align-items:center;justify-content:space-between;gap:12px}

@@ -1,0 +1,48 @@
+{
+  "id": "obsidian-velvet-dark",
+  "label": "Obsidian Velvet",
+  "mode": "dark",
+  "seeds": {
+    "background": "#100f12",
+    "foreground": "#f3efe8",
+    "primary": "#e0aa53",
+    "primaryForeground": "#1a1204",
+    "codeForeground": "#f2ca82",
+    "sidebar": "#0c0b0e",
+    "card": "#1a181e",
+    "homeGlow": "#e0aa5330",
+    "border": "#e8dcc420",
+    "cardBorder": "#e8dcc42c",
+    "link": "#edc074",
+    "success": "#59cf97",
+    "warning": "#f0b44c",
+    "error": "#f2707a"
+  },
+  "syntax": {
+    "comment": "#948d85",
+    "punctuation": "#b4aca3",
+    "property": "#8ecae6",
+    "deleted": "#f2707a",
+    "inserted": "#59cf97",
+    "tag": "#f28482",
+    "constant": "#f0b44c",
+    "number": "#f0b44c",
+    "string": "#8dd3b3",
+    "attrName": "#c8b6ff",
+    "builtin": "#78c6d8",
+    "operator": "#c6beb4",
+    "variable": "#f3efe8",
+    "attrValue": "#8dd3b3",
+    "keyword": "#d4a5ff",
+    "function": "#e8be72",
+    "className": "#f7d488",
+    "regex": "#f4978e"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/obsidian-velvet-dark-home.svg",
+      "rendering": "auto",
+      "opacity": 0.92
+    }
+  }
+}

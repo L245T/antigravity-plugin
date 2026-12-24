@@ -1,9 +1,11 @@
 'use strict';
+const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const {iconPath}=require('../common/icon-path.cjs');
 const {connect}=require('../common/cdp-connection.cjs');
-const {installNativeController}=require('./native-controller.cjs');
+const appRestart=require('../common/app-restart.cjs');
+function loadNativeControllerBundle(){const p=require.resolve('./native-controller.cjs');delete require.cache[p];const controllerSha256=crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');return {installNativeController:require(p).installNativeController,controllerSha256};}
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const TRANSIENT_INSPECTOR_ERROR=/cannot find context|context with specified id|execution context/i;
 
@@ -103,12 +105,23 @@ async function attachNative(endpoint,paths,attachOptions={}){
    targetObjectId=globalRef.result?.objectId;
   }
   if(!targetObjectId)throw Error('Could not resolve native controller target.');
+  const {installNativeController,controllerSha256}=loadNativeControllerBundle();
+  options.controllerSha256=controllerSha256;
   const result=await client.call('Runtime.callFunctionOn',{objectId:targetObjectId,functionDeclaration:installNativeController.toString(),arguments:[{value:options}],returnByValue:true});
   if(result.exceptionDetails)throw Error('Could not attach the native icon controller.');
-  return result.result.value;
+  const attachedValue=result.result.value;
+  if(paths?.configDir){appRestart.recordLoadedHostSnapshot({configDir:paths.configDir,rootDir:path.resolve(__dirname,'..'),platform:'win32',pid:attachedValue?.pid||null,controllerSha256});}
+  return attachedValue;
  }finally{
   await client.call('Runtime.evaluate',{expression:`clearTimeout(globalThis.__AGPAInspectorTimer__);setTimeout(()=>{process.mainModule?.require?.('node:inspector')?.close?.();globalThis.__AGPAWindowsNativeIcons__?.markInspectorClosed();},100).unref();true`,returnByValue:true}).catch(()=>{});
   client.close();
  }
 }
-module.exports={attachNative,evalWithRetry};
+async function closeInspector(endpoint){
+ let client;
+ try{
+  client=await connect(endpoint,{connectTimeout:2500,requestTimeout:2500});
+  await client.call('Runtime.evaluate',{expression:`clearTimeout(globalThis.__AGPAInspectorTimer__);setTimeout(()=>process.mainModule?.require?.('node:inspector')?.close?.(),50).unref();true`,returnByValue:true}).catch(()=>{});
+ }catch{}finally{client?.close();}
+}
+module.exports={attachNative,evalWithRetry,closeInspector};

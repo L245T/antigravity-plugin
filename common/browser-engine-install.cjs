@@ -169,4 +169,28 @@ async function pruneStaleEngines(configDir = getPaths().configDir) {
     "engine-" + active.version,
   );
 }
-module.exports = { prepare, installed, unpack, atLeast, pruneStaleEngines };
+async function uninstall(configDir = getPaths().configDir) {
+  const parent = path.join(configDir, "browser");
+  let stat;
+  try {
+    stat = await fs.lstat(parent);
+  } catch {
+    return { removed: [] };
+  }
+  if (!stat.isDirectory() || stat.isSymbolicLink()) return { removed: [] };
+  const entries = await fs.readdir(parent, { withFileTypes: true }).catch(() => []);
+  const removed = [];
+  for (const ent of entries) {
+    if (!ent.isDirectory() || ent.isSymbolicLink()) continue;
+    if (!ent.name.startsWith("engine-") && !ent.name.startsWith(".engine-")) continue;
+    await fs.rm(path.join(parent, ent.name), {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 120,
+    });
+    removed.push(ent.name);
+  }
+  return { removed };
+}
+module.exports = { prepare, installed, unpack, atLeast, pruneStaleEngines, uninstall };

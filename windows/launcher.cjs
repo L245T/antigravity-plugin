@@ -6,7 +6,7 @@ const net=require('node:net');
 const crypto=require('node:crypto');
 const {spawn}=require('node:child_process');
 const paths=require('../common/platform-paths.cjs').getPaths();
-const {attachNative}=require('./native-attach.cjs');
+const {attachNative,closeInspector}=require('./native-attach.cjs');
 const {nativePageTarget}=require('../common/cdp-connection.cjs');
 const {rotateLogFile}=require('../common/cache-maintenance.cjs');
 const pipe='\\\\.\\pipe\\agpa-'+crypto.createHash('sha256').update(paths.configDir.toLowerCase()).digest('hex').slice(0,24);
@@ -36,8 +36,10 @@ async function launch(){
   child.stderr.on('data',async chunk=>{
    buffer=(buffer+chunk.toString()).slice(-12000);const match=buffer.match(/Debugger listening on (ws:\/\/127\.0\.0\.1:\d+\/[^\s]+)/);
    if(!match||attached)return;attached=true;
-   try{await attachNative(match[1],paths);log('Native icon controller attached; inspector cleanup scheduled.');}catch(error){log('Native icon setup unavailable: '+error.message);}
+   try{await attachNative(match[1],paths);log('Native icon controller attached; inspector cleanup scheduled.');}catch(error){await closeInspector(match[1]).catch(()=>{});log('Native icon setup unavailable: '+error.message);}
+   child.stderr.destroy();
   });
+  setTimeout(()=>{if(!attached){attached=true;try{child.stderr.destroy();}catch{}}},60000).unref();
   child.stderr.on('error',()=>{});
   await new Promise(resolve=>{child.once('spawn',resolve);child.once('error',resolve);});
  })().finally(()=>{launching=null;});

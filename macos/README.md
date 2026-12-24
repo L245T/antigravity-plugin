@@ -57,7 +57,7 @@ chmod +x macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
 - **后台守护与开机自启**：通过标准用户级 LaunchAgent 管理：
   - `~/Library/LaunchAgents/com.antigravity-plugin.helper.plist`
   - `~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`
-- **电脑操作（Computer Use）**：自动拉取并校验官方 macOS 通用架构驱动 `cua-driver-rs-0.77.0-darwin-universal-binary.tar.gz`，直连运行；设置页内置**辅助功能**与**录屏与系统录音**系统设置直达按钮。详见 [docs/COMPUTER_USE.md](../docs/COMPUTER_USE.md)。
+- **电脑操作（Computer Use）**：自动拉取并校验官方 macOS 通用架构驱动 `cua-driver-rs-0.85.0-darwin-universal-binary.tar.gz`，直连运行；设置页内置**辅助功能**与**录屏与系统录音**系统设置直达按钮。详见 [docs/COMPUTER_USE.md](../docs/COMPUTER_USE.md)。
 - **外部浏览器**：自动发现 `/Applications` 与 `~/Applications` 中的 Chrome、Brave、Edge、Vivaldi、Opera、Chromium，支持 Playwright 扩展与远程调试双模式。详见 [docs/BROWSER_USE.md](../docs/BROWSER_USE.md)。
 - **插件更新**：基于 `L245T/antigravity-plugin` 的 `darwin-universal` 发行包检查与安全回滚更新，详见 [docs/UPDATES.md](../docs/UPDATES.md)。
 

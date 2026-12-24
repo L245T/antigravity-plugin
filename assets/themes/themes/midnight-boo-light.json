@@ -1,0 +1,53 @@
+{
+  "id": "midnight-boo-light",
+  "label": "Midnight Boo",
+  "mode": "light",
+  "seeds": {
+    "background": "#f4f8ff",
+    "foreground": "#141d33",
+    "primary": "#1b64b8",
+    "primaryForeground": "#ffffff",
+    "codeForeground": "#155196",
+    "sidebar": "#e9f1fc",
+    "card": "#ffffff",
+    "homeGlow": "#38bdf824",
+    "border": "#141d3318",
+    "cardBorder": "#141d3324",
+    "link": "#1b64b8",
+    "success": "#0f7a58",
+    "warning": "#965900",
+    "error": "#be1b47"
+  },
+  "syntax": {
+    "comment": "#556687",
+    "punctuation": "#445473",
+    "property": "#1b64b8",
+    "deleted": "#be1b47",
+    "inserted": "#0f7a58",
+    "tag": "#b42062",
+    "constant": "#965900",
+    "number": "#965900",
+    "string": "#0d746e",
+    "attrName": "#5b3cc4",
+    "builtin": "#0369a1",
+    "operator": "#364561",
+    "variable": "#141d33",
+    "attrValue": "#0d746e",
+    "keyword": "#6b38cc",
+    "function": "#1b64b8",
+    "className": "#8f4e08",
+    "regex": "#be123c"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/midnight-boo-light-home.svg",
+      "rendering": "auto",
+      "opacity": 0.88
+    },
+    "chat": {
+      "src": "assets/midnight-boo-light-chat.svg",
+      "rendering": "auto",
+      "opacity": 0.45
+    }
+  }
+}

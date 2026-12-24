@@ -1,5 +1,24 @@
 # Antigravity host compatibility
 
+## Antigravity 2.43.1 follow-up audit — 24 December 2026
+
+Audited the installed macOS `2.43.1` patch release against `UPGRADE_COMPATIBILITY_CHECKLIST.md`:
+
+- **No breaking changes from `2.43.0`**: Embedded web bundle (`579` entries), `en.json` (`7,577` keys, `0` new untranslated static entries missing from `common/native-locales.json`), settings screens (including `Usage` and `Devices`), CSS variables/classes (`--primary`, `--card`, `--border`, `.surface-glass`, `.surface-composer`, `.no-animations`, `animate-spin`, `backdrop-blur`), `preload.js` (`wcvBrowser`, `mcpAppViews`, `relaunchApp`, `showContextMenu`), bundled `chrome-devtools-mcp` (`^1.12.0`), quota API (`retrieveUserQuotaSummary` / `bankedResets`), and all 42 checked plugin hooks remain intact.
+- **Workarounds 3+1 check**: `UI-01`, `UI-03`, `UI-04` (dismiss button), `UI-05`, `UI-06`, and `FN-01` remain active; `UI-04`'s native snow-ridge context menu (`hide-seasonal-touches-menu-item`) remains present without regression, advancing its conditional retirement counter to `2/3`.
+- **Verification**: `tsc --noEmit` and `63/63` core compatibility Node tests passed (`compat-243`, `compatibility`, `i18n`, `native-workarounds`, `gemini-docked-overlay`, `runtime-versions`, `model-controls`, `model-preferences`). No plugin code changes required for `2.43.1`.
+
+## Antigravity 2.43.0 audit — 24 December 2026
+
+Audited the installed macOS `2.43.0` package (`app.asar` and embedded `language_server` web bundle) against `UPGRADE_COMPATIBILITY_CHECKLIST.md`:
+
+- **Core hooks & CSS tokens**: Loopback debugging (`http://127.0.0.1`), `preload.js` (`electronNative`, `wcvBrowser`, `mcpAppViews`), core `data-testid` anchors (`sidebar-split`, `pane-titlebar-toolbar`, `conversation-row-sidebar`, `model-selector-trigger`, `settings-nav-item-*`, `models-quota-section`), bundled `chrome-devtools-mcp` (`1.12.0`), Tailwind CSS variables (`--primary`, `--card`, `--border`, `.surface-glass`, `.surface-composer`, `.no-animations`, `animate-spin`), and Redux stores (`trajectorySummaries`, `agentStateProvider`) remain compatible.
+- **Seasonal touches & Holiday hat**: `2.43.0` wraps `holiday-snow-ridge-hit` with a native React context menu (`hide-seasonal-touches-menu-item`) and adds `holiday-hat-button` (`holiday-hat-hide-menu-item`, `holiday-hat-card`, `holiday-hat-party-burst`). `common/native-workarounds.js` (`1.1.16`) now yields right-clicks on native context-menu snow ridges and holiday hat elements instead of intercepting them.
+- **Native i18n rollout (`enable-i18n`)**: Merged 235 new `2.43.0` static strings into `common/native-locales.json` (including manual zh/zh-TW translations for 8 holiday/reset strings still untranslated in the official `2.43.0` Chinese catalogs). `common/native-i18n.js` (`1.2.30`) yields on any non-English official locale and applies targeted gap-fill only for those untranslated holiday strings when official Chinese matches the plugin language. `common/app-settings.js` (`1.1.54`) distinguishes its Language block when official `#appearance-language` is mounted.
+- **Banked Quota Resets**: Fixed `retrieveUserQuotaSummary(Boolean(force))` parameter order in `common/model-ui.js` (`1.8.20`), parsed `response.bankedResets`, surfaced available banked reset badges in both the standalone Usage popup and `common/usage-dashboard.js` (`1.0.19`), and added dynamic translations in `common/native-i18n.js`.
+- **Multilingual settings close fallback**: Updated `common/model-controls.js` (`1.6.27`) to handle 8-language close labels, `button[data-dialog-close]`, and top-right icon button fallback after `settings-close-button` was removed in `2.43.0`.
+- **Verification boundaries**: Verified via static bundle inspection, TypeScript typecheck, ESLint on all touched files, and Node unit test suites (`compat-243`, `native-workarounds`, `i18n`, `model-controls`, `runtime-versions`, `compatibility`, `usage-analytics`, `model-preferences`, `flow-image`). Isolated Playwright browser specs were not executed locally because `ms-playwright/chromium_headless_shell-1248` is not installed on this machine; live client validation after hot-reload is pending user confirmation.
+
 Compatibility audit for plugin 1.17.0 on Linux, 4 November 2026.
 
 ## Antigravity 2.33.0 repair — 18 November 2026

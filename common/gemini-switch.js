@@ -1,7 +1,7 @@
 /* Same-window Gemini guest. The native Antigravity page stays mounted. */
 (() => {
   "use strict";
-  const VERSION = "1.3.4";
+  const VERSION = "1.3.6";
   const i18n = globalThis.__AGPAI18n;
   const icons = globalThis.__AGPA_SWITCH_ASSETS__;
   const css = globalThis.__AGPA_GEMINI_CSS__;
@@ -572,6 +572,7 @@
     dialog.close();
     dialog.inert = true;
     dialog.removeAttribute("data-browser-occluder");
+    dialog.removeAttribute("data-agpa-overlay-paused");
     syncFirstLoadHint();
     syncButton();
     notifyViewChange();
@@ -579,16 +580,35 @@
     // so its compositor, page, draft, and session stay warm across switches.
     scheduleFocusNative();
   }
-  function hasBlockingOverlay() {
+  function hasFullPageOverlay() {
     return !![
       ...document.querySelectorAll(
-        "[role=dialog]:not([data-agpa-gemini]),dialog[open]:not([data-agpa-gemini]),[data-agpa-library]:not([hidden])",
+        "[data-agpa-usage-dashboard]:not([hidden]),[data-agpa-library]:not([hidden])",
       ),
     ].some((node) =>
       typeof node.getClientRects === "function"
         ? node.getClientRects().length > 0
         : true,
     );
+  }
+  function hasBlockingOverlay() {
+    return !![
+      ...document.querySelectorAll(
+        "[role=dialog]:not([data-agpa-gemini]),dialog[open]:not([data-agpa-gemini]),[data-agpa-usage-menu],[data-agpa-library]:not([hidden]),[data-agpa-usage-dashboard]:not([hidden])",
+      ),
+    ].some((node) =>
+      typeof node.getClientRects === "function"
+        ? node.getClientRects().length > 0
+        : true,
+    );
+  }
+  function syncDialogOverlayPause() {
+    if (!dialog) return;
+    if (dialog.open && isDockedActive() && hasFullPageOverlay()) {
+      setAttr(dialog, "data-agpa-overlay-paused", "true");
+    } else {
+      removeAttr(dialog, "data-agpa-overlay-paused");
+    }
   }
   // Antigravity 2.40 reserves <webview> for MCP Apps. Its wcvBrowser API owns
   // a separate WebContentsView positioned in CSS pixels over this slot.
@@ -634,8 +654,14 @@
         syncWcvHole(true);
         return;
       }
-      const blocking = hasBlockingOverlay();
-      syncWcvHole(blocking);
+      const fullPageOverlay = hasFullPageOverlay();
+      const blocking = fullPageOverlay || hasBlockingOverlay();
+      // Keep the L-shaped transparent cutout active for floating dialogs/popups
+      // (Settings, View Usage menu) so the zOrder=0 Gemini WebContentsView stays
+      // visible behind them instead of revealing the native chat underneath.
+      // Only remove the cutout when a full-pane #root overlay (Usage dashboard /
+      // Library) needs to occupy the main area.
+      syncWcvHole(fullPageOverlay);
       const shouldSuppress = menuOpen || blocking;
       if (shouldSuppress === overlaySuppressed) return;
       overlaySuppressed = shouldSuppress;
@@ -661,7 +687,7 @@
       if (closed || !acquired || !owner.open || shown) return;
       shown = true;
       overlaySuppressed = false;
-      syncWcvHole(hasBlockingOverlay());
+      syncWcvHole(hasFullPageOverlay());
       lastBounds = bounds();
       resize?.observe(slot);
       api
@@ -1021,6 +1047,7 @@
     setAttr(dialog, "data-browser-occluder", "true");
     if (!dialog.open) dialog.show();
     syncBounds();
+    syncDialogOverlayPause();
     guest?.showView?.();
     syncFirstLoadHint();
     syncButton();
@@ -1041,7 +1068,7 @@
       return;
     if (
       target.closest(
-        '[data-testid="new-conversation-button"],[data-testid="sidebar-new-conversation-button"],[data-testid="automations-button"],[data-testid="plugins-button"],[data-testid="agpa-library-button"],[data-testid="settings-button"],[data-sidebar-row-id],[data-agpa-usage-trigger]',
+        '[data-testid="new-conversation-button"],[data-testid="sidebar-new-conversation-button"],[data-testid="automations-button"],[data-testid="plugins-button"],[data-testid="agpa-library-button"],[data-sidebar-row-id],[data-testid="conversation-row-sidebar"]',
       )
     ) {
       hide();
@@ -1060,6 +1087,7 @@
     try {
       applyButton();
       syncBounds();
+      syncDialogOverlayPause();
       guest?.syncOverlay?.();
     } finally {
       observer.takeRecords();
@@ -1090,7 +1118,7 @@
     if (
       globalThis.__AGPAAffectsRegion?.(
         filtered,
-        "[data-testid=titlebar-more-actions],[data-testid=pane-titlebar-toolbar],[data-agpa-open-gemini],[data-testid=sidebar-toggle],[data-agpa-hover-pane],[role=dialog],dialog,[data-agpa-library]",
+        "[data-testid=titlebar-more-actions],[data-testid=pane-titlebar-toolbar],[data-agpa-open-gemini],[data-testid=sidebar-toggle],[data-agpa-hover-pane],[role=dialog],dialog,[data-base-ui-portal],[data-overlay-container],[data-agpa-library],[data-agpa-usage-dashboard],[data-agpa-usage-menu]",
       ) !== false
     ) {
       scheduleObserverSync();
@@ -1110,6 +1138,10 @@
   globalThis.__AGGeminiSwitch = {
     version: VERSION,
     reapplyButton: applyButton,
+    syncOverlay() {
+      syncDialogOverlayPause();
+      guest?.syncOverlay?.();
+    },
     open,
     hide,
     setDocked(enabled) {

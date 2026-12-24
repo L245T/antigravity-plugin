@@ -126,6 +126,7 @@ test("flow-image controller shares persist:agpa-gemini partition, surfaces dialo
       const genRes = await globalThis.__AGFlowImage.generateImage({
         prompt: "Minimalist glass banana icon",
         aspectRatio: "1:1",
+        showWindow: true,
         timeoutMs: 20000,
       });
 
@@ -161,7 +162,7 @@ test("flow-image controller shares persist:agpa-gemini partition, surfaces dialo
   expect(result.bannerTextDuringHumanCheck).toContain("verification");
   expect(result.flowPartition).toBe("persist:agpa-gemini");
   expect(result.geminiStillUntouched).toBe(true);
-  expect(result.status.visible).toBe(false);
+  expect(result.status.visible).toBe(true);
 });
 
 test("flow-dom expressions find 20px contenteditable composer inside Shadow DOM, submit prompt, and extract generated image", async ({
@@ -531,8 +532,8 @@ test("flow-image shows a floating Google 4-color ribbon banner during active gen
   await expect(live).toBeVisible();
   await expect(live).toHaveAttribute("data-visible", "true");
   await expect(live.locator(".agpa-flow-live-ring")).toBeVisible();
-  await expect(live).toContainText("Generating via Google Flow");
-  await expect(live.locator("button")).toHaveCount(0);
+  await expect(live).toContainText("Generating image via Google Flow");
+  await expect(live.locator("button")).toHaveCount(1);
 
   await page.evaluate(() => {
     globalThis.__AGFlowImage.setJobProgress({ active: false });

@@ -1,0 +1,41 @@
+{
+  "id": "rose-pine-light",
+  "label": "Rosé Pine",
+  "mode": "light",
+  "seeds": {
+    "background": "#faf4ed",
+    "foreground": "#3b3656",
+    "primary": "#b44668",
+    "primaryForeground": "#ffffff",
+    "codeForeground": "#286983",
+    "sidebar": "#f2e9e1",
+    "card": "#fffaf3",
+    "homeGlow": "#d7827e22",
+    "border": "#57527920",
+    "cardBorder": "#5752792e",
+    "link": "#286983",
+    "success": "#286983",
+    "warning": "#9a5d0e",
+    "error": "#b44668"
+  },
+  "syntax": {
+    "comment": "#6c6782",
+    "punctuation": "#6c6782",
+    "property": "#286983",
+    "deleted": "#b44668",
+    "inserted": "#286983",
+    "tag": "#b44668",
+    "constant": "#9a5d0e",
+    "number": "#9a5d0e",
+    "string": "#9a5d0e",
+    "attrName": "#785399",
+    "builtin": "#a44b48",
+    "operator": "#6c6782",
+    "variable": "#3b3656",
+    "attrValue": "#9a5d0e",
+    "keyword": "#286983",
+    "function": "#a44b48",
+    "className": "#286983",
+    "regex": "#785399"
+  }
+}

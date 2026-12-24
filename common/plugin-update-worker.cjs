@@ -7,6 +7,7 @@ const path = require("node:path"),
   { promisify } = require("node:util");
 const run = promisify(execFile),
   core = require("./plugin-update-core.cjs"),
+  appRestart = require("./app-restart.cjs"),
   defaultPaths = require("./platform-paths.cjs").getPaths();
 async function main(
   id,
@@ -35,7 +36,7 @@ async function main(
   core.validatePackage(job.data, job);
   let handle,
     stopped = false;
-  const progress = (phase) =>
+  const progress = (phase, extra = {}) =>
     core.atomic(
       result,
       JSON.stringify({
@@ -43,6 +44,7 @@ async function main(
         phase,
         version: job.version,
         at: Date.now(),
+        ...extra,
       }),
     );
   const env = { ...environment, ELECTRON_RUN_AS_NODE: "1" };
@@ -144,6 +146,10 @@ async function main(
       [path.join(paths.installDir, "common/prepare-reload.cjs")],
       { env, timeout: 12000 },
     );
+    const hostBefore = appRestart.snapshotHostFiles(
+      paths.installDir,
+      process.platform,
+    );
     await progress("installing");
     await lifecycle("stop");
     stopped = true;
@@ -183,7 +189,17 @@ async function main(
         throw e;
       }
     });
-    await progress("done");
+    const hostAfter = appRestart.snapshotHostFiles(
+      paths.installDir,
+      process.platform,
+    );
+    const restartFiles = appRestart.diffHostSnapshots(hostBefore, hostAfter);
+    const requiresFullRestart = job.requiresFullRestart === true;
+    await progress("done", {
+      requiresAppRestart: restartFiles.length > 0 || requiresFullRestart,
+      requiresFullRestart,
+      restartFiles,
+    });
   } catch (e) {
     if (stopped) await lifecycle("restart").catch(() => {});
     await run(

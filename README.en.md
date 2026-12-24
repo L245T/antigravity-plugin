@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-2.0.0-2563eb?style=flat-square" alt="Version 2.0.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-2.1.0-2563eb?style=flat-square" alt="Version 2.1.0" /></a>
   <a href="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml"><img src="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-0BSD-16a34a?style=flat-square" alt="License 0BSD" /></a>
   <a href="NOTICE.md"><img src="https://img.shields.io/badge/unofficial-Google%20Antigravity-64748b?style=flat-square" alt="Unofficial" /></a>
@@ -155,13 +155,15 @@ When a laptop unplugs from AC power, **Settings → Plugin → Power saving** (e
 - Enable it in **Settings → Plugin → Gemini Fusion** (marked experimental; Gemini web DOM changes may require follow-up fixes). The left sidebar syncs your Gemini conversation history with an encrypted local cache for instant load, drag-to-resize height, infinite scroll, and right-click pin, rename, and delete. Eligible accounts also get a **Gemini Agent** entry automatically.
 - Split-pane fusion and the top-right fullscreen Gemini view share one background-warmed window and an isolated login session, so switching feels instant and follows Antigravity's light/dark theme automatically.
 
-### Google Flow 2K Image Generation
+### Google Flow Multimodal Creation (Images / Videos / Lyria 4 Music)
 
-- Enable it in **Settings → Plugin → Extensions** to register the local `antigravity-plugin-google-flow` MCP server and image-generation skill. It reuses your shared web login session to generate 2K images via Google Flow (Nano Banana) and save them directly to disk, sparing your native Antigravity image quota.
+- **Settings → Google Flow** offers independent toggles for **Image**, **Video**, and **Music** generation and automatically registers the local `antigravity-plugin-google-flow` MCP server and skill. Reusing your shared web login session, it supports 2K image & reference editing, start/end-frame video generation, and direct `www.flowmusic.app` (Lyria 4) music generation—complete with credit-approval confirmation, isolated hidden/muted dual slots for concurrent windows, and a persistent asset version ledger.
 
-### Computer Use, External Browser, Library & Native Workarounds
+### Environment Setup, Computer Use, External Browser, Library & Native Workarounds
 
-- **Computer Use**: One-click download of SHA-256-verified Cua Driver `0.77.0` from **Settings → Computer use**, scoped to either the **Full desktop** or **Selected apps** allowlist. See [docs/en/COMPUTER_USE.md](docs/en/COMPUTER_USE.md).
+- **Environment Setup**: One-click dependency detection and installation in **Settings → Environment Setup**, with a clear mutually exclusive selector between Playwright Bridge and Remote Debugging. See [docs/en/ENVIRONMENT_SETUP.md](docs/en/ENVIRONMENT_SETUP.md).
+
+- **Computer Use**: One-click download of SHA-256-verified Cua Driver `0.85.0` from **Settings → Computer use**, scoped to either the **Full desktop** or **Selected apps** allowlist. See [docs/en/COMPUTER_USE.md](docs/en/COMPUTER_USE.md).
 - **External Browser**: Connects to your regular logged-in Chromium browser via Playwright extension mode (color-coded tab groups per task) or remote debugging (CDP). See [docs/en/BROWSER_USE.md](docs/en/BROWSER_USE.md).
 - **Offline Library**: Browse conversation-generated and uploaded files from the sidebar with offline local preview for images, PDFs, Office files, Markdown, audio/video, and common 3D models. See [docs/en/LIBRARY.md](docs/en/LIBRARY.md).
 - **Native Workarounds**: Reversible switches in **Settings → Plugin → Native compatibility & fixes** patch macOS media-modal titlebar drag overlap, non-localizable context menus, hover-triggered "Hide snow" popups, premature turn action bars while background tasks are running, and more. Every patch follows a 3-release observation / 4th-release removal sunset rule once upstream ships a fix. See [docs/en/NATIVE_WORKAROUNDS.md](docs/en/NATIVE_WORKAROUNDS.md).
@@ -189,12 +191,12 @@ When a laptop unplugs from AC power, **Settings → Plugin → Power saving** (e
 | Windows 11 (x64 / ARM64) | [windows/README.en.md](windows/README.en.md) | All `.ps1` scripts, dual-arch launchers, and native desktop pet are signed with Certum open-source code signing; collecting further real-world feedback on advanced desktop features |
 | Linux (x86-64 / ARM64) | [linux/README.en.md](linux/README.en.md) | Shared features and dual-arch native desktop pet ready, covered by automated tests and CI |
 
-> Current stable release: `v2.0.0`. Run the full unit test suite locally with `node --test tests/*.test.cjs`.
+> Current stable release: `v2.1.0`. Run the full unit test suite locally with `node --test tests/*.test.cjs`.
 
 ## Documentation
 
 - Platform guides: [macOS](macos/README.en.md) · [Windows](windows/README.en.md) · [Linux](linux/README.en.md)
-- Configuration & features: [Configuration Reference](docs/en/CONFIGURATION.md) · [Context Window & Token Budget](docs/en/CONTEXT_BUDGET.md) · [Offline Library](docs/en/LIBRARY.md)
+- Configuration & features: [Configuration Reference](docs/en/CONFIGURATION.md) · [Environment Setup](docs/en/ENVIRONMENT_SETUP.md) · [Context Window & Token Budget](docs/en/CONTEXT_BUDGET.md) · [Offline Library](docs/en/LIBRARY.md)
 - Automation extensions: [Computer Use](docs/en/COMPUTER_USE.md) · [External Browser](docs/en/BROWSER_USE.md)
 - Compatibility & security: [Native Workarounds & Sunset Policy](docs/en/NATIVE_WORKAROUNDS.md) · [Host Compatibility](docs/HOST_COMPATIBILITY.md) · [Privacy & Data Boundaries](docs/en/PRIVACY.md) · [Plugin Updates](docs/en/UPDATES.md)
 - Contributing: [Development Guide](docs/DEVELOPMENT.md) · [Contributing Guidelines](CONTRIBUTING.md)

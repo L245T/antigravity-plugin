@@ -30,9 +30,17 @@ function probe(runtime, bridge, {desktop = false, onHandshake = () => {}} = {}) 
           else finish(null, {ok: true, toolCount, checkedAt: new Date().toISOString()});
         }
         if (message.id === 3) {
-          const capture = !message.result?.isError && message.result?.content?.some(item => item.type === 'image' && typeof item.data === 'string' && item.data.length > 0 && item.mimeType?.startsWith('image/'));
+          const content = Array.isArray(message.result?.content) ? message.result.content : [];
+          const capture = !message.result?.isError && content.some(item => item.type === 'image' && typeof item.data === 'string' && item.data.length > 0 && item.mimeType?.startsWith('image/'));
+          const textReason = !capture
+            ? content
+                .filter(item => item && item.type === 'text' && typeof item.text === 'string' && item.text.trim())
+                .map(item => item.text.trim())
+                .join(' ')
+                .slice(0, 240)
+            : '';
           // Screenshots remain in memory and are discarded; no pixel data is returned.
-          finish(null, {ok:true,toolCount,checkedAt:new Date().toISOString(),desktop:{ok:!!capture}});
+          finish(null, {ok:true,toolCount,checkedAt:new Date().toISOString(),desktop:{ok:!!capture,...(textReason ? {reason: textReason} : {})}});
         }
       }
     });

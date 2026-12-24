@@ -21,7 +21,7 @@ const ORIGINALS=path.join(DIRECTORY,'icon-originals');
 const SIZES=[16,24,32,48,64,128,256,512];
 const AUTOSTART=path.join(os.homedir(),'.config','autostart','antigravity-plugin.desktop');
 const ICON_ROOT=path.join(os.homedir(),'.local','share','icons','hicolor');
-let state={version:2,taskbarIcon:'antigravity',startupView:'antigravity',autostart:false,language:'system',syncPlanningLanguage:true,syncTitleLanguage:false,geminiPrewarm:true,geminiSidebarLimit:-1,geminiRestyle:true,nativeWorkarounds:true,nativeFunctionalWorkarounds:true,batteryPowerSave:true,contextIndicatorOverride:true,toggleShortcut:'Ctrl+Alt+G'};
+let state={version:2,taskbarIcon:'antigravity',startupView:'antigravity',autostart:false,language:'system',syncPlanningLanguage:true,syncTitleLanguage:false,autoTranslateThinking:true,geminiPrewarm:true,geminiSidebarLimit:-1,geminiRestyle:true,nativeWorkarounds:true,nativeFunctionalWorkarounds:true,batteryPowerSave:true,contextIndicatorOverride:true,desktopPet:{enabled:true,pet:'prism',powerMode:'auto'},toggleShortcut:'Ctrl+Alt+G'};
 let currentView='antigravity',effectiveIcon=null,trayAvailable=false,paused=false;
 const {validate,LANGUAGES}=require('../common/app-preferences.cjs');
 
@@ -159,6 +159,9 @@ async function setGeminiRestyle(value){if(typeof value!=='boolean')throw Error('
 async function setNativeWorkarounds(value){if(typeof value!=='boolean')throw Error('Invalid native workarounds preference.');return savePreferences({nativeWorkarounds:value});}
 async function setNativeFunctionalWorkarounds(value){if(typeof value!=='boolean')throw Error('Invalid native functional workarounds preference.');return savePreferences({nativeFunctionalWorkarounds:value});}
 async function setBatteryPowerSave(value){if(typeof value!=='boolean')throw Error('Invalid battery power save preference.');return savePreferences({batteryPowerSave:value});}
+async function setThemePackEnabled(value){if(typeof value!=='boolean')throw Error('Invalid theme pack preference.');return savePreferences({themePackEnabled:value});}
+async function setDevMode(value){if(typeof value!=='boolean')throw Error('Invalid dev mode preference.');const patch={devMode:value};if(value)patch.devModeUnlocked=true;else if(['gemini_chan','neko_chan','shiba_chan','ghost_chan'].includes(state.desktopPet?.pet))patch.desktopPet={...(state.desktopPet||{}),pet:'prism'};return savePreferences(patch);}
+async function setDevModeUnlocked(value){if(typeof value!=='boolean')throw Error('Invalid dev mode unlock preference.');return savePreferences({devModeUnlocked:value});}
 async function setContextIndicatorOverride(value){if(typeof value!=='boolean')throw Error('Invalid context indicator override preference.');return savePreferences({contextIndicatorOverride:value});}
 async function setDesktopPet(patch){if(!patch||typeof patch!=='object'||Array.isArray(patch))throw Error('Invalid desktop pet preference.');return savePreferences({desktopPet:{...(state.desktopPet||{}),...patch}});}
 async function setView(view){
@@ -187,7 +190,7 @@ async function checkMissingDebugPort() {
  const isZh = !isZhTw && /^zh\b/i.test(prefLang);
  const italian = !isZhTw && !isZh && /^it\b/i.test(prefLang);
  const title = isZhTw
-  ? 'Antigravity外掛等待重新開啟'
+  ? 'Antigravity外掛程式等待重新開啟'
   : isZh
    ? 'Antigravity插件等待重新打开'
    : italian
@@ -236,4 +239,4 @@ async function restoreIntegration(){
  await run('/usr/bin/python3',[path.join(__dirname,'sync-tray-icon.py'),'--restore'],{timeout:8000});
  await refresh();return getState();
 }
-module.exports={pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setAutoTranslateThinking,setGeminiPrewarm,setGeminiSidebarLimit,setGeminiRestyle,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setContextIndicatorOverride,setDesktopPet,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,windowOpened,getState,validate,restoreIntegration};
+module.exports={pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setAutoTranslateThinking,setGeminiPrewarm,setGeminiSidebarLimit,setGeminiRestyle,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setThemePackEnabled,setDevMode,setDevModeUnlocked,setContextIndicatorOverride,setDesktopPet,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,windowOpened,getState,validate,restoreIntegration};

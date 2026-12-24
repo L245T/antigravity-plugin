@@ -165,6 +165,21 @@ test('Cua Driver 0.77.0+ passes --legacy-mcp to preserve the reviewed granular t
   assert.deepEqual(driverArgsFor('darwin', '0.77.0'), ['mcp', '--direct', '--legacy-mcp']);
   assert.deepEqual(driverArgsFor('linux', '0.77.0'), ['mcp', '--legacy-mcp']);
   assert.deepEqual(driverArgsFor('win32', '0.77.1'), ['mcp', '--legacy-mcp']);
+  assert.deepEqual(driverArgsFor('darwin', '0.82.1'), ['mcp', '--direct', '--legacy-mcp']);
+  assert.deepEqual(driverArgsFor('win32', '0.82.1'), ['mcp', '--legacy-mcp']);
+  assert.deepEqual(driverArgsFor('darwin', '0.85.0'), ['mcp', '--direct', '--legacy-mcp']);
+  assert.deepEqual(driverArgsFor('win32', '0.85.0'), ['mcp', '--legacy-mcp']);
   assert.deepEqual(driverArgsFor('darwin', '0.73.7'), ['mcp', '--direct']);
   assert.deepEqual(driverArgsFor('linux', '0.73.7'), ['mcp']);
+});
+test('atomic() breaks stale lock files owned by dead PIDs instead of deadlocking forever', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agpa-cu-lock-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  const target = path.join(dir, 'mcp_config.json');
+  const lock = target + '.agpa-lock';
+  // Simulate a crashed process that left a lock file behind (dead PID 99999999)
+  await fs.writeFile(lock, JSON.stringify({pid: 99999999, at: Date.now() - 60000}));
+  await atomic(target, '{"ok":true}\n');
+  assert.equal(await fs.readFile(target, 'utf8'), '{"ok":true}\n');
+  await assert.rejects(fs.stat(lock), {code: 'ENOENT'});
 });

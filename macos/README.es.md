@@ -57,7 +57,7 @@ Una vez instalado, abre **Antigravity (Customized)** mediante cualquiera de esto
 - **Servicio en segundo plano e inicio automático**: gestionados mediante LaunchAgents estándar de usuario:
   - `~/Library/LaunchAgents/com.antigravity-plugin.helper.plist`
   - `~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`
-- **Uso del equipo (Computer Use)**: descarga y verifica automáticamente el controlador universal oficial para macOS `cua-driver-rs-0.77.0-darwin-universal-binary.tar.gz` y lo ejecuta en modo directo; la página de ajustes incluye botones para abrir **Accesibilidad** y **Grabación de pantalla y audio del sistema**. Consulta [docs/es/COMPUTER_USE.md](../docs/es/COMPUTER_USE.md).
+- **Uso del equipo (Computer Use)**: descarga y verifica automáticamente el controlador universal oficial para macOS `cua-driver-rs-0.85.0-darwin-universal-binary.tar.gz` y lo ejecuta en modo directo; la página de ajustes incluye botones para abrir **Accesibilidad** y **Grabación de pantalla y audio del sistema**. Consulta [docs/es/COMPUTER_USE.md](../docs/es/COMPUTER_USE.md).
 - **Navegador externo**: detecta automáticamente Chrome, Brave, Edge, Vivaldi, Opera y Chromium en `/Applications` y `~/Applications`, con soporte para conexión mediante DevTools y depuración remota. Consulta [docs/es/BROWSER_USE.md](../docs/es/BROWSER_USE.md).
 - **Actualizaciones del plugin**: comprueba e instala lanzamientos `darwin-universal` desde `L245T/antigravity-plugin` con reversión segura; consulta [docs/es/UPDATES.md](../docs/es/UPDATES.md).
 

@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-2.0.0-2563eb?style=flat-square" alt="Version 2.0.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-2.1.0-2563eb?style=flat-square" alt="Version 2.1.0" /></a>
   <a href="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml"><img src="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-0BSD-16a34a?style=flat-square" alt="License 0BSD" /></a>
   <a href="NOTICE.md"><img src="https://img.shields.io/badge/unofficial-Google%20Antigravity-64748b?style=flat-square" alt="Unofficial" /></a>
@@ -161,7 +161,7 @@ Sobald ein Notebook vom Netzteil getrennt wird, greifen unter **Einstellungen �
 
 ### Computersteuerung, Externer Browser, Bibliothek und native Korrekturen
 
-- **Computersteuerung (Computer Use)**: Lädt unter **Einstellungen → Computersteuerung** per Klick den SHA-256-geprüften Cua Driver `0.77.0` herunter, wahlweise für **Gesamter Desktop** oder eine **Ausgewählte Apps**-Positivliste. Details siehe [docs/de/COMPUTER_USE.md](docs/de/COMPUTER_USE.md).
+- **Computersteuerung (Computer Use)**: Lädt unter **Einstellungen → Computersteuerung** per Klick den SHA-256-geprüften Cua Driver `0.85.0` herunter, wahlweise für **Gesamter Desktop** oder eine **Ausgewählte Apps**-Positivliste. Details siehe [docs/de/COMPUTER_USE.md](docs/de/COMPUTER_USE.md).
 - **Externer Browser**: Unterstützt sowohl die Playwright-Erweiterung (mit farbigen Tab-Gruppen pro Aufgabe) als auch Remote-Debugging (CDP) und greift direkt auf den regulär angemeldeten Browser zu. Details siehe [docs/de/BROWSER_USE.md](docs/de/BROWSER_USE.md).
 - **Offline-Bibliothek (Library)**: Bündelt im Gespräch erzeugte und hochgeladene Dateien in der Seitenleiste mit lokaler Offline-Vorschau für Bilder, PDF, Office-Dokumente, Markdown, Audio/Video und gängige 3D-Modelle. Details siehe [docs/de/LIBRARY.md](docs/de/LIBRARY.md).
 - **Temporäre Korrekturen bekannter nativer Fehler**: Unter **Einstellungen → Plugin → Native Kompatibilität & Korrekturen** lassen sich reversible Patches einzeln schalten (z. B. für die verdeckte Medienvorschau-Titelleiste unter macOS, nicht lokalisierbare native Kontextmenüs, versehentliches Einblenden von „Schnee ausblenden“ beim Überfahren oder verfrühte Aktionsleisten bei noch laufenden Hintergrundaufgaben). Alle Einträge folgen einer Auslaufregel: 3 offizielle Antigravity-Versionen unter Beobachtung, Entfernung in der 4. Version. Details siehe [docs/de/NATIVE_WORKAROUNDS.md](docs/de/NATIVE_WORKAROUNDS.md).
@@ -189,7 +189,7 @@ Sobald ein Notebook vom Netzteil getrennt wird, greifen unter **Einstellungen �
 | Windows 11 (x64 / ARM64) | [windows/README.de.md](windows/README.de.md) | Alle `.ps1`-Skripte, Dual-Architektur-Starter und das native Desktop-Haustier tragen eine Certum-Open-Source-Codesignatur; zu erweiterten Desktop-Funktionen wird laufend Praxis-Feedback gesammelt |
 | Linux (x86-64 / ARM64) | [linux/README.de.md](linux/README.de.md) | Gemeinsame Funktionen und natives Desktop-Haustier für beide Architekturen bereit, durch automatisierte Tests und CI abgedeckt |
 
-> Aktuelle stabile Version: `v2.0.0`. Vollständige lokale Unit-Tests ausführen: `node --test tests/*.test.cjs`.
+> Aktuelle stabile Version: `v2.1.0`. Vollständige lokale Unit-Tests ausführen: `node --test tests/*.test.cjs`.
 
 ## Dokumentation
 

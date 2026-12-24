@@ -1,0 +1,53 @@
+{
+  "id": "sakura-mochi-dark",
+  "label": "Sakura Mochi",
+  "mode": "dark",
+  "seeds": {
+    "background": "#1b141a",
+    "foreground": "#fbf0f5",
+    "primary": "#f598b8",
+    "primaryForeground": "#240a14",
+    "codeForeground": "#ffc0d6",
+    "sidebar": "#150f15",
+    "card": "#261c25",
+    "homeGlow": "#f598b836",
+    "border": "#f5c2d624",
+    "cardBorder": "#f5c2d634",
+    "link": "#f9aec8",
+    "success": "#63daa8",
+    "warning": "#f7c96d",
+    "error": "#ff758f"
+  },
+  "syntax": {
+    "comment": "#a88fa0",
+    "punctuation": "#c2abb9",
+    "property": "#8ad4f5",
+    "deleted": "#ff758f",
+    "inserted": "#63daa8",
+    "tag": "#f598b8",
+    "constant": "#f7c96d",
+    "number": "#f7c96d",
+    "string": "#8be0be",
+    "attrName": "#d6b0ff",
+    "builtin": "#7ed8e8",
+    "operator": "#d4bccb",
+    "variable": "#fbf0f5",
+    "attrValue": "#8be0be",
+    "keyword": "#e0a3ff",
+    "function": "#f598b8",
+    "className": "#fce092",
+    "regex": "#ffa8a8"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/sakura-mochi-dark-home.svg",
+      "rendering": "auto",
+      "opacity": 0.92
+    },
+    "chat": {
+      "src": "assets/sakura-mochi-dark-chat.svg",
+      "rendering": "auto",
+      "opacity": 0.52
+    }
+  }
+}

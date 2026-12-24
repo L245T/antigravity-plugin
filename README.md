@@ -5,7 +5,7 @@
 <h1 align="center">Antigravity Plugin</h1>
 
 <p align="center">
-  给 Google Antigravity 桌面端补齐日常顺手功能的外挂工具，不改官方安装包、签名和本地数据库。
+  给 Google Antigravity 桌面端补齐日常顺手功能的桌面插件，不改官方安装包、签名和本地数据库。
 </p>
 
 <p align="center">
@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.zh-CN.md"><img src="https://img.shields.io/badge/version-2.0.0-2563eb?style=flat-square" alt="Version 2.0.0" /></a>
+  <a href="CHANGELOG.zh-CN.md"><img src="https://img.shields.io/badge/version-2.1.0-2563eb?style=flat-square" alt="Version 2.1.0" /></a>
   <a href="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml"><img src="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-0BSD-16a34a?style=flat-square" alt="License 0BSD" /></a>
   <a href="NOTICE.md"><img src="https://img.shields.io/badge/unofficial-Google%20Antigravity-64748b?style=flat-square" alt="Unofficial" /></a>
@@ -155,13 +155,15 @@ cd antigravity-plugin
 - 在 **设置 → 插件 → Gemini 融合**（已标注实验性功能，随 Gemini 网页改动可能需跟进适配）开启后，左侧栏会同步你的 Gemini 对话历史，支持本地加密缓存秒显、拖拽调高、无限滚动与右键置顶、改名、删除；有权限的账号会自动显示 **Gemini Agent** 入口。
 - 融合双栏与右上角全屏 Gemini 共用同一个后台预热窗口和独立登录态，切换几乎无等待，并自动跟随 Antigravity 切换浅色/深色主题。
 
-### Google Flow 2K 生图
+### Google Flow全模态创作（图片 / 视频 / Lyria 4音乐）
 
-- 在 **设置 → 插件 → 扩展能力** 开启后，自动注册本地 `antigravity-plugin-google-flow` MCP 与生图 Skill，复用共享的网页端登录态调用 Google Flow（Nano Banana）生成 2K 原图并无损落盘，减少 Antigravity 原生生图配额消耗。
+- 在 **设置 → Google Flow** 提供图片、视频与音乐三模态独立开关，自动注册本地`antigravity-plugin-google-flow` MCP与Skill。复用共享网页端登录态，支持2K原图/参考图编辑、首尾帧/图生视频与`www.flowmusic.app`（Lyria 4）原生生音乐，内置点数审批确认、双独立隐藏静音槽位防并发冲突与持久化资产版本账本。
 
-### 电脑操作、外部浏览器、资料库与原版修复
+### 环境配置、电脑操作、外部浏览器、资料库与原版修复
 
-- **电脑操作（Computer Use）**：在 **设置 → 电脑操作** 一键拉取经 SHA-256 校验的 Cua Driver `0.77.0`，可选「整个桌面」或「选定应用白名单」。详见 [docs/COMPUTER_USE.md](docs/COMPUTER_USE.md)。
+- **环境配置**：在 **设置 → 环境配置** 一站式检测并安装插件依赖，清晰区分外部浏览器「Playwright扩展」与「远程调试」互斥模式。详见 [docs/ENVIRONMENT_SETUP.md](docs/ENVIRONMENT_SETUP.md)。
+
+- **电脑操作（Computer Use）**：在 **设置 → 电脑操作** 一键拉取经 SHA-256 校验的 Cua Driver `0.85.0`，可选「整个桌面」或「选定应用白名单」。详见 [docs/COMPUTER_USE.md](docs/COMPUTER_USE.md)。
 - **外部浏览器**：支持 Playwright 扩展（按任务分彩色标签页组）和远程调试（CDP）两种模式，直接复用你平常登录好的浏览器。详见 [docs/BROWSER_USE.md](docs/BROWSER_USE.md)。
 - **离线资料库（Library）**：在侧边栏集中查看对话生成和上传的文件，支持图片、PDF、Office、Markdown、音视频和常见 3D 模型本地离线预览。详见 [docs/LIBRARY.md](docs/LIBRARY.md)。
 - **原版已知问题临时修复**：在 **设置 → 插件 → 原版兼容与修复** 提供可逆开关，修补 macOS 预览顶栏拖动遮挡、右键菜单无法汉化、悬停误触「隐藏飘雪」、后台任务未结束提前出操作栏等问题，遵循官方修复后 3 版观察、第 4 版移除的退场规则。详见 [docs/NATIVE_WORKAROUNDS.md](docs/NATIVE_WORKAROUNDS.md)。
@@ -189,12 +191,12 @@ cd antigravity-plugin
 | Windows 11（x64 / ARM64） | [windows/README.md](windows/README.md) | 全部 `.ps1` 脚本、双架构启动器与原生桌宠均已完成 Certum 开源代码签名；桌面高级特性持续收集真机反馈 |
 | Linux（x86-64 / ARM64） | [linux/README.md](linux/README.md) | 共享功能与双架构原生桌宠已就绪，通过自动化测试与 CI |
 
-> 当前正式版本为 `v2.0.0`。本地运行完整单元测试：`node --test tests/*.test.cjs`。
+> 当前正式版本为`v2.1.0`。本地运行完整单元测试：`node --test tests/*.test.cjs`。
 
 ## 专题文档
 
 - 平台安装：[macOS](macos/README.md) · [Windows](windows/README.md) · [Linux](linux/README.md)
-- 配置与功能：[配置参考](docs/CONFIGURATION.md) · [上下文与 Token 预算](docs/CONTEXT_BUDGET.md) · [离线资料库](docs/LIBRARY.md)
+- 配置与功能：[配置参考](docs/CONFIGURATION.md) · [环境配置](docs/ENVIRONMENT_SETUP.md) · [上下文与Token预算](docs/CONTEXT_BUDGET.md) · [离线资料库](docs/LIBRARY.md)
 - 自动化扩展：[电脑操作 (Computer Use)](docs/COMPUTER_USE.md) · [外部浏览器](docs/BROWSER_USE.md)
 - 兼容与安全：[原版问题追踪与退场](docs/NATIVE_WORKAROUNDS.md) · [宿主兼容性](docs/HOST_COMPATIBILITY.md) · [隐私与数据边界](docs/PRIVACY.md) · [插件更新机制](docs/UPDATES.md)
 - 参与开发：[开发文档](docs/DEVELOPMENT.md) · [贡献指南](CONTRIBUTING.md)

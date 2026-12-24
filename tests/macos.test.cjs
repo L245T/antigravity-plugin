@@ -11,8 +11,10 @@ const macosComputerUse = require("../macos/computer-use.cjs");
 const {
   appBundleFromExecutable,
   buildLaunchSpec,
+  captureExeIdentity,
   cleanEnvironment,
   discoverInspectorEndpoint,
+  hasExeIdentityChanged,
 } = require("../macos/launcher.cjs");
 const { renderHelperPlist } = require("../macos/bootstrap.cjs");
 const { profileRoot } = require("../common/browser-engine.cjs");
@@ -558,4 +560,28 @@ test("macOS desktop controller notifies once when Antigravity runs without remot
   now += 10000;
   assert.equal(await controller.checkMissingDebugPort(), false);
   assert.equal(notifications.length, 1);
+});
+
+test("macOS launcher detects host executable replacement (dev/ino change) for TCC identity refresh", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "agpa-macos-exe-id-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const exe = path.join(dir, "Antigravity");
+  await fs.writeFile(exe, "v1");
+  const id1 = await captureExeIdentity(exe);
+  assert.ok(id1 && id1.ino > 0);
+  assert.equal(hasExeIdentityChanged(id1, id1), false);
+  assert.equal(hasExeIdentityChanged(id1, null), false);
+
+  // Replace via unlink + recreate (simulating Squirrel/ShipIt bundle swap)
+  const tmp = path.join(dir, "Antigravity.new");
+  await fs.writeFile(tmp, "v2-updated");
+  await fs.rename(tmp, exe);
+  const id2 = await captureExeIdentity(exe);
+  assert.ok(id2);
+  assert.equal(hasExeIdentityChanged(id1, id2), true);
+
+  // Missing file returns null safely without triggering false restart
+  const missing = await captureExeIdentity(path.join(dir, "missing"));
+  assert.equal(missing, null);
+  assert.equal(hasExeIdentityChanged(id1, missing), false);
 });

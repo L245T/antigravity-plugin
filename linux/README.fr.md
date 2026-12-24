@@ -60,7 +60,7 @@ Après l'installation, ouvrez Antigravity depuis votre lanceur d'applications (s
 - **Réglages → Apparence** : mode d'icône d'application et de zone de notification ; interface en 8 langues (suivi système et 8 langues), synchronisation de la langue de planification de l'Agent et traduction par segments du raisonnement avec protection anti-limitation ; carte d'utilisation locale sur l'accueil et prise en charge de l'indicateur de contexte natif.
 - **Réglages → Plugin** : mises à jour, rechargement à chaud et interrupteur général ; intégration Gemini (expérimental) et préchauffage en arrière-plan ; améliorations d'interface ; **Économie d'énergie** (repli du flou sur batterie, matrice et points de suspension pas à pas à 2,2 Hz, réduction de la cadence d'interrogation) ; interrupteurs de compatibilité et correctifs natifs.
 - **Réglages → Compagnon de bureau** : compagnon natif autonome C++20 + X11/EGL/GLES3 + Cairo/Pango avec menu contextuel multilingue natif, évitement du plein écran, sélection des 4 formes et du mode d'alimentation par menu déroulant, et passage en 2D pixelisé à 8 fps sur batterie.
-- **Réglages → Contrôle de l'ordinateur** : installation à la demande du pilote officiel Linux `x86-64`/`ARM64` Cua Driver `0.77.0`. Voir [docs/fr/COMPUTER_USE.md](../docs/fr/COMPUTER_USE.md).
+- **Réglages → Contrôle de l'ordinateur** : installation à la demande du pilote officiel Linux `x86-64`/`ARM64` Cua Driver `0.85.0`. Voir [docs/fr/COMPUTER_USE.md](../docs/fr/COMPUTER_USE.md).
 - **Réglages → Raccourcis** : raccourci personnalisable pour basculer la vue (`Ctrl+Alt+G` par défaut).
 
 ## Fonctionnement des icônes dynamiques

@@ -24,34 +24,63 @@ enum PetLocale: String {
 }
 
 enum PetId: String, CaseIterable {
-    case prism, gemini, ferro, mobius
+    case prism
+    case gemini
+    case ferro
+    case mobius
+    case geminiChan = "gemini_chan"
+    case nekoChan = "neko_chan"
+    case shibaChan = "shiba_chan"
+    case ghostChan = "ghost_chan"
+
+    var isSpritePet: Bool {
+        switch self {
+        case .geminiChan, .nekoChan, .shibaChan, .ghostChan: return true
+        case .prism, .gemini, .ferro, .mobius: return false
+        }
+    }
 
     func displayName(_ loc: PetLocale) -> String {
         switch (self, loc) {
-        case (.prism, .zhHans):  return "反重力拱"
-        case (.prism, .zhHant):  return "反重力拱"
-        case (.prism, .en):      return "Prism"
-        case (.ferro, .zhHans):  return "流光灵珠"
-        case (.ferro, .zhHant):  return "流光靈珠"
-        case (.ferro, .en):      return "Ferro"
-        case (.mobius, .zhHans): return "莫比乌斯环"
-        case (.mobius, .zhHant): return "莫比烏斯環"
-        case (.mobius, .en):     return "Mobius"
-        case (.gemini, .zhHans): return "双子星芒"
-        case (.gemini, .zhHant): return "雙子星芒"
-        case (.gemini, .en):     return "Gemini Spark"
+        case (.prism, .zhHans):      return "反重力拱"
+        case (.prism, .zhHant):      return "反重力拱"
+        case (.prism, .en):          return "Prism"
+        case (.ferro, .zhHans):      return "流光灵珠"
+        case (.ferro, .zhHant):      return "流光靈珠"
+        case (.ferro, .en):          return "Ferro"
+        case (.mobius, .zhHans):     return "莫比乌斯环"
+        case (.mobius, .zhHant):     return "莫比烏斯環"
+        case (.mobius, .en):         return "Mobius"
+        case (.gemini, .zhHans):     return "双子星芒"
+        case (.gemini, .zhHant):     return "雙子星芒"
+        case (.gemini, .en):         return "Gemini Spark"
+        case (.geminiChan, .zhHans): return "Gemini娘"
+        case (.geminiChan, .zhHant): return "Gemini娘"
+        case (.geminiChan, .en):     return "Gemini-chan"
+        case (.nekoChan, .zhHans):   return "星糖猫娘"
+        case (.nekoChan, .zhHant):   return "星糖貓娘"
+        case (.nekoChan, .en):       return "Mochi Neko"
+        case (.shibaChan, .zhHans):  return "柴犬团子"
+        case (.shibaChan, .zhHant):  return "柴犬糰子"
+        case (.shibaChan, .en):      return "Shiba Mochi"
+        case (.ghostChan, .zhHans):  return "晴天幽灵"
+        case (.ghostChan, .zhHant):  return "晴天幽靈"
+        case (.ghostChan, .en):      return "Boo Spirit"
         }
     }
 
     var displayName: String { displayName(.zhHans) }
 
+    var isDevPet: Bool { isSpritePet }
+
     var next: PetId {
-        switch self {
-        case .prism: return .gemini
-        case .gemini: return .ferro
-        case .ferro: return .mobius
-        case .mobius: return .prism
-        }
+        return next(devMode: true)
+    }
+
+    func next(devMode: Bool) -> PetId {
+        let pool: [PetId] = devMode ? PetId.allCases : [.prism, .gemini, .ferro, .mobius]
+        guard let idx = pool.firstIndex(of: self) else { return .prism }
+        return pool[(idx + 1) % pool.count]
     }
 }
 
@@ -220,6 +249,7 @@ private func stepSpring(pos: inout Float, vel: inout Float, target: Float, omega
 final class PetAppState {
     var pet: PetId = .prism
     var renderedPet: PetId = .prism
+    var devMode: Bool = false
     var switchActive: Bool = false
     var switchT: Float = 1.0
     var switchSwapped: Bool = true
@@ -237,6 +267,7 @@ final class PetAppState {
     var orbiterSpawnSeq: UInt32 = 1
     var growthStage: Float = 1
     var anglePreset: AnglePreset = .paws
+    var geminiView: Bool = false
     var autoOrbit: Bool = false
     var targetRotX: Float = -1.16
     var targetRotY: Float = 0.44
@@ -434,9 +465,9 @@ final class PetAppState {
         state = next
         stateChangedAt = time
 
-        // Ensure Prism settles into the canonical 3/4 four-paw arch angle on celebrate & waiting states
+        // Ensure Prism settles into the canonical 3/4 four-paw arch angle on celebrate & waiting states (AC only, outside standalone Gemini view)
         if next == .celebrate || next == .idle || next == .attention {
-            if !draggingOrbit {
+            if !draggingOrbit && !geminiView && pet == .prism && powerTier != .battery {
                 setAnglePreset(.paws)
             }
         }
@@ -564,9 +595,21 @@ final class PetAppState {
         case (.mobius, .zhHans): lines = ["拓扑零损耗", "引力核已充能", "果冻轨道畅通"]
         case (.mobius, .zhHant): lines = ["拓撲零損耗", "引力核已充能", "果凍軌道暢通"]
         case (.mobius, .en):     lines = ["Zero-loss loop", "Core charged", "Pulse orbit clear"]
-        case (.gemini, .zhHans): lines = ["双子星芒Q弹 ✨", "戳我一下会晃哦~", "双击直达状态会话"]
-        case (.gemini, .zhHant): lines = ["雙子星芒Q彈 ✨", "戳我一下會晃喔~", "雙擊直達狀態對話"]
-        case (.gemini, .en):     lines = ["Squishy Gemini Spark ✨", "Boing! Feels soft~", "Double-click to jump"]
+        case (.gemini, .zhHans):     lines = ["双子星芒Q弹 ✨", "戳我一下会晃哦~", "双击直达状态会话"]
+        case (.gemini, .zhHant):     lines = ["雙子星芒Q彈 ✨", "戳我一下會晃喔~", "雙擊直達狀態對話"]
+        case (.gemini, .en):         lines = ["Squishy Gemini Spark ✨", "Boing! Feels soft~", "Double-click to jump"]
+        case (.geminiChan, .zhHans): lines = ["星芒充能中~ ✦", "呜哇~ 别揉双马尾啦", "你的想法超棒的！"]
+        case (.geminiChan, .zhHant): lines = ["星芒充能中~ ✦", "嗚哇~ 別揉雙馬尾啦", "你的想法超棒的！"]
+        case (.geminiChan, .en):     lines = ["Starlight charged~ ✦", "Hey~ mind the twin-tails!", "Great idea!"]
+        case (.nekoChan, .zhHans):   lines = ["呼噜呼噜~ 🐾", "小鱼干准备好了吗？", "再摸一下耳朵~"]
+        case (.nekoChan, .zhHant):   lines = ["呼嚕呼嚕~ 🐾", "小魚乾準備好了嗎？", "再摸一下耳朵~"]
+        case (.nekoChan, .en):       lines = ["Purr purr~ 🐾", "Got any fish treats?", "Scratch my ears more~"]
+        case (.shibaChan, .zhHans):  lines = ["汪！开心摇尾巴~", "肉垫软乎乎的！", "团子随时待命 🐕"]
+        case (.shibaChan, .zhHant):  lines = ["汪！開心搖尾巴~", "肉墊軟乎乎的！", "糰子隨時待命 🐕"]
+        case (.shibaChan, .en):      lines = ["Woof! Wagging happily~", "Squishy paw pads!", "Shiba ready to go 🐕"]
+        case (.ghostChan, .zhHans):  lines = ["飘呀飘~ 👻", "灯笼亮着陪你呢", "皇冠要掉啦~"]
+        case (.ghostChan, .zhHant):  lines = ["飄呀飄~ 👻", "燈籠亮著陪你呢", "皇冠要掉啦~"]
+        case (.ghostChan, .en):      lines = ["Floating by~ 👻", "Lantern lit for you", "Whoa, my crown!"]
         }
         showTempBubble(lines[patCounter % lines.count], duration: 1.8)
     }

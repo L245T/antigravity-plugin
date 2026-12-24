@@ -55,11 +55,118 @@ const standaloneFlow =
 let flowImage = null;
 const pendingFlowJobs = new Map();
 let activeFlowJobs = 0;
+let activeFlowMediaType = "image";
+const activeFlowControllers = new Set();
 function broadcastFlowProgress(state) {
   const serialized = JSON.stringify(state);
   const expr = `globalThis.__AGFlowImage?.setJobProgress?.(${serialized});`;
   for (const c of clients.values()) {
     if (c.origin) c.evaluate(expr).catch(() => {});
+  }
+}
+async function probeFlowConversationRunningState() {
+  const activeClients = [...clients.values()].filter((c) => c.origin);
+  if (!activeClients.length)
+    return { hasClients: false, runningIds: [], hasStopBtn: false };
+  const expr = `(() => {
+    try {
+      const hasStopBtn = Boolean(
+        document.querySelector(
+          '[data-testid="input-cancel-button"],.agy-stop-button,button[aria-label*="Stop" i],button[aria-label*="Cancel" i],button[aria-label*="停止"],button[aria-label*="取消"],[data-testid*="stop-button"],[data-testid*="cancel-button"]'
+        )
+      );
+      const findStore = () => {
+        for (const el of [document.getElementById('root'), document.body, document.body?.firstElementChild]) {
+          if (!el) continue;
+          const k = Object.keys(el).find((x) => x.startsWith('__reactFiber$') || x.startsWith('__reactContainer$'));
+          if (!k) continue;
+          let queue = [el[k]];
+          const seen = new Set();
+          for (let steps = 0; queue.length && steps < 350; steps++) {
+            const f = queue.shift();
+            if (!f || seen.has(f)) continue;
+            seen.add(f);
+            if (f.memoizedProps?.store && typeof f.memoizedProps.store.getState === 'function') return f.memoizedProps.store;
+            if (f.child) queue.push(f.child);
+            if (f.sibling) queue.push(f.sibling);
+            if (f.return) queue.push(f.return);
+          }
+        }
+        return null;
+      };
+      const isSummaryRunning = (s) => {
+        if (!s || typeof s !== 'object' || s.killed) return false;
+        if (s.notFullyIdle === true) return true;
+        const st = s.status;
+        if (st === 2 || st === 4) return true;
+        const str = typeof st === 'string' ? st.toUpperCase() : '';
+        return str === 'RUNNING' || str === 'BUSY' || str === 'IN_PROGRESS' || str.includes('RUNNING') || str.includes('BUSY') || str.includes('GENERATING');
+      };
+      const store = findStore();
+      const summaries = store?.getState?.()?.trajectories?.summaries;
+      const runningIds = [];
+      if (summaries && typeof summaries === 'object') {
+        for (const [cid, s] of Object.entries(summaries)) {
+          if (isSummaryRunning(s)) runningIds.push(cid);
+        }
+      }
+      return JSON.stringify({ hasStore: Boolean(summaries), runningIds, hasStopBtn });
+    } catch {
+      return '';
+    }
+  })()`;
+  const runningSet = new Set();
+  let hasStopBtn = false;
+  let hasStore = false;
+  await Promise.all(
+    activeClients.map(async (c) => {
+      try {
+        const raw = await c.evaluate(expr);
+        if (!raw || typeof raw !== "string") return;
+        const parsed = JSON.parse(raw);
+        if (parsed.hasStore) hasStore = true;
+        if (parsed.hasStopBtn) hasStopBtn = true;
+        if (Array.isArray(parsed.runningIds)) {
+          for (const id of parsed.runningIds) {
+            if (typeof id === "string" && id) runningSet.add(id);
+          }
+        }
+      } catch {}
+    }),
+  );
+  return {
+    hasClients: true,
+    hasStore,
+    runningIds: [...runningSet],
+    hasStopBtn,
+  };
+}
+async function cancelActiveFlowJob(reason = "cancelled") {
+  for (const ctrl of [...activeFlowControllers]) {
+    try {
+      ctrl.abort(reason);
+    } catch {}
+  }
+  activeFlowControllers.clear();
+  activeFlowJobs = 0;
+  broadcastFlowProgress({ active: false });
+  for (const [jobId, entry] of [...pendingFlowJobs.entries()]) {
+    pendingFlowJobs.delete(jobId);
+    clearTimeout(entry.timer);
+    entry.resolve({
+      ok: false,
+      code: "cancelled",
+      reason: String(reason || "cancelled"),
+      message: "Google Flow generation was cancelled.",
+    });
+  }
+  if (await standaloneFlow.isSupported().catch(() => false)) {
+    await standaloneFlow.cancel(reason).catch(() => {});
+  }
+  for (const c of clients.values()) {
+    if (c.origin) {
+      c.evaluate("globalThis.__AGFlowImage?.cancel?.();").catch(() => {});
+    }
   }
 }
 const { classifyGuestURL } = require("./gemini-origin.cjs");
@@ -80,7 +187,18 @@ const MODEL_CONTROLS = fs.readFileSync(
 const modelControlRules = require("./model-controls.cjs");
 const { createSwarmBridge } = require("./swarm.cjs");
 const petRelease = require("./pet-release.cjs");
-const { LANGUAGES: APP_LANGUAGES } = require("./app-preferences.cjs");
+const appRestart = require("./app-restart.cjs");
+const hostRestartBaseline = appRestart.loadOrInitHostBaseline({
+  configDir: CONFIG_DIR,
+  rootDir: path.resolve(BASE, ".."),
+  platform: platformPaths.platform,
+});
+const {
+  LANGUAGES: APP_LANGUAGES,
+  PET_STYLES: APP_PET_STYLES,
+  isDevPetStyle,
+} = require("./app-preferences.cjs");
+const themePack = require("./theme-pack.cjs");
 const petBridgeModule = require("./pet-bridge.cjs");
 const CONTEXT_BUDGET = fs.readFileSync(
   path.join(BASE, "context-budget.js"),
@@ -166,6 +284,11 @@ const COMPUTER_USE_SETTINGS = fs.readFileSync(
   path.join(BASE, "computer-use-settings.js"),
   "utf8",
 );
+const ENV_SETUP_UI = fs.readFileSync(
+  path.join(BASE, "env-setup-ui.js"),
+  "utf8",
+);
+const { createEnvSetupManager } = require("./env-setup.cjs");
 const NATIVE_MCP = fs.readFileSync(path.join(BASE, "native-mcp.js"), "utf8");
 const SETTINGS_NAVIGATION = fs.readFileSync(
   path.join(BASE, "settings-navigation.js"),
@@ -244,6 +367,35 @@ async function syncPlanningRule() {
     })
     .catch(() => {});
 }
+async function syncThemePackState() {
+  try {
+    const s = desktopIcon.getState();
+    const enabled = Boolean(
+      pluginControl.enabled &&
+      s.devMode === true &&
+      s.themePackEnabled !== false,
+    );
+    return await themePack.syncThemePack({
+      sourceDir: path.join(BASE, "..", "assets", "themes"),
+      enabled,
+    });
+  } catch (error) {
+    log("theme_pack.sync_failed", error);
+    return null;
+  }
+}
+async function themePackStatePatch() {
+  try {
+    const s = desktopIcon.getState();
+    return {
+      themePackStatus: await themePack.getThemePackStatus({
+        enabled: Boolean(s.devMode === true && s.themePackEnabled !== false),
+      }),
+    };
+  } catch {
+    return {};
+  }
+}
 const pluginControl = require("./plugin-control.cjs").createControl({
   file: path.join(CONFIG_DIR, "plugin.json"),
   disableAccess: async () => {
@@ -260,6 +412,7 @@ const pluginControl = require("./plugin-control.cjs").createControl({
     if (enabled) pluginUpdate?.start();
     else pluginUpdate?.close();
     await syncPlanningRule();
+    await syncThemePackState();
     for (const c of clients.values()) {
       c.featureState = undefined;
       if (enabled) {
@@ -373,6 +526,10 @@ const APP_ICON_ASSETS = {
   ferro: readIconDataUrl("pet-ferro.png"),
   mobius: readIconDataUrl("pet-mobius.png"),
   petGemini: readIconDataUrl("pet-gemini.png"),
+  gemini_chan: readIconDataUrl("pet-gemini_chan.png"),
+  neko_chan: readIconDataUrl("pet-neko_chan.png"),
+  shiba_chan: readIconDataUrl("pet-shiba_chan.png"),
+  ghost_chan: readIconDataUrl("pet-ghost_chan.png"),
 };
 const versions = require("./versions.cjs");
 const VERSION = versions.suite;
@@ -499,6 +656,7 @@ const bindings = new Map([
   ["__agpaAppSettings", ["onAppSettings", "preferences"]],
   ["__agpaPluginUpdate", ["onPluginUpdate", "updates"]],
   ["__agpaComputerUse", ["onComputerUse", "computer_use"]],
+  ["__agpaEnvSetup", ["onEnvSetup", "env_setup"]],
   ["__agpaCompanion", ["onCompanion", "companion"]],
   ["__agpaTranscriptRequest", ["onTranscriptRequest", "transcript"]],
   [
@@ -506,6 +664,7 @@ const bindings = new Map([
     ["onGeminiSidebarCache", "gemini_sidebar_cache"],
   ],
   ["__agpaFlowImageResult", ["onFlowImageResult", "flow_image"]],
+  ["__agpaFlowAction", ["onFlowAction", "flow_action"]],
   ["__agpaTranslate", ["onTranslate", "translate"]],
 ]);
 
@@ -791,7 +950,10 @@ class Client {
         );
         if (activeFlowJobs > 0) {
           await this.evaluate(
-            `globalThis.__AGFlowImage?.setJobProgress?.({active:true});`,
+            `globalThis.__AGFlowImage?.setJobProgress?.(${JSON.stringify({
+              active: true,
+              mediaType: activeFlowMediaType,
+            })});`,
           ).catch(() => {});
         }
       }
@@ -806,12 +968,14 @@ class Client {
       }
       if (installed.settingsNavigation !== versions.settingsNavigation)
         await this.evaluate(
-          `globalThis.__AGPA_SETTINGS_PROJECT_STYLES__=${JSON.stringify(config)};\n${SETTINGS_NAVIGATION}`,
+          `globalThis.__AGPA_SETTINGS_PROJECT_STYLES__=${JSON.stringify(config)};globalThis.__AGPA_DEV_MODE__=${JSON.stringify(desktopIcon.getState().devMode === true)};\n${SETTINGS_NAVIGATION}`,
         );
       if (installed.computerUse !== versions.computerUse)
         await this.evaluate(
           `globalThis.__AGPAComputerUseChecks=${connectionChecks.toString()};globalThis.__AGPAComputerUseAccessChanged=${accessChanged.toString()};globalThis.__AGPAComputerUseControlState=${controlState.toString()};\n${COMPUTER_USE_SETTINGS}`,
         );
+      if (installed.envSetup !== versions.envSetup)
+        await this.evaluate(ENV_SETUP_UI);
       if (installed.models !== versions.models)
         await this.evaluate(
           `globalThis.__AGPAProviderFor=${modelRules.providerFor.toString()};globalThis.__AGPAPermissionFor=${modelRules.permissionFor.toString()};globalThis.__AGPAMigrateOrchestrator=${modelRules.migrateOrchestrator.toString()};globalThis.__AGPA_LAB_ICONS__=${JSON.stringify(LAB_ICONS)};globalThis.__AGPA_MODEL_PREFERENCES__=${JSON.stringify(modelPreferences.current())};\n${MODEL_UI}`,
@@ -897,7 +1061,7 @@ class Client {
    globalThis.__AGPANativeI18n?.setAutoTranslateThinking?.(false);
    globalThis.__AGHeaderPlacement?.destroy();
    globalThis.__AGLibrary?.destroy();globalThis.__AGUsageDashboard?.destroy();globalThis.__AGRightPanel?.destroy();globalThis.__AGWorkspace?.destroy();globalThis.__AGGoogleGlow?.destroy();
-   globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGFlowImage?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGComputerUse?.destroy();
+   globalThis.__AGContextBudget?.destroy();globalThis.__AGTeamworkBadge?.destroy();globalThis.__AGFlowImage?.destroy();globalThis.__AGCompanion?.destroy();globalThis.__AGModelControls?.destroy();globalThis.__AGModelUI?.destroy();globalThis.__AGComputerUse?.destroy();globalThis.__AGEnvSetup?.destroy();
    globalThis.__AGSettingsNavigation?.destroy();globalThis.__AGNativeMcp?.destroy();globalThis.__AGNativeWorkarounds?.destroy();globalThis.__AGAppSettings?.destroy();globalThis.__AGShortcuts?.destroy();
    await globalThis.__AGGeminiInline?.destroy();
    globalThis.__AGGeminiSidebar?.destroy();
@@ -919,6 +1083,7 @@ class Client {
     const power = powerMonitor.getState();
     await this.evaluate(
       `globalThis.__AGAppSettings?.setState(${JSON.stringify(state)});` +
+        `globalThis.__AGSettingsNavigation?.setDevMode?.(${JSON.stringify(state.devMode === true)});` +
         `globalThis.__AGShortcuts?.configure(${JSON.stringify(state.toggleShortcut)});` +
         `globalThis.__AGGeminiInline?.setShortcut(${JSON.stringify(state.toggleShortcut)});` +
         `globalThis.__AGGeminiInline?.setSidebarLimit?.(${JSON.stringify(state.geminiSidebarLimit ?? -1)});` +
@@ -1016,11 +1181,17 @@ class Client {
         setNativeWorkarounds: [true, false],
         setNativeFunctionalWorkarounds: [true, false],
         setBatteryPowerSave: [true, false],
+        setThemePackEnabled: [true, false],
+        setDevMode: [true, false],
+        setDevModeUnlocked: [true, false],
         setContextIndicatorOverride: [true, false],
         setFlowImageEnabled: [true, false],
+        setFlowImageFeatureEnabled: [true, false],
+        setFlowVideoFeatureEnabled: [true, false],
+        setFlowAudioFeatureEnabled: [true, false],
         openFlowWindow: [true],
         setDesktopPetEnabled: [true, false],
-        setDesktopPetStyle: ["prism", "gemini", "ferro", "mobius"],
+        setDesktopPetStyle: [...APP_PET_STYLES],
         setDesktopPetPowerMode: ["auto", "ac", "battery"],
         installDesktopPet: [true],
         patDesktopPet: [true],
@@ -1161,6 +1332,21 @@ class Client {
           desktopPet?.nudgePoll?.();
           return next;
         }
+        if (payload.action === "setThemePackEnabled") {
+          await desktopIcon.setThemePackEnabled(payload.value);
+          await syncThemePackState();
+          return enrichedAppState();
+        }
+        if (payload.action === "setDevMode") {
+          await desktopIcon.setDevMode(payload.value);
+          await syncThemePackState();
+          desktopPet.setDevMode(payload.value);
+          return enrichedAppState();
+        }
+        if (payload.action === "setDevModeUnlocked") {
+          await desktopIcon.setDevModeUnlocked(payload.value);
+          return enrichedAppState();
+        }
         if (payload.action === "setContextIndicatorOverride") {
           const next = await desktopIcon.setContextIndicatorOverride(
             payload.value,
@@ -1181,6 +1367,26 @@ class Client {
               .catch(() => {});
           return enrichedAppState();
         }
+        if (
+          payload.action === "setFlowImageFeatureEnabled" ||
+          payload.action === "setFlowVideoFeatureEnabled" ||
+          payload.action === "setFlowAudioFeatureEnabled"
+        ) {
+          const feature =
+            payload.action === "setFlowVideoFeatureEnabled"
+              ? "video"
+              : payload.action === "setFlowAudioFeatureEnabled"
+                ? "audio"
+                : "image";
+          await flowImage?.setFeatureEnabled(feature, payload.value);
+          for (const c of clients.values())
+            await c
+              .evaluate(
+                `globalThis.__AGNativeMcp?.refresh?.(${JSON.stringify(flowImage?.SERVER || "antigravity-plugin-google-flow")})`,
+              )
+              .catch(() => {});
+          return enrichedAppState();
+        }
         if (payload.action === "openFlowWindow") {
           await flowImage?.openWindow();
           return enrichedAppState();
@@ -1191,6 +1397,12 @@ class Client {
           return enrichedAppState();
         }
         if (payload.action === "setDesktopPetStyle") {
+          if (
+            desktopIcon.getState().devMode !== true &&
+            isDevPetStyle(payload.value)
+          ) {
+            throw Error("Enable Dev Mode to use experimental pet styles.");
+          }
           await desktopIcon.setDesktopPet({ pet: payload.value });
           desktopPet.setStyle(payload.value);
           return enrichedAppState();
@@ -1227,6 +1439,7 @@ class Client {
         ...resolved,
         ...(resolved.flowImage ? {} : await flowStatePatch()),
         ...(resolved.desktopPetStatus ? {} : await desktopPetStatePatch()),
+        ...(resolved.themePackStatus ? {} : await themePackStatePatch()),
       };
       for (const c of clients.values())
         await c.updateAppState().catch(() => {});
@@ -1378,11 +1591,28 @@ class Client {
       entry.resolve(data.result);
     } catch {}
   }
+  async onFlowAction(params) {
+    touchMemoryActivity();
+    try {
+      if (!params.payload || params.payload.length > 2048) return;
+      const data = JSON.parse(params.payload);
+      if (data?.action === "openWindow") {
+        await invokeFlowRenderer("open", {
+          focus: true,
+          ...(activeFlowJobs > 0 ? { busy: true } : {}),
+        });
+      }
+    } catch {}
+  }
   async onTranslate(params) {
     touchMemoryActivity();
     let payload;
+    const callbackTarget = (channel) =>
+      channel === "updates"
+        ? "globalThis.__AGPluginUpdates?.onTranslateResult"
+        : "globalThis.__AGPANativeI18n?.onTranslateResult";
     try {
-      if (!params.payload || params.payload.length > 24576)
+      if (!params.payload || params.payload.length > 32768)
         throw Error("Translation request too large.");
       payload = JSON.parse(params.payload);
       if (!UUID.test(payload.requestId || ""))
@@ -1392,7 +1622,7 @@ class Client {
         payload.targetLang,
       );
       await this.evaluate(
-        `globalThis.__AGPANativeI18n?.onTranslateResult?.(${JSON.stringify({
+        `${callbackTarget(payload.channel)}?.(${JSON.stringify({
           requestId: payload.requestId,
           ok: true,
           text: res.text,
@@ -1413,9 +1643,7 @@ class Client {
           failure.retryAfterMs = error.retryAfterMs;
         }
         await this.evaluate(
-          `globalThis.__AGPANativeI18n?.onTranslateResult?.(${JSON.stringify(
-            failure,
-          )})`,
+          `${callbackTarget(payload.channel)}?.(${JSON.stringify(failure)})`,
         ).catch(() => {});
       }
     }
@@ -1468,7 +1696,14 @@ class Client {
           projectMap[k] = v.trim();
         }
       }
-      const data = transcriptReader.readUsageAnalytics({ projectMap });
+      if (!inFlightUsageAnalytics) {
+        inFlightUsageAnalytics = transcriptReader
+          .readUsageAnalyticsAsync({ projectMap })
+          .finally(() => {
+            inFlightUsageAnalytics = null;
+          });
+      }
+      const data = await inFlightUsageAnalytics;
       await this.evaluate(
         `globalThis.__AGUsageDashboard?.onAnalyticsResult?.(${JSON.stringify(requestId)}, true, ${JSON.stringify(data)})`,
         params.executionContextId,
@@ -1567,16 +1802,103 @@ class Client {
           "install",
           "enabled",
           "reload",
+          "restartApp",
+          "devMode",
+          "unlockDevMode",
         ].includes(payload.action) ||
-        (["automatic", "enabled"].includes(payload.action)
+        (["automatic", "enabled", "devMode"].includes(payload.action)
           ? typeof payload.value !== "boolean"
           : payload.value !== true)
       )
         throw Error("Invalid update request.");
-      if (payload.action === "reload") {
+      const devModeFields = () => {
+        const s = desktopIcon.getState();
+        const devMode = s.devMode === true;
+        return {
+          devMode,
+          devModeUnlocked: devMode || s.devModeUnlocked === true,
+        };
+      };
+      const restartFields = (base) => {
+        const runtimeRoot = path.resolve(BASE, "..");
+        let sourceDir = null;
+        try {
+          const bootstrapCore = require("./bootstrap-core.cjs");
+          const platformKey =
+            platformPaths.platform === "darwin"
+              ? "macos"
+              : platformPaths.platform === "win32"
+                ? "windows"
+                : "linux";
+          sourceDir = bootstrapCore.resolveLocalSourceDir({
+            configDir: CONFIG_DIR,
+            runtimeDir: platformPaths.installDir,
+            platformKey,
+          });
+        } catch {}
+        const live = appRestart.evaluateHostRestartState({
+          configDir: CONFIG_DIR,
+          runtimeDir: runtimeRoot,
+          sourceDir,
+          platform: platformPaths.platform,
+          fallbackBaseline: hostRestartBaseline,
+        });
+        const fromUpdate = Boolean(
+          base?.result?.phase === "done" && base?.result?.requiresAppRestart,
+        );
+        const files = [
+          ...new Set([
+            ...live.changedFiles,
+            ...(Array.isArray(base?.result?.restartFiles)
+              ? base.result.restartFiles
+              : []),
+          ]),
+        ];
+        return {
+          requiresAppRestart: live.required || fromUpdate,
+          requiresFullRestart: Boolean(
+            base?.requiresFullRestart ||
+            (fromUpdate && base?.result?.requiresFullRestart),
+          ),
+          restartFiles: files,
+        };
+      };
+      if (payload.action === "restartApp") {
+        await syncLocalSourceIfPresent().catch(() => {});
+        const base = await pluginUpdate.perform("status", true);
         const currentStatus = {
-          ...(await pluginUpdate.perform("status", true)),
+          ...base,
           pluginEnabled: pluginControl.enabled,
+          ...devModeFields(),
+          ...restartFields(base),
+          restartingApp: true,
+        };
+        await this.evaluate(
+          `globalThis.__AGPluginUpdates?.onResult(${JSON.stringify(payload.requestId)},true,${JSON.stringify(currentStatus)})`,
+          params.executionContextId,
+        );
+        try {
+          appRestart.spawnAppRestart({
+            platform: platformPaths.platform,
+            configDir: CONFIG_DIR,
+            runtimeDir: path.resolve(BASE, ".."),
+            profileDir: platformPaths.profileDir,
+            execPath: process.execPath,
+            delayMs: 450,
+          });
+          log("service.app_restart_dispatched");
+        } catch (e) {
+          log("service.app_restart_failed", e);
+        }
+        return;
+      }
+      if (payload.action === "reload") {
+        const base = await pluginUpdate.perform("status", true);
+        const currentStatus = {
+          ...base,
+          pluginEnabled: pluginControl.enabled,
+          ...devModeFields(),
+          ...restartFields(base),
           reloaded: true,
         };
         await this.evaluate(
@@ -1592,13 +1914,35 @@ class Client {
         );
         writeChain = job.catch(() => {});
         await job;
+      } else if (payload.action === "unlockDevMode") {
+        const job = writeChain.then(() => desktopIcon.setDevModeUnlocked(true));
+        writeChain = job.catch(() => {});
+        await job;
+        for (const c of clients.values())
+          await c.updateAppState().catch(() => {});
+      } else if (payload.action === "devMode") {
+        const job = writeChain.then(async () => {
+          await desktopIcon.setDevMode(payload.value);
+          await syncThemePackState();
+          desktopPet.setDevMode(payload.value);
+        });
+        writeChain = job.catch(() => {});
+        await job;
+        for (const c of clients.values())
+          await c.updateAppState().catch(() => {});
       }
+      const statusOnly = ["enabled", "devMode", "unlockDevMode"].includes(
+        payload.action,
+      );
+      const baseResult = await pluginUpdate.perform(
+        statusOnly ? "status" : payload.action,
+        statusOnly ? true : payload.value,
+      );
       const result = {
-        ...(await pluginUpdate.perform(
-          payload.action === "enabled" ? "status" : payload.action,
-          payload.action === "enabled" ? true : payload.value,
-        )),
+        ...baseResult,
         pluginEnabled: pluginControl.enabled,
+        ...devModeFields(),
+        ...restartFields(baseResult),
       };
       await this.evaluate(
         `globalThis.__AGPluginUpdates?.onResult(${JSON.stringify(payload.requestId)},true,${JSON.stringify(result)})`,
@@ -1610,6 +1954,59 @@ class Client {
           `globalThis.__AGPluginUpdates?.onResult(${JSON.stringify(payload.requestId)},false)`,
           params.executionContextId,
         ).catch(() => {});
+    }
+  }
+  async onEnvSetup(params) {
+    let payload;
+    try {
+      if (params.payload.length > 4096) throw Error("Request too large.");
+      payload = JSON.parse(params.payload);
+      if (
+        !UUID.test(payload.requestId) ||
+        ![
+          "status",
+          "refresh",
+          "install",
+          "enable",
+          "disable",
+          "uninstall",
+          "openPermission",
+          "repairHelper",
+        ].includes(payload.action)
+      ) {
+        throw Error("Invalid environment setup request.");
+      }
+      const result = await envSetup.perform(payload.action, payload.value);
+      if (
+        ["install", "enable", "disable", "uninstall"].includes(payload.action)
+      ) {
+        for (const c of clients.values()) {
+          c.updateAppState().catch(() => {});
+        }
+        if (companion) {
+          companion
+            .perform("status", true)
+            .then((st) => {
+              for (const c of clients.values()) {
+                c.evaluate(
+                  `globalThis.__AGCompanion?.setState?.(${JSON.stringify(st)})`,
+                ).catch(() => {});
+              }
+            })
+            .catch(() => {});
+        }
+      }
+      await this.evaluate(
+        `globalThis.__AGEnvSetup?.onResult(${JSON.stringify(payload.requestId)},true,${JSON.stringify(result)})`,
+        params.executionContextId,
+      );
+    } catch (error) {
+      if (UUID.test(payload?.requestId || "")) {
+        await this.evaluate(
+          `globalThis.__AGEnvSetup?.onResult(${JSON.stringify(payload.requestId)},false,{error:${JSON.stringify(error?.message || "Environment setup failed.")}})`,
+          params.executionContextId,
+        ).catch(() => {});
+      }
     }
   }
   async onComputerUse(params) {
@@ -1747,21 +2144,40 @@ async function poll() {
           await c.updateAppState().catch(() => {});
     }
     const targets = await discover();
+    const nowMs = Date.now();
     for (const target of targets) {
       let c = clients.get(target.key);
       if (!c) {
+        const failInfo = targetFailBackoff.get(target.key);
+        if (failInfo && nowMs < failInfo.nextRetryAt) continue;
         c = new Client(target, target.key, windowPolling.wake);
         clients.set(target.key, c);
         try {
           await c.open();
+          targetFailBackoff.delete(target.key);
         } catch (e) {
           c.connection?.close();
           clients.delete(target.key);
-          throw e;
+          const fails = (failInfo?.count || 0) + 1;
+          const delayMs = fails <= 1 ? 3000 : fails === 2 ? 10000 : 30000;
+          targetFailBackoff.set(target.key, {
+            count: fails,
+            nextRetryAt: nowMs + delayMs,
+          });
+          diagnostic("warn", "client.open_failed", e);
         }
-      } else await c.checkIfDue();
+      } else {
+        try {
+          await c.checkIfDue();
+        } catch (e) {
+          diagnostic("warn", "client.check_failed", e);
+        }
+      }
     }
     const keys = new Set(targets.map((t) => t.key));
+    for (const key of targetFailBackoff.keys()) {
+      if (!keys.has(key)) targetFailBackoff.delete(key);
+    }
     for (const [key, c] of clients)
       if (!keys.has(key)) {
         c.connection?.close();
@@ -1861,6 +2277,7 @@ async function runDiskMaintenance() {
   }
   await computerUse.pruneStaleDrivers?.().catch(() => {});
   await browserEngineInstall.pruneStaleEngines(CONFIG_DIR).catch(() => {});
+  await petRelease.cleanupStaleTempDirs?.(CONFIG_DIR).catch(() => {});
 }
 async function flowStatePatch() {
   if (!flowImage) return {};
@@ -1894,7 +2311,7 @@ const PET_HOST_PROBE_EXPR = `(() => {
   const root = document.documentElement;
   const isDark = Boolean(root?.classList?.contains('dark') || root?.getAttribute('data-theme') === 'dark' || document.body?.classList?.contains('theme-dark'));
   const switchStatus = globalThis.__AGGeminiSwitch?.status?.() || {};
-  const isGeminiView = Boolean((switchStatus.visible && !switchStatus.docked) || document.body?.classList?.contains('agpa-gemini-active'));
+  const isGeminiView = Boolean(switchStatus.visible && !switchStatus.docked);
   const hostFocused = Boolean(document.hasFocus?.() && !document.hidden);
   const rawKey = String(globalThis.__AGContextBudget?.getActiveKey?.() || '').trim();
   const pathKey = String(location.pathname || '').trim();
@@ -2075,14 +2492,22 @@ const PET_JUMP_STATEFUL_SESSION_EXPR = `((petState) => {
 })`;
 const desktopPet = (() => {
   const HOST_OFFLINE_GRACE_MS = 4500;
+  const AUTO_UPGRADE_BACKOFF_MS = [30000, 120000, 600000];
   let pollTimer = null;
   let offlineTimer = null;
   let restartTimer = null;
+  let upgradeRetryTimer = null;
   let hostOnline = false;
   let syncChain = Promise.resolve();
   let lastDerivedState = "idle";
   let polling = false;
   let installing = false;
+  let autoUpgrading = false;
+  let upgradeFailed = false;
+  let autoUpgradeCircuitKey = "";
+  let autoUpgradeFailCount = 0;
+  let activeInstallPromise = null;
+  let upgradeAbortController = null;
   let installPhase = "";
   let lastActionError = "";
   const orchestrator = petBridgeModule.createPetOrchestrator();
@@ -2098,6 +2523,27 @@ const desktopPet = (() => {
       clearTimeout(restartTimer);
       restartTimer = null;
     }
+  };
+  const clearUpgradeRetryTimer = () => {
+    if (upgradeRetryTimer) {
+      clearTimeout(upgradeRetryTimer);
+      upgradeRetryTimer = null;
+    }
+  };
+  const cancelAutoUpgrade = () => {
+    clearUpgradeRetryTimer();
+    if (upgradeAbortController) {
+      try {
+        upgradeAbortController.abort();
+      } catch {}
+      upgradeAbortController = null;
+    }
+  };
+  const isFatalInstallError = (error) => {
+    const msg = String(error?.message || error || "");
+    return /checksum verification failed|Unsupported desktop pet platform|too large|not found in release archive/i.test(
+      msg,
+    );
   };
   const scheduleUnexpectedRestart = (crashCount, maxCrashes) => {
     clearRestartTimer();
@@ -2139,6 +2585,13 @@ const desktopPet = (() => {
       }
     },
     onPetChanged: async ({ pet }) => {
+      if (desktopIcon.getState().devMode !== true && isDevPetStyle(pet)) {
+        bridge.setDevMode(false);
+        bridge.setPet("prism");
+        await desktopIcon.setDesktopPet({ pet: "prism" }).catch(() => {});
+        notifyClients();
+        return;
+      }
       await desktopIcon.setDesktopPet({ pet }).catch(() => {});
       notifyClients();
     },
@@ -2271,7 +2724,7 @@ const desktopPet = (() => {
     if (stopping || !bridge.status().running) return;
     if (!polling) scheduleNextPoll();
   }
-  async function ensureBinary({ forceInstall = false } = {}) {
+  async function ensureBinary({ forceInstall = false, signal } = {}) {
     const sourceDir = resolvePetSourceDir();
     if (!forceInstall) {
       const found = await petRelease.findLocalBinary({
@@ -2283,33 +2736,107 @@ const desktopPet = (() => {
       });
       if (found) return found;
     }
-    installing = true;
-    installPhase = "download";
-    lastActionError = "";
-    notifyClients();
-    try {
-      const installed = await petRelease.install(CONFIG_DIR, {
-        platform: platformPaths.platform,
-        arch: process.arch,
-        runtimeDir: platformPaths.installDir,
-        sourceDir,
-        onProgress: ({ phase }) => {
-          if (phase && phase !== installPhase) {
-            installPhase = phase;
-            notifyClients();
-          }
-        },
-      });
-      return installed;
-    } catch (error) {
-      lastActionError = error?.message || String(error);
-      log("pet.install_failed", error);
-      throw error;
-    } finally {
-      installing = false;
-      installPhase = "";
-      notifyClients();
+    if (activeInstallPromise) {
+      return activeInstallPromise;
     }
+    const run = (async () => {
+      installing = true;
+      installPhase = "download";
+      lastActionError = "";
+      notifyClients();
+      try {
+        const installed = await petRelease.install(CONFIG_DIR, {
+          platform: platformPaths.platform,
+          arch: process.arch,
+          runtimeDir: platformPaths.installDir,
+          sourceDir,
+          signal,
+          onProgress: ({ phase }) => {
+            if (phase && phase !== installPhase) {
+              installPhase = phase;
+              notifyClients();
+            }
+          },
+        });
+        upgradeFailed = false;
+        autoUpgradeFailCount = 0;
+        autoUpgradeCircuitKey = "";
+        return installed;
+      } catch (error) {
+        if (error?.name !== "AbortError") {
+          lastActionError = error?.message || String(error);
+          log("pet.install_failed", error);
+        }
+        throw error;
+      } finally {
+        installing = false;
+        installPhase = "";
+        activeInstallPromise = null;
+        notifyClients();
+      }
+    })();
+    activeInstallPromise = run;
+    return run;
+  }
+  function startBackgroundAutoUpgrade(asset) {
+    const upgradeKey = `${asset.version}:${asset.sha256}`;
+    if (
+      autoUpgrading ||
+      activeInstallPromise ||
+      upgradeRetryTimer ||
+      autoUpgradeCircuitKey === upgradeKey
+    ) {
+      return;
+    }
+    autoUpgrading = true;
+    upgradeFailed = false;
+    const ac = new AbortController();
+    upgradeAbortController = ac;
+    diagnostic("info", "pet.auto_upgrade_started");
+    notifyClients();
+    void (async () => {
+      try {
+        await ensureBinary({ forceInstall: true, signal: ac.signal });
+        diagnostic("info", "pet.auto_upgrade_succeeded");
+      } catch (upgradeErr) {
+        if (
+          ac.signal.aborted ||
+          upgradeErr?.name === "AbortError" ||
+          stopping
+        ) {
+          diagnostic("info", "pet.auto_upgrade_cancelled");
+          return;
+        }
+        diagnostic("warn", "pet.auto_upgrade_failed", upgradeErr);
+        if (isFatalInstallError(upgradeErr)) {
+          autoUpgradeCircuitKey = upgradeKey;
+          upgradeFailed = true;
+        } else if (autoUpgradeFailCount < AUTO_UPGRADE_BACKOFF_MS.length) {
+          const delayMs = AUTO_UPGRADE_BACKOFF_MS[autoUpgradeFailCount++];
+          diagnostic("info", "pet.auto_upgrade_retry_scheduled", { delayMs });
+          upgradeRetryTimer = setTimeout(() => {
+            upgradeRetryTimer = null;
+            void syncFromPrefs().catch((e) =>
+              log("pet.upgrade_retry_failed", e),
+            );
+          }, delayMs);
+          upgradeRetryTimer.unref?.();
+        } else {
+          autoUpgradeCircuitKey = upgradeKey;
+          upgradeFailed = true;
+        }
+      } finally {
+        if (upgradeAbortController === ac) upgradeAbortController = null;
+        autoUpgrading = false;
+        notifyClients();
+      }
+      // Re-evaluate against the latest user preferences (handles user disabling pet mid-download)
+      if (!stopping) {
+        await syncFromPrefs().catch((e) =>
+          log("pet.post_upgrade_sync_failed", e),
+        );
+      }
+    })();
   }
   async function syncFromPrefsImpl() {
     const pref = desktopIcon.getState().desktopPet || {
@@ -2321,6 +2848,7 @@ const desktopPet = (() => {
       pluginControl.enabled && pref.enabled && hostOnline && !stopping,
     );
     if (!shouldRun) {
+      cancelAutoUpgrade();
       clearRestartTimer();
       stopPoll();
       orchestrator.reset();
@@ -2328,7 +2856,8 @@ const desktopPet = (() => {
       await bridge.stop();
       return;
     }
-    if (!petRelease.assetFor(platformPaths.platform, process.arch)) {
+    const asset = petRelease.assetFor(platformPaths.platform, process.arch);
+    if (!asset) {
       lastActionError = "Unsupported desktop pet platform.";
       return;
     }
@@ -2346,10 +2875,26 @@ const desktopPet = (() => {
         orchestrator.reset();
         ownerClientId = null;
         await bridge.stop();
+        const hasPrev = await petRelease
+          .hasPreviousInstallation(CONFIG_DIR, {
+            platform: platformPaths.platform,
+            arch: process.arch,
+          })
+          .catch(() => false);
+        if (hasPrev) {
+          startBackgroundAutoUpgrade(asset);
+        }
         notifyClients();
         return;
       }
-      if (stopping || !pluginControl.enabled || !hostOnline) {
+      // Re-read latest preferences right before spawning to ensure mid-flight toggles are respected
+      const latestPref = desktopIcon.getState().desktopPet || pref;
+      if (
+        stopping ||
+        !pluginControl.enabled ||
+        !hostOnline ||
+        !latestPref.enabled
+      ) {
         stopPoll();
         await bridge.stop();
         return;
@@ -2357,21 +2902,36 @@ const desktopPet = (() => {
       if (!bridge.status().running) {
         orchestrator.reset();
         ownerClientId = null;
+        const devMode = desktopIcon.getState().devMode === true;
+        const effectivePet =
+          !devMode && isDevPetStyle(latestPref.pet) ? "prism" : latestPref.pet;
         await bridge.start({
           binaryPath: bin.file,
-          pet: pref.pet,
-          powerMode: pref.powerMode,
+          pet: effectivePet,
+          powerMode: latestPref.powerMode,
           locale: resolveEffectivePetLocale(),
+          customSpritesDir: path.join(CONFIG_DIR, "pet-custom"),
+          devMode,
         });
-        if (stopping || !pluginControl.enabled || !hostOnline) {
+        const postPref = desktopIcon.getState().desktopPet || latestPref;
+        if (
+          stopping ||
+          !pluginControl.enabled ||
+          !hostOnline ||
+          !postPref.enabled
+        ) {
           stopPoll();
           await bridge.stop();
           return;
         }
       } else {
-        bridge.setPet(pref.pet);
+        const devMode = desktopIcon.getState().devMode === true;
+        const effectivePet =
+          !devMode && isDevPetStyle(latestPref.pet) ? "prism" : latestPref.pet;
+        bridge.setDevMode(devMode);
+        bridge.setPet(effectivePet);
         bridge.setLocale(resolveEffectivePetLocale());
-        await bridge.setPowerMode(pref.powerMode);
+        await bridge.setPowerMode(latestPref.powerMode);
       }
       startPoll();
     } catch (error) {
@@ -2421,6 +2981,9 @@ const desktopPet = (() => {
   }
   async function setEnabled(enabled) {
     lastActionError = "";
+    upgradeFailed = false;
+    autoUpgradeFailCount = 0;
+    autoUpgradeCircuitKey = "";
     clearRestartTimer();
     if (enabled) {
       bridge.clearErrors();
@@ -2428,12 +2991,22 @@ const desktopPet = (() => {
         clearOfflineTimer();
         hostOnline = true;
       }
+    } else {
+      cancelAutoUpgrade();
     }
     await syncFromPrefs();
     notifyClients();
   }
   function setStyle(pet) {
     bridge.setPet(pet);
+    notifyClients();
+  }
+  function setDevMode(enabled) {
+    const next = Boolean(enabled);
+    bridge.setDevMode(next);
+    if (!next && isDevPetStyle(bridge.status().pet)) {
+      bridge.setPet("prism");
+    }
     notifyClients();
   }
   function setLocale(locale) {
@@ -2445,12 +3018,46 @@ const desktopPet = (() => {
   }
   async function reinstall() {
     lastActionError = "";
+    upgradeFailed = false;
+    autoUpgradeFailCount = 0;
+    autoUpgradeCircuitKey = "";
+    clearUpgradeRetryTimer();
     bridge.clearErrors();
-    stopPoll();
-    await bridge.stop();
-    await ensureBinary({ forceInstall: true });
-    await syncFromPrefs();
-    notifyClients();
+    const run = async () => {
+      // Wait for any in-flight background install or cleanly take over after stopping the pet
+      if (activeInstallPromise) {
+        try {
+          await activeInstallPromise;
+        } catch {}
+      }
+      stopPoll();
+      await bridge.stop();
+      await ensureBinary({ forceInstall: true });
+      await syncFromPrefsImpl();
+      notifyClients();
+    };
+    const job = syncChain.then(run, run);
+    syncChain = job.catch(() => {});
+    return job;
+  }
+  async function uninstall() {
+    cancelAutoUpgrade();
+    clearRestartTimer();
+    lastActionError = "";
+    const run = async () => {
+      if (activeInstallPromise) {
+        try {
+          await activeInstallPromise;
+        } catch {}
+      }
+      stopPoll();
+      await bridge.stop();
+      await petRelease.uninstallAll(CONFIG_DIR);
+      notifyClients();
+    };
+    const job = syncChain.then(run, run);
+    syncChain = job.catch(() => {});
+    return job;
   }
   function pat() {
     return bridge.pat();
@@ -2473,14 +3080,26 @@ const desktopPet = (() => {
           })
           .catch(() => null)
       : null;
+    const hasPreviousInstallation =
+      Boolean(asset && !found) &&
+      (await petRelease
+        .hasPreviousInstallation(CONFIG_DIR, {
+          platform: platformPaths.platform,
+          arch: process.arch,
+        })
+        .catch(() => false));
     const b = bridge.status();
     return {
       supported: Boolean(asset),
       installed: Boolean(found),
       needsInstall: Boolean(asset && !found),
+      hasPreviousInstallation,
       binarySource: found?.source || "",
-      version: found?.version || petRelease.VERSION,
+      version: found?.version || asset?.version || petRelease.VERSION,
       installing,
+      autoUpgrading,
+      upgradeRetrying: Boolean(upgradeRetryTimer),
+      upgradeFailed,
       installPhase,
       running: b.running,
       ready: b.ready,
@@ -2490,6 +3109,7 @@ const desktopPet = (() => {
       state: b.state,
       subagents: b.subagents,
       fallbackReason: b.fallbackReason,
+      customSpritesDir: path.join(CONFIG_DIR, "pet-custom"),
       error: lastActionError || b.lastError || "",
     };
   }
@@ -2499,7 +3119,9 @@ const desktopPet = (() => {
     }
   }
   async function close() {
+    cancelAutoUpgrade();
     clearOfflineTimer();
+    clearRestartTimer();
     hostOnline = false;
     stopPoll();
     await bridge.stop();
@@ -2510,9 +3132,11 @@ const desktopPet = (() => {
     removeWindow,
     setEnabled,
     setStyle,
+    setDevMode,
     setLocale,
     setPowerMode,
     reinstall,
+    uninstall,
     pat,
     syncView,
     poke,
@@ -2521,6 +3145,37 @@ const desktopPet = (() => {
     close,
   };
 })();
+let envSetupBroadcastTimer = null;
+const envSetup = createEnvSetupManager({
+  platform: platformPaths.platform,
+  arch: process.arch,
+  configDir: CONFIG_DIR,
+  desktopPet,
+  computerUse,
+  desktopIcon,
+  companion: {
+    perform(action, value) {
+      if (!companion) return Promise.resolve(null);
+      return companion.perform(action, value);
+    },
+  },
+  onBroadcast() {
+    if (envSetupBroadcastTimer) return;
+    envSetupBroadcastTimer = setTimeout(() => {
+      envSetupBroadcastTimer = null;
+      envSetup
+        .status()
+        .then((st) => {
+          const expr = `globalThis.__AGEnvSetup?.setState?.(${JSON.stringify(st)})`;
+          for (const c of clients.values()) {
+            c.evaluate(expr).catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }, 180);
+    envSetupBroadcastTimer.unref?.();
+  },
+});
 async function desktopPetStatePatch() {
   try {
     return { desktopPetStatus: await desktopPet.status() };
@@ -2533,22 +3188,112 @@ async function enrichedAppState() {
     ...desktopIcon.getState(),
     ...(await flowStatePatch()),
     ...(await desktopPetStatePatch()),
+    ...(await themePackStatePatch()),
   };
 }
 async function invokeFlowRenderer(action, args = {}) {
-  const trackProgress = action === "generateImage";
-  if (trackProgress) {
+  const isGeneration =
+    action === "generateImage" ||
+    action === "generateVideo" ||
+    action === "generateMusic";
+  const mediaType =
+    action === "generateVideo"
+      ? "video"
+      : action === "generateMusic"
+        ? "music"
+        : "image";
+  const { signal: extSignal, ...serializableArgs } = args || {};
+  let jobController = null;
+  let onExtAbort = null;
+  let watchdogTimer = null;
+  if (isGeneration) {
+    jobController = new AbortController();
+    activeFlowControllers.add(jobController);
+    onExtAbort = () => {
+      try {
+        jobController.abort(extSignal?.reason || "mcp_cancelled");
+      } catch {}
+    };
+    if (extSignal) {
+      if (extSignal.aborted) {
+        onExtAbort();
+        return {
+          ok: false,
+          code: "cancelled",
+          reason: String(extSignal?.reason || "mcp_cancelled"),
+          message: "Google Flow generation was cancelled.",
+        };
+      }
+      extSignal.addEventListener("abort", onExtAbort, { once: true });
+    }
     activeFlowJobs++;
-    broadcastFlowProgress({ active: true });
+    activeFlowMediaType = mediaType;
+    broadcastFlowProgress({ active: true, mediaType });
+
+    // Conversation liveness watchdog (conservative fallback only):
+    // Primary cancellation comes from MCP notifications/cancelled & peer_disconnected.
+    // Only cancel this job via UI probing when Redux store is confirmed available AND every
+    // tracked conversation has clearly left runningIds for >= 15s (12 consecutive polls),
+    // preventing false cancellations when switching tabs/windows during long video jobs.
+    let sawRunning = false;
+    let trackedIds = null;
+    let idleStrikes = 0;
+    let probing = false;
+    const pollLiveness = async () => {
+      if (probing || jobController.signal.aborted) return;
+      probing = true;
+      try {
+        const snap = await probeFlowConversationRunningState();
+        if (!snap.hasClients || !snap.hasStore) return;
+        if (!sawRunning) {
+          if (snap.runningIds.length > 0) {
+            sawRunning = true;
+            trackedIds = new Set(snap.runningIds);
+            idleStrikes = 0;
+          }
+          return;
+        }
+        const trackedStillRunning =
+          trackedIds && snap.runningIds.some((id) => trackedIds.has(id));
+        if (trackedStillRunning || snap.hasStopBtn) {
+          idleStrikes = 0;
+        } else {
+          idleStrikes++;
+          if (idleStrikes >= 12) {
+            try {
+              jobController.abort("conversation_ended");
+            } catch {}
+          }
+        }
+      } catch {
+      } finally {
+        probing = false;
+      }
+    };
+    void pollLiveness();
+    watchdogTimer = setInterval(pollLiveness, 1250);
+    watchdogTimer.unref?.();
   }
   try {
     // Prefer independent native Electron BrowserWindow (sharing persist:agpa-gemini)
     // whenever native-controller is active, so Google Flow never overlays Antigravity.
     if (
-      ["open", "status", "generateImage", "inspect", "act"].includes(action) &&
+      [
+        "open",
+        "status",
+        "generateImage",
+        "generateVideo",
+        "generateMusic",
+        "inspect",
+        "act",
+      ].includes(action) &&
       (await standaloneFlow.isSupported())
     ) {
-      return await standaloneFlow[action](args);
+      return await standaloneFlow[action](
+        jobController
+          ? { ...serializableArgs, signal: jobController.signal }
+          : serializableArgs,
+      );
     }
     const activeClient = [...clients.values()].find((c) => c.origin);
     if (!activeClient) {
@@ -2566,16 +3311,71 @@ async function invokeFlowRenderer(action, args = {}) {
         `(()=>{const module={exports:{}};${FLOW_DOM_CJS};globalThis.__AGPA_FLOW_DOM__=module.exports;})();\n${FLOW_IMAGE}`,
       );
     }
+    let fallbackArgs = serializableArgs;
     if (
-      action === "generateImage" ||
-      action === "inspect" ||
-      action === "act"
+      isGeneration ||
+      (action === "act" && serializableArgs?.action === "upload_files")
     ) {
+      const readPayloadList = async (items) => {
+        const out = [];
+        for (const item of items || []) {
+          const fp = typeof item === "string" ? item : item?.path;
+          if (!fp) continue;
+          try {
+            const st = await fs.stat(fp);
+            if (!st.isFile() || st.size <= 0 || st.size > 15 * 1024 * 1024)
+              continue;
+            const buf = await fs.readFile(fp);
+            out.push({
+              name:
+                (typeof item === "object" && item?.name) || path.basename(fp),
+              mimeType:
+                (typeof item === "object" && item?.mimeType) || "image/png",
+              base64: buf.toString("base64"),
+            });
+          } catch {}
+        }
+        return out;
+      };
+      const fallbackFiles = [];
+      if (action === "act" && serializableArgs?.action === "upload_files") {
+        fallbackFiles.push(
+          ...(Array.isArray(serializableArgs.uploadFiles) &&
+          serializableArgs.uploadFiles.length
+            ? serializableArgs.uploadFiles
+            : serializableArgs.filePaths || []),
+        );
+      } else {
+        if (serializableArgs.startFrameFile)
+          fallbackFiles.push(serializableArgs.startFrameFile);
+        if (serializableArgs.endFrameFile)
+          fallbackFiles.push(serializableArgs.endFrameFile);
+        if (Array.isArray(serializableArgs.referenceImages))
+          fallbackFiles.push(...serializableArgs.referenceImages);
+        if (Array.isArray(serializableArgs.referenceMedia))
+          fallbackFiles.push(...serializableArgs.referenceMedia);
+      }
+      if (fallbackFiles.length) {
+        const uploadPayloads = await readPayloadList(fallbackFiles);
+        if (uploadPayloads.length) {
+          fallbackArgs = { ...serializableArgs, uploadPayloads };
+        }
+      }
+    }
+    if (isGeneration || action === "inspect" || action === "act") {
       const jobId = require("node:crypto").randomUUID();
-      const defaultMs = action === "generateImage" ? 150000 : 45000;
+      const defaultMs =
+        action === "generateVideo" || action === "generateMusic"
+          ? 210000
+          : action === "generateImage"
+            ? 150000
+            : 45000;
       const timeoutMs = Math.max(
         20000,
-        Math.min(200000, (Number(args?.timeoutMs) || defaultMs) + 15000),
+        Math.min(
+          260000,
+          (Number(fallbackArgs?.timeoutMs) || defaultMs) + 15000,
+        ),
       );
       return await new Promise((resolve) => {
         const timer = setTimeout(() => {
@@ -2589,7 +3389,7 @@ async function invokeFlowRenderer(action, args = {}) {
         pendingFlowJobs.set(jobId, { resolve, timer });
         activeClient
           .evaluate(
-            `(()=>{const fn=globalThis.__AGFlowImage?.[${JSON.stringify(action)}];if(typeof fn!=='function'){globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result:{ok:false,code:'unavailable',message:'Flow UI unavailable.'}}));return false;}Promise.resolve(fn(${JSON.stringify(args)})).then(result=>globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result})),err=>globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result:{ok:false,code:'operationFailed',message:err?.message||'Flow operation failed.'}})));return true;})()`,
+            `(()=>{const fn=globalThis.__AGFlowImage?.[${JSON.stringify(action)}];if(typeof fn!=='function'){globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result:{ok:false,code:'unavailable',message:'Flow UI unavailable.'}}));return false;}Promise.resolve(fn(${JSON.stringify(fallbackArgs)})).then(result=>globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result})),err=>globalThis.__agpaFlowImageResult(JSON.stringify({jobId:${JSON.stringify(jobId)},result:{ok:false,code:'operationFailed',message:err?.message||'Flow operation failed.'}})));return true;})()`,
           )
           .catch((err) => {
             const pending = pendingFlowJobs.get(jobId);
@@ -2606,10 +3406,19 @@ async function invokeFlowRenderer(action, args = {}) {
       });
     }
     return await activeClient.evaluate(
-      `globalThis.__AGFlowImage?.[${JSON.stringify(action)}]?.(${JSON.stringify(args)})`,
+      `globalThis.__AGFlowImage?.[${JSON.stringify(action)}]?.(${JSON.stringify(serializableArgs)})`,
     );
   } finally {
-    if (trackProgress) {
+    if (watchdogTimer) {
+      clearInterval(watchdogTimer);
+    }
+    if (extSignal && onExtAbort) {
+      extSignal.removeEventListener("abort", onExtAbort);
+    }
+    if (jobController) {
+      activeFlowControllers.delete(jobController);
+    }
+    if (isGeneration) {
       activeFlowJobs = Math.max(0, activeFlowJobs - 1);
       if (activeFlowJobs === 0) broadcastFlowProgress({ active: false });
     }
@@ -2698,7 +3507,7 @@ async function hotReloadPlugin() {
   log("service.hot_reloading");
   await syncLocalSourceIfPresent();
   // Preserve open Gemini session, webview, i18n, and active plugin settings page while letting other renderer modules re-inject cleanly.
-  const preserveGeminiExpr = `(()=>{if(globalThis.__AGPA_RELOAD_HANDOFF__)return true;globalThis.__AGPA_STARTUP_APPLIED__=true;if(globalThis.__AGSettingsNavigation?.isOpen?.('plugin'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='plugin';else if(globalThis.__AGSettingsNavigation?.isOpen?.('computer'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='computer';else if(globalThis.__AGSettingsNavigation?.isOpen?.('pet'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='pet';const entries=[];for(const key of ['__AGHeaderPlacement','__AGGeminiInline','__AGGeminiSwitch','__AGGeminiOrigin','__AGGeminiSidebar','__AGPAI18n']){const api=globalThis[key];if(!api)continue;const original=api.destroy;const wrapper=function(){};entries.push({api,original,wrapper});api.destroy=wrapper;}const timer=setTimeout(()=>{const h=globalThis.__AGPA_RELOAD_HANDOFF__;if(h?.entries!==entries)return;for(const entry of entries){if(entry?.api&&entry.api.destroy===entry.wrapper)entry.api.destroy=entry.original;}delete globalThis.__AGPA_RELOAD_HANDOFF__;},15000);globalThis.__AGPA_RELOAD_HANDOFF__={entries,timer};return true})()`;
+  const preserveGeminiExpr = `(()=>{if(globalThis.__AGPA_RELOAD_HANDOFF__)return true;globalThis.__AGPA_STARTUP_APPLIED__=true;if(globalThis.__AGSettingsNavigation?.isOpen?.('plugin'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='plugin';else if(globalThis.__AGSettingsNavigation?.isOpen?.('computer'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='computer';else if(globalThis.__AGSettingsNavigation?.isOpen?.('pet'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='pet';else if(globalThis.__AGSettingsNavigation?.isOpen?.('env'))globalThis.__AGPA_RELOAD_SETTINGS_PAGE__='env';const entries=[];for(const key of ['__AGHeaderPlacement','__AGGeminiInline','__AGGeminiSwitch','__AGGeminiOrigin','__AGGeminiSidebar','__AGPAI18n']){const api=globalThis[key];if(!api)continue;const original=api.destroy;const wrapper=function(){};entries.push({api,original,wrapper});api.destroy=wrapper;}const timer=setTimeout(()=>{const h=globalThis.__AGPA_RELOAD_HANDOFF__;if(h?.entries!==entries)return;for(const entry of entries){if(entry?.api&&entry.api.destroy===entry.wrapper)entry.api.destroy=entry.original;}delete globalThis.__AGPA_RELOAD_HANDOFF__;},15000);globalThis.__AGPA_RELOAD_HANDOFF__={entries,timer};return true})()`;
   await Promise.allSettled(
     [...clients.values()].map((c) =>
       c.evaluate(preserveGeminiExpr).catch(() => {}),
@@ -2709,6 +3518,65 @@ async function hotReloadPlugin() {
       process.exit(HOT_RELOAD_EXIT_CODE),
     );
   }, 120);
+}
+const targetFailBackoff = new Map();
+let inFlightUsageAnalytics = null;
+let daemonLockPath = "";
+let daemonLockHandle = null;
+async function acquireDaemonLock() {
+  const lockPath = path.join(CONFIG_DIR, "daemon.lock");
+  await fsp.mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const handle = await fsp.open(lockPath, "wx", 0o600);
+      await handle.writeFile(
+        JSON.stringify({ pid: process.pid, at: Date.now() }) + "\n",
+      );
+      daemonLockPath = lockPath;
+      daemonLockHandle = handle;
+      return true;
+    } catch (err) {
+      if (err?.code !== "EEXIST" || attempt === 2) throw err;
+      let stale;
+      try {
+        const stat = await fsp.lstat(lockPath);
+        const raw = await fsp.readFile(lockPath, "utf8").catch(() => "");
+        if (!raw.trim()) {
+          stale = Date.now() - stat.mtimeMs > 5000;
+        } else {
+          const parsed = JSON.parse(raw);
+          const pid = parsed?.pid;
+          if (!Number.isInteger(pid) || pid <= 0) {
+            stale = true;
+          } else if (pid === process.pid) {
+            stale = true;
+          } else {
+            try {
+              process.kill(pid, 0);
+              return false; // Another live daemon instance owns the lock
+            } catch (killErr) {
+              if (killErr?.code === "ESRCH") stale = true;
+              else return false;
+            }
+          }
+        }
+      } catch (readErr) {
+        if (readErr?.code === "ENOENT") continue;
+        stale = true;
+      }
+      if (!stale) return false;
+      await fsp.rm(lockPath, { force: true }).catch(() => {});
+    }
+  }
+  return false;
+}
+async function releaseDaemonLock() {
+  const h = daemonLockHandle;
+  const p = daemonLockPath;
+  daemonLockHandle = null;
+  daemonLockPath = "";
+  if (h) await h.close().catch(() => {});
+  if (p) await fsp.rm(p, { force: true }).catch(() => {});
 }
 async function shutdown(exitCode = 0) {
   if (stopping) return;
@@ -2730,14 +3598,18 @@ async function shutdown(exitCode = 0) {
       Promise.resolve(promise).catch(() => {}),
       new Promise((resolve) => setTimeout(resolve, ms).unref?.()),
     ]);
-  await bounded(companion?.close(), 2000);
-  await bounded(flowImage?.close(), 2000);
-  await bounded(desktopPet?.close(), 1800);
-  await bounded(writeChain, 2000);
-  await bounded(
-    Promise.allSettled([...clients.values()].map((c) => c.destroy())),
-    3000,
-  );
+  // Close subsystems in parallel so total shutdown stays well under systemd's 8s TimeoutStopSec.
+  await Promise.allSettled([
+    bounded(companion?.close(), 2000),
+    bounded(flowImage?.close(), 2000),
+    bounded(desktopPet?.close(), 1800),
+    bounded(writeChain, 2000),
+    bounded(
+      Promise.allSettled([...clients.values()].map((c) => c.destroy())),
+      2500,
+    ),
+  ]);
+  await releaseDaemonLock();
   process.exit(code);
 }
 const windowPolling = createWindowPolling({
@@ -2769,31 +3641,83 @@ async function main() {
     );
     return;
   }
+  if (!(await acquireDaemonLock())) {
+    log("service.duplicate_instance_exiting");
+    return;
+  }
   let lastFocusedBrowserWindowId = "";
-  async function getBrowserSessionContext() {
+  const BROWSER_PROBE_CACHE_TTL_MS = 150;
+  let browserProbeCache = { at: 0, promise: null, data: null };
+  async function getBrowserSessionContext(toolParams) {
     const activeClients = [...clients.values()].filter((c) => c.origin);
-    if (!activeClients.length) return { id: "", title: "", windowId: "" };
     const probeScript = `(() => {
         const generic = /^(Antigravity|Gemini|New Conversation|新建对话|新增對話|发起新对话|發起新對話|新对话|新對話)$/i;
+        const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
         const cleanTitle = (value) => String(value || '')
           .replace(/\\s+/g, ' ')
           .replace(/\\s+(?:\\d+\\s*[smhdw]|\\d+\\s*(?:秒|分钟|小时|天)前|刚刚|just now)$/i, '')
           .trim();
+        const findReduxStore = () => {
+          const seeds = [document.getElementById('root'), document.body, document.querySelector('[data-testid="pane-titlebar-toolbar"]')].filter(Boolean);
+          for (const el of seeds) {
+            let fKey = null;
+            try {
+              fKey = Object.keys(el).find((k) => k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$'));
+            } catch {}
+            if (!fKey) continue;
+            const queue = [el[fKey]];
+            const seen = new Set();
+            let visited = 0;
+            while (queue.length && visited < 260) {
+              const f = queue.shift();
+              if (!f || typeof f !== 'object' || seen.has(f)) continue;
+              seen.add(f);
+              visited++;
+              const val = f.memoizedProps?.value;
+              if (val && typeof val.store?.getState === 'function') return val.store;
+              if (f.memoizedProps?.store && typeof f.memoizedProps.store.getState === 'function') return f.memoizedProps.store;
+              if (f.child) queue.push(f.child);
+              if (f.sibling) queue.push(f.sibling);
+              if (f.return) queue.push(f.return);
+            }
+          }
+          return null;
+        };
+        const isSummaryRunning = (s) => {
+          if (!s || typeof s !== 'object' || s.killed) return false;
+          if (s.notFullyIdle === true) return true;
+          const st = s.status;
+          if (st === 2 || st === 4) return true;
+          const str = typeof st === 'string' ? st.toUpperCase() : '';
+          return str === 'RUNNING' || str === 'BUSY' || str === 'IN_PROGRESS' || str.includes('RUNNING') || str.includes('BUSY') || str.includes('GENERATING');
+        };
+        const extractRowInfo = (row) => {
+          if (!row) return { id: '', title: '' };
+          let rid = row.getAttribute('data-conversation-id') || row.getAttribute('data-id') || row.getAttribute('data-sidebar-row-id') || row.getAttribute('data-cascade-id') || '';
+          const link = row.querySelector('a[href*="/c/"]')?.getAttribute('href') || '';
+          const match = link.match(/\\/c\\/([a-zA-Z0-9_-]+)/);
+          if (!rid && match) rid = match[1];
+          const primaryText = row.querySelector('span,p,div')?.textContent || row.textContent || '';
+          const candidate = cleanTitle(primaryText);
+          const rtitle = candidate && !generic.test(candidate) ? candidate : '';
+          return { id: rid, title: rtitle };
+        };
+
         let id = '';
         let title = '';
         const selected = document.querySelector('[data-testid="conversation-row-sidebar"][data-selected="true"], [data-testid*="conversation-item"][data-selected="true"], [data-testid*="conversation-row"][aria-selected="true"]');
         if (selected) {
-          id = selected.getAttribute('data-conversation-id') || selected.getAttribute('data-id') || selected.getAttribute('data-sidebar-row-id') || selected.getAttribute('data-cascade-id') || '';
-          const link = selected.querySelector('a[href*="/c/"]')?.getAttribute('href') || '';
-          const match = link.match(/\\/c\\/([a-zA-Z0-9_-]+)/);
-          if (!id && match) id = match[1];
-          const primaryText = selected.querySelector('span,p,div')?.textContent || selected.textContent || '';
-          const candidate = cleanTitle(primaryText);
-          if (candidate && !generic.test(candidate)) title = candidate;
+          const info = extractRowInfo(selected);
+          id = info.id;
+          title = info.title;
         }
         if (!id) {
           const pathMatch = (location.pathname || '').match(/\\/c\\/([a-zA-Z0-9_-]+)/);
           if (pathMatch) id = pathMatch[1];
+        }
+        if (!id) {
+          const urlMatch = ((location.pathname || '') + ' ' + (location.hash || '') + ' ' + (location.search || '')).match(UUID_RE);
+          if (urlMatch) id = urlMatch[0];
         }
         if (!title) {
           const toolbar = document.querySelector('[data-testid="pane-titlebar-toolbar"]');
@@ -2806,51 +3730,295 @@ async function main() {
           const docTitle = cleanTitle((document.title || '').replace(/\\s*[-—–|·]\\s*Antigravity$/i, ''));
           if (docTitle && !generic.test(docTitle)) title = docTitle;
         }
+
+        const hasStopBtn = Boolean(
+          document.querySelector('.agy-stop-button, .agy-stop-and-send-button, [data-testid="chat-composer-stop"], [data-testid="chat-composer-stop-and-send"], [data-testid="input-cancel-button"], [data-testid="stop-button"], button[aria-label="Stop"], button[aria-label="Stopping\\u2026"], button[aria-label="Stop generating"], button[aria-label="Stop generation"], button[aria-label="停止"], button[aria-label="停止生成"], button[aria-label="停止中\\u2026"]')
+        );
+        const titlesById = {};
+        const titleToUniqueId = {};
+        const duplicateTitles = new Set();
+        const recordTitleId = (t, cid) => {
+          if (!t || !cid || !UUID_RE.test(cid)) return;
+          if (duplicateTitles.has(t)) return;
+          if (titleToUniqueId[t] && titleToUniqueId[t] !== cid) {
+            delete titleToUniqueId[t];
+            duplicateTitles.add(t);
+          } else {
+            titleToUniqueId[t] = cid;
+          }
+        };
+        const parentById = {};
+        const runningMap = new Map();
+        let selectedRunning = null;
+        let resolveRootId = (cid) => cid;
+
+        try {
+          const store = findReduxStore();
+          const summaries = store?.getState?.()?.trajectorySummaries?.summaries;
+          if (summaries && typeof summaries === 'object') {
+            resolveRootId = (cid) => {
+              let cur = cid;
+              const seen = new Set();
+              while (cur && !seen.has(cur)) {
+                seen.add(cur);
+                const p = summaries[cur]?.trajectoryMetadata?.parentConversationId;
+                if (p && typeof p === 'string' && summaries[p]) {
+                  cur = p;
+                } else {
+                  break;
+                }
+              }
+              return cur;
+            };
+            for (const [cid, s] of Object.entries(summaries)) {
+              if (!s || typeof s !== 'object') continue;
+              const rootId = resolveRootId(cid);
+              if (rootId && rootId !== cid) parentById[cid] = rootId;
+              const rawSummary = cleanTitle(s.summary || '');
+              if (rawSummary && !generic.test(rawSummary)) {
+                titlesById[cid] = rawSummary;
+                if (rootId === cid) recordTitleId(rawSummary, rootId);
+              }
+              if (isSummaryRunning(s)) {
+                const targetId = rootId || cid;
+                const rootSummary = summaries[targetId];
+                const targetTitle = cleanTitle(rootSummary?.summary || s.summary || '');
+                const ts = Date.parse(s.lastModifiedTime || s.updatedAt || rootSummary?.lastModifiedTime || '') || 0;
+                const prev = runningMap.get(targetId);
+                if (!prev || ts >= prev.updatedAt) {
+                  runningMap.set(targetId, {
+                    id: targetId,
+                    title: targetTitle && !generic.test(targetTitle) ? targetTitle : (prev?.title || ''),
+                    updatedAt: ts,
+                  });
+                }
+              }
+            }
+            if (!id && title && titleToUniqueId[title]) {
+              id = titleToUniqueId[title];
+            }
+            if (id && summaries[id]) {
+              const rootSelectedId = resolveRootId(id);
+              id = rootSelectedId;
+              selectedRunning = runningMap.has(rootSelectedId) || isSummaryRunning(summaries[id]) || hasStopBtn;
+              if (!title && titlesById[rootSelectedId]) title = titlesById[rootSelectedId];
+            } else if (id) {
+              id = resolveRootId(id);
+              selectedRunning = hasStopBtn;
+            }
+          }
+        } catch {}
+
+        // DOM sidebar fallback: capture running spinners even if Redux store shape changed,
+        // normalizing IDs through resolveRootId / unique title map to avoid duplicate keys.
+        const rows = [...document.querySelectorAll('[data-testid="conversation-row-sidebar"], [data-testid*="conversation-item"], [data-testid*="conversation-row"]')];
+        for (const row of rows) {
+          const info = extractRowInfo(row);
+          const resolvedId = info.id ? resolveRootId(info.id) : (info.title && titleToUniqueId[info.title] ? titleToUniqueId[info.title] : '');
+          if (resolvedId && info.title && !titlesById[resolvedId]) titlesById[resolvedId] = info.title;
+          if (row === selected && !id && resolvedId) id = resolvedId;
+          const html = row.innerHTML || '';
+          const rowRunning = /animate-spin|progress_activity|data-testid="[^"]*running|data-testid="[^"]*spinner|data-status="running"/i.test(html);
+          if (rowRunning) {
+            const key = resolvedId || info.title;
+            if (key && !runningMap.has(key)) {
+              runningMap.set(key, {
+                id: resolvedId,
+                title: info.title || (resolvedId ? (titlesById[resolvedId] || '') : ''),
+                updatedAt: 0,
+              });
+            }
+            if (row === selected) selectedRunning = true;
+          } else if (row === selected && selectedRunning === null) {
+            selectedRunning = hasStopBtn;
+          }
+        }
+        if (selectedRunning === null && (id || title)) {
+          selectedRunning = hasStopBtn;
+        }
+
         return JSON.stringify({
           id,
           title,
+          selectedRunning,
+          running: [...runningMap.values()],
+          titlesById,
+          parentById,
           focused: typeof document.hasFocus === 'function' ? document.hasFocus() : false,
           visible: document.visibilityState !== 'hidden',
         });
       })()`;
-    const snapshots = await Promise.all(
-      activeClients.map(async (c) => {
-        try {
-          const raw = await c.evaluate(probeScript);
-          if (typeof raw !== "string") return null;
-          const parsed = JSON.parse(raw);
-          return {
-            windowId: String(c.id || ""),
-            id: typeof parsed?.id === "string" ? parsed.id : "",
-            title: typeof parsed?.title === "string" ? parsed.title : "",
-            focused: parsed?.focused === true,
-            visible: parsed?.visible !== false && !c.hidden,
-          };
-        } catch {
-          return null;
+
+    const fetchProbeState = async () => {
+      const snapshots = activeClients.length
+        ? await Promise.all(
+            activeClients.map(async (c) => {
+              try {
+                const raw = await c.evaluate(probeScript);
+                if (typeof raw !== "string") return null;
+                const parsed = JSON.parse(raw);
+                return {
+                  windowId: String(c.id || ""),
+                  id: typeof parsed?.id === "string" ? parsed.id : "",
+                  title: typeof parsed?.title === "string" ? parsed.title : "",
+                  selectedRunning:
+                    typeof parsed?.selectedRunning === "boolean"
+                      ? parsed.selectedRunning
+                      : null,
+                  running: Array.isArray(parsed?.running) ? parsed.running : [],
+                  titlesById:
+                    parsed?.titlesById && typeof parsed.titlesById === "object"
+                      ? parsed.titlesById
+                      : {},
+                  parentById:
+                    parsed?.parentById && typeof parsed.parentById === "object"
+                      ? parsed.parentById
+                      : {},
+                  focused: parsed?.focused === true,
+                  visible: parsed?.visible !== false && !c.hidden,
+                };
+              } catch {
+                return null;
+              }
+            }),
+          )
+        : [];
+      const valid = snapshots.filter(Boolean);
+      const titlesById = Object.create(null);
+      const parentById = Object.create(null);
+      for (const snap of valid) {
+        Object.assign(titlesById, snap.titlesById);
+        Object.assign(parentById, snap.parentById);
+      }
+      const canonicalId = (rawId) => {
+        let cur = String(rawId || "").trim();
+        const seen = new Set();
+        while (cur && parentById[cur] && !seen.has(cur)) {
+          seen.add(cur);
+          cur = parentById[cur];
         }
-      }),
-    );
-    const valid = snapshots.filter(Boolean);
-    if (!valid.length) return { id: "", title: "", windowId: "" };
-    const picked =
-      valid.find((s) => s.focused) ||
-      valid.find(
-        (s) =>
-          lastFocusedBrowserWindowId &&
-          s.windowId === lastFocusedBrowserWindowId &&
-          s.visible,
-      ) ||
-      valid.find((s) => s.visible && (s.id || s.title)) ||
-      valid.find((s) => s.visible) ||
-      valid[0];
-    if (picked.focused && picked.windowId) {
-      lastFocusedBrowserWindowId = picked.windowId;
+        return cur;
+      };
+      const mergedRunningMap = new Map();
+      for (const snap of valid) {
+        for (const r of snap.running) {
+          const cid = canonicalId(r?.id);
+          const title = String(
+            r?.title || (cid ? titlesById[cid] : "") || "",
+          ).trim();
+          const key = cid || title;
+          if (!key) continue;
+          const prev = mergedRunningMap.get(key);
+          const updatedAt = Number(r?.updatedAt) || 0;
+          if (!prev || updatedAt > prev.updatedAt || (!prev.title && title)) {
+            mergedRunningMap.set(key, {
+              id: cid || prev?.id || "",
+              title: title || prev?.title || "",
+              updatedAt: Math.max(updatedAt, prev?.updatedAt || 0),
+            });
+          }
+        }
+      }
+      const mergedRunning = [...mergedRunningMap.values()].sort(
+        (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0),
+      );
+      const pickedRaw = valid.length
+        ? valid.find((s) => s.focused) ||
+          valid.find(
+            (s) =>
+              lastFocusedBrowserWindowId &&
+              s.windowId === lastFocusedBrowserWindowId &&
+              s.visible,
+          ) ||
+          valid.find((s) => s.visible && (s.id || s.title)) ||
+          valid.find((s) => s.visible) ||
+          valid[0]
+        : {
+            id: "",
+            title: "",
+            windowId: "",
+            focused: false,
+            selectedRunning: null,
+          };
+      const picked = {
+        ...pickedRaw,
+        id: canonicalId(pickedRaw.id),
+      };
+      if (picked.focused && picked.windowId) {
+        lastFocusedBrowserWindowId = picked.windowId;
+      }
+      return {
+        titlesById,
+        parentById,
+        canonicalId,
+        mergedRunningMap,
+        mergedRunning,
+        picked,
+      };
+    };
+
+    const nowMs = Date.now();
+    let probeData;
+    if (
+      browserProbeCache.data &&
+      nowMs - browserProbeCache.at < BROWSER_PROBE_CACHE_TTL_MS
+    ) {
+      probeData = browserProbeCache.data;
+    } else if (browserProbeCache.promise) {
+      probeData = await browserProbeCache.promise;
+    } else {
+      const p = fetchProbeState().then(
+        (data) => {
+          browserProbeCache = { at: Date.now(), promise: null, data };
+          return data;
+        },
+        (err) => {
+          browserProbeCache.promise = null;
+          throw err;
+        },
+      );
+      browserProbeCache.promise = p;
+      probeData = await p;
     }
+    const { titlesById, canonicalId, mergedRunningMap, mergedRunning, picked } =
+      probeData;
+
+    // Tier 1: Asynchronous transcript fingerprint of an active/pending antigravity-plugin-browser MCP call.
+    // Only authoritative (unique + strong) hits override UI selection; ambiguous hits defer to companion heuristics.
+    let transcriptHit = null;
+    try {
+      transcriptHit =
+        await transcriptReader.findActiveBrowserCallConversationAsync(
+          toolParams,
+        );
+    } catch {}
+    if (transcriptHit?.conversationId && transcriptHit.authoritative) {
+      const rawHitId = transcriptHit.conversationId;
+      const rootHitId = canonicalId(rawHitId);
+      const hitTitle =
+        titlesById[rootHitId] ||
+        titlesById[rawHitId] ||
+        mergedRunningMap.get(rootHitId)?.title ||
+        (rootHitId === picked.id ? picked.title : "");
+      return {
+        id: rootHitId,
+        title: hitTitle,
+        windowId: picked.windowId,
+        matchedByTranscript: true,
+        transcriptAuthoritative: true,
+        selectedRunning: picked.selectedRunning,
+        running: mergedRunning,
+      };
+    }
+
     return {
       id: picked.id,
       title: picked.title,
       windowId: picked.windowId,
+      matchedByTranscript: false,
+      transcriptAuthoritative: false,
+      selectedRunning: picked.selectedRunning,
+      running: mergedRunning,
     };
   }
   companion = await require("./companion.cjs").createCompanion({
@@ -2874,6 +4042,8 @@ async function main() {
   flowImage = await require("./flow-image.cjs")
     .createFlowImageManager({
       invokeRenderer: invokeFlowRenderer,
+      cancelRenderer: (reason) =>
+        cancelActiveFlowJob(reason || "mcp_cancelled"),
       onChange: () => {
         for (const c of clients.values())
           if (c.origin) c.updateAppState().catch(() => {});
@@ -2914,12 +4084,21 @@ async function main() {
     if (msg === "shutdown" || msg?.type === "shutdown") shutdown(0);
   });
   if (process.stdin && !process.stdin.isTTY) {
+    let stdinIsPipe = false;
+    try {
+      const st = fs.fstatSync(0);
+      stdinIsPipe = st.isFIFO() || st.isSocket();
+    } catch {}
     let stdinBuf = "";
     process.stdin.setEncoding("utf8");
     process.stdin.on("data", (chunk) => {
       stdinBuf = (stdinBuf + chunk).slice(-128);
       if (/\bshutdown\b/i.test(stdinBuf)) shutdown(0);
     });
+    if (stdinIsPipe) {
+      // Launcher owns the stdin pipe; EOF means launcher died -> exit cleanly to prevent orphan daemons.
+      process.stdin.on("end", () => shutdown(0));
+    }
     process.stdin.on("error", () => {});
     process.stdin.unref?.();
   }
@@ -2928,6 +4107,7 @@ async function main() {
   await pluginUpdate.ready();
   powerMonitor.start();
   if (pluginControl.enabled) {
+    void syncThemePackState();
     void desktopPet.syncFromPrefs().catch((e) => log("pet.init_failed", e));
     pluginUpdate.start();
     pluginUpdate

@@ -1,0 +1,41 @@
+{
+  "id": "paper-ink-light",
+  "label": "Paper Ink",
+  "mode": "light",
+  "seeds": {
+    "background": "#f5f2ea",
+    "foreground": "#202320",
+    "primary": "#2c6444",
+    "primaryForeground": "#ffffff",
+    "codeForeground": "#245238",
+    "sidebar": "#ece8dc",
+    "card": "#fbf9f3",
+    "homeGlow": "#2c644418",
+    "border": "#20232018",
+    "cardBorder": "#20232024",
+    "link": "#255a73",
+    "success": "#2c6444",
+    "warning": "#8a560b",
+    "error": "#a82d2d"
+  },
+  "syntax": {
+    "comment": "#636862",
+    "punctuation": "#515650",
+    "property": "#255a73",
+    "deleted": "#a82d2d",
+    "inserted": "#2c6444",
+    "tag": "#9e3340",
+    "constant": "#8a560b",
+    "number": "#8a560b",
+    "string": "#2c6444",
+    "attrName": "#5b4482",
+    "builtin": "#206466",
+    "operator": "#434843",
+    "variable": "#202320",
+    "attrValue": "#2c6444",
+    "keyword": "#643f82",
+    "function": "#255a73",
+    "className": "#7e4d12",
+    "regex": "#9b3d1e"
+  }
+}

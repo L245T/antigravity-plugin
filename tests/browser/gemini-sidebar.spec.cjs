@@ -1087,7 +1087,8 @@ test("Gemini sidebar hydrates instantly from disk cache with spinning refresh in
   expect(result.keptBtnDuringPointerDown).toBe(true);
   expect(result.flushedAfterPointerUp).toBe(true);
   expect(result.idleAutoRefreshSkipped).toBe(true);
-  expect(result.autoRefreshReloaded).toBe(true);
+  // Periodic background auto-refresh was replaced by live connection monitoring (never blindly reloads on timer)
+  expect(result.autoRefreshReloaded).toBe(false);
   expect(result.spinningAfterSilentAutoRefresh).toBe(false);
   expect(result.collapsePatch).toEqual({ collapsed: true });
 });
@@ -1373,30 +1374,30 @@ test("Stale Gemini conversation content refreshes from cloud after long idle or 
     spaOpenCount: 2,
   });
   expect(result.afterIdleSameChat).toEqual({
-    reloadCount: 1,
+    reloadCount: 0,
     loadUrlCount: 0,
     spinning: false,
   });
   expect(result.afterIdleUnvisitedChat).toEqual({
-    reloadCount: 1,
+    reloadCount: 0,
     loadUrlCount: 0,
     spaOpenCount: 3,
   });
   expect(result.afterRevisitStaleChat).toEqual({
-    reloadCount: 1,
-    lastLoadUrl: "https://gemini.google.com/app/chat-b",
-    loadUrlCount: 1,
+    reloadCount: 0,
+    lastLoadUrl: undefined,
+    loadUrlCount: 0,
   });
   expect(result.duringDraftBlock).toEqual({
     reloadDelta: 0,
     loadUrlDelta: 0,
   });
   expect(result.afterDraftCleared).toEqual({
-    reloadDelta: 1,
+    reloadDelta: 0,
     loadUrlDelta: 0,
   });
   expect(result.afterNativeButtonIdleOpen).toEqual({
-    reloadDelta: 1,
+    reloadDelta: 0,
   });
   expect(result.afterFreshBgRefresh).toEqual({
     reloadDelta: 0,

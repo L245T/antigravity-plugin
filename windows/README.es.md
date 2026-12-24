@@ -46,7 +46,7 @@ Tras instalar, inicia siempre desde `Antigravity (customized)`. El lanzador habi
 - **Ajustes → Apariencia**: modo de icono de aplicación y bandeja; interfaz en 8 idiomas (seguir sistema, English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch), sincronización del idioma de planificación del agente (compatible con CRLF) y traducción por párrafos de los bloques de pensamiento con protección contra límites de peticiones; tarjeta local de uso en inicio y reemplazo del indicador nativo de contexto.
 - **Ajustes → Plugin**: actualizaciones del plugin, recarga en caliente con un clic e interruptor general; Integración de Gemini (con aviso experimental y precalentamiento en segundo plano); mejoras visuales; **Ahorro de energía** (sustitución de desenfoque con batería, indicadores paso a paso a 2.2Hz y reducción de sondeos); interruptores de compatibilidad y correcciones nativas.
 - **Ajustes → Mascota de escritorio**: mascota nativa independiente en C++20 + D3D11 + DirectComposition (con respaldo por software WARP y soporte para alto DPI), con menús desplegables para elegir las cuatro formas y el modo de energía; activada por defecto con asistente en el primer arranque si falta instalarla.
-- **Ajustes → Uso del equipo**: descarga bajo demanda de Cua Driver `0.77.0` verificado y configuración del alcance de acceso; consulta [docs/es/COMPUTER_USE.md](../docs/es/COMPUTER_USE.md).
+- **Ajustes → Uso del equipo**: descarga bajo demanda de Cua Driver `0.85.0` verificado y configuración del alcance de acceso; consulta [docs/es/COMPUTER_USE.md](../docs/es/COMPUTER_USE.md).
 - **Ajustes → Atajos**: personaliza el atajo de cambio de vista (por defecto `Ctrl+Alt+G`), con opción de restablecer o desactivar.
 
 ## Iconos nativos de ventana y bandeja

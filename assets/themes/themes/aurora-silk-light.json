@@ -1,0 +1,48 @@
+{
+  "id": "aurora-silk-light",
+  "label": "Aurora Silk",
+  "mode": "light",
+  "seeds": {
+    "background": "#f3faf8",
+    "foreground": "#0e2226",
+    "primary": "#0d7a6f",
+    "primaryForeground": "#ffffff",
+    "codeForeground": "#0a6158",
+    "sidebar": "#e7f4f1",
+    "card": "#ffffff",
+    "homeGlow": "#0d7a6f24",
+    "border": "#0e22261a",
+    "cardBorder": "#0e222624",
+    "link": "#0c6e8c",
+    "success": "#157a43",
+    "warning": "#9a5b00",
+    "error": "#be123c"
+  },
+  "syntax": {
+    "comment": "#4f6d72",
+    "punctuation": "#446066",
+    "property": "#0369a1",
+    "deleted": "#be123c",
+    "inserted": "#157a43",
+    "tag": "#be185d",
+    "constant": "#9a5b00",
+    "number": "#9a5b00",
+    "string": "#0d7a6f",
+    "attrName": "#4f46e5",
+    "builtin": "#0e7490",
+    "operator": "#335057",
+    "variable": "#0e2226",
+    "attrValue": "#0d7a6f",
+    "keyword": "#6d28d9",
+    "function": "#0c6e8c",
+    "className": "#92400e",
+    "regex": "#b91c1c"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/aurora-silk-light-home.svg",
+      "rendering": "auto",
+      "opacity": 0.88
+    }
+  }
+}

@@ -60,7 +60,7 @@ Starte Antigravity nach der Installation über den Anwendungsstarter (lief die A
 - **Einstellungen → Darstellung**: App- und Tray-Symbol-Modus; 8 Oberflächensprachen (System sowie 8 feste Sprachen), Synchronisierung der Agent-Planungssprache und Rate-Limit-geschützte absatzweise Übersetzung aufgeklappter Denkschritte; lokale Nutzungsübersicht auf der Startseite und Übernahme des nativen Kontextindikators.
 - **Einstellungen → Plugin**: Plugin-Updates, Neu laden und Hauptschalter; Gemini-Integration (experimentell) mit Hintergrund-Vorladen; Oberflächenerweiterungen; **Energiesparen** (Weichzeichner-Reduktion im Akkubetrieb, 2,2-Hz-Schrittraster und Auslassungspunkte, reduzierte Abfragefrequenz); Schalter für native Kompatibilität und Korrekturen.
 - **Einstellungen → Desktop-Haustier**: Eigenständiges natives Desktop-Haustier auf Basis von C++20 + X11/EGL/GLES3 + Cairo/Pango mit mehrsprachigem Kontextmenü, Vollbild-Ausweichen, Auswahlmenüs für die vier Formen und den Energiemodus sowie 8fps-2D-Pixelmodus im Akkubetrieb.
-- **Einstellungen → Computersteuerung**: Lädt bei Bedarf den offiziellen Linux-`x86-64`/`ARM64`-Cua Driver `0.77.0`; Details siehe [docs/de/COMPUTER_USE.md](../docs/de/COMPUTER_USE.md).
+- **Einstellungen → Computersteuerung**: Lädt bei Bedarf den offiziellen Linux-`x86-64`/`ARM64`-Cua Driver `0.85.0`; Details siehe [docs/de/COMPUTER_USE.md](../docs/de/COMPUTER_USE.md).
 - **Einstellungen → Tastenkürzel**: Eigene Tastenkombination für den Ansichtswechsel (Standard `Ctrl+Alt+G`).
 
 ## Funktionsweise dynamischer Symbole

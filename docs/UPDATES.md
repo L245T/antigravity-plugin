@@ -8,8 +8,8 @@
 
 - **自动安装插件更新**：受管稳定版默认开启。后台助手每24小时检查一次更新（首次安装后会在启动不久检查一次），上次检查时间跨重启保留，且仅在后台助手运行时执行。
 - **热重载**：保留已打开的Gemini会话并重新注入最新渲染层模块，源码安装模式会先自动同步本地改动；Windows下采用优雅停机与命名管道退避重试以防止窗口卡顿。
-- **检查插件更新**：随时立即连接GitHub查询最新版本，不受24小时周期限制，即使关闭自动更新也可手动触发。若遇到网络异常、暂无正式Release或GitHub API限流，页面会清晰提示。
-- **安装更新（含跨版本更新前提示弹窗）**：点击后先按当前平台（macOS / Windows / Linux）弹出跨版本更新注意事项提示，确认后立即同步开始安装。同时拦截原版Antigravity「重启以更新」入口并在更新前给出重开指引；若官方客户端更新后自动重启遗漏本机调试参数，三端均会弹出系统桌面通知提醒重新通过定制入口打开。自动安装会等待插件设置页/编辑器关闭且电脑操作配置空闲后再执行。
+- **检查插件更新（多语种更新说明）**：随时立即连接GitHub查询最新版本，不受24小时周期限制，即使关闭自动更新也可手动触发。检查到新版本后自动按界面生效语言展示对应更新内容（简体中文/English/繁體中文直显，其余语言回退英文并支持一键对照翻译）。若遇到网络异常、暂无正式Release或GitHub API限流，页面会清晰提示。
+- **安装更新（含主进程变更强制重启与跨版本指引）**：当新版本清单声明`requiresFullRestart: true`、Release正文包含`<!-- agpa:requires-restart -->`标记，或检测到主进程启动器/控制器文件哈希变更时，安装前清晰告知需要完全重启，安装完成后提供一键退出并从定制版入口重启引导。同时拦截原版Antigravity「重启以更新」入口并在更新前给出重开指引；若官方客户端更新后自动重启遗漏本机调试参数，三端均会弹出系统桌面通知提醒重新通过定制入口打开。自动安装会等待插件设置页/编辑器关闭且电脑操作配置空闲后再执行。
 - 页面展示当前已安装版本、最新稳定版本、上次检查时间及进度/错误详情，并自动跳过预发布版与降级版本。
 
 ## 安全校验与回滚恢复
@@ -30,4 +30,4 @@
 
 ## 维护者构建
 
-`scripts/build-update.cjs`根据`common/distribution.json`生成`linux-x64`、`win32-x64`与`darwin-universal`三端更新包以及`plugin-update.json`清单；原生桌面宠物通过`scripts/build-pet-all-local.sh`输出全6架构归档（`darwin-universal`、`win32-x64`、`win32-arm64`、`linux-x64`、`linux-arm64`）与`SHA256SUMS.txt`（macOS经Apple Developer ID签名与公证，Windows脚本、启动器与桌宠二进制经Certum开源代码签名）。GitHub Actions(`.github/workflows/checks.yml`)在提交与PR阶段持续运行版本一致性、单测与回归检查，正式签名与公证产物在本地完成打包后统一发布到GitHub Release。终端用户升级时无需安装Git或构建工具。
+`scripts/build-update.cjs`根据`common/distribution.json`生成`linux-x64`、`win32-x64`与`darwin-universal`三端更新包以及`plugin-update.json`清单（涉及主进程启动器/控制器更新时传入`--requires-restart`写入`requiresFullRestart: true`）；原生桌面宠物通过`scripts/build-pet-all-local.sh`输出全6架构归档（`darwin-universal`、`win32-x64`、`win32-arm64`、`linux-x64`、`linux-arm64`）与`SHA256SUMS.txt`（macOS经Apple Developer ID签名与公证，Windows脚本、启动器与桌宠二进制经Certum开源代码签名）。GitHub Actions(`.github/workflows/checks.yml`)在提交与PR阶段持续运行版本一致性、单测与回归检查，正式签名与公证产物在本地完成打包后统一发布到GitHub Release。终端用户升级时无需安装Git或构建工具。

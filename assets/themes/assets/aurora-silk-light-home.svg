@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="g1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#14b8a6" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#14b8a6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g3" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+    <style>
+      .drift { animation: agpaDrift 22s ease-in-out infinite alternate; transform-origin: 800px 260px; }
+      @keyframes agpaDrift {
+        0% { transform: translate3d(-16px, -6px, 0) scale(1); }
+        100% { transform: translate3d(18px, 10px, 0) scale(1.04); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .drift { animation: none; }
+      }
+    </style>
+  </defs>
+  <rect width="1600" height="900" fill="#f3faf8"/>
+  
+    <g class="drift">
+      <path d="M-120 340 Q 280 70 760 270 T 1740 160 L 1740 0 L -120 0 Z" fill="url(#g1)" opacity="0.24"/>
+      <path d="M-120 430 Q 460 180 960 360 T 1740 270 L 1740 0 L -120 0 Z" fill="url(#g2)" opacity="0.2"/>
+      <ellipse cx="800" cy="240" rx="680" ry="240" fill="url(#g3)" opacity="0.16"/>
+    </g>
+</svg>

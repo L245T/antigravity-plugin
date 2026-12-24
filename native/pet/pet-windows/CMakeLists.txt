@@ -15,5 +15,5 @@ if(MSVC)
 endif()
 
 target_link_libraries(antigravity-pet-windows PRIVATE
-  d3d11 dxgi d3dcompiler dcomp d2d1 dwrite user32 gdi32
+  d3d11 dxgi d3dcompiler dcomp d2d1 dwrite windowscodecs ole32 user32 gdi32
 )

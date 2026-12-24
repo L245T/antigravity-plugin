@@ -57,7 +57,7 @@ chmod +x macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
 - **バックグラウンド常駐とログイン時自動起動**：標準のユーザーレベル LaunchAgent で管理されます。
   - `~/Library/LaunchAgents/com.antigravity-plugin.helper.plist`
   - `~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`
-- **コンピュータ操作（Computer Use）**：公式の macOS ユニバーサルバイナリ `cua-driver-rs-0.77.0-darwin-universal-binary.tar.gz` を自動取得・検証して直接実行します。設定画面には**アクセシビリティ**と**画面収録とシステムオーディオ録音**のシステム設定ショートカットボタンを備えています。詳細は [docs/ja/COMPUTER_USE.md](../docs/ja/COMPUTER_USE.md) を参照してください。
+- **コンピュータ操作（Computer Use）**：公式の macOS ユニバーサルバイナリ `cua-driver-rs-0.85.0-darwin-universal-binary.tar.gz` を自動取得・検証して直接実行します。設定画面には**アクセシビリティ**と**画面収録とシステムオーディオ録音**のシステム設定ショートカットボタンを備えています。詳細は [docs/ja/COMPUTER_USE.md](../docs/ja/COMPUTER_USE.md) を参照してください。
 - **外部ブラウザ**：`/Applications` と `~/Applications` 内の Chrome、Brave、Edge、Vivaldi、Opera、Chromium を自動検出し、Playwright 拡張モードとリモートデバッグモードの両方に対応します。詳細は [docs/ja/BROWSER_USE.md](../docs/ja/BROWSER_USE.md) を参照してください。
 - **プラグイン更新**：`L245T/antigravity-plugin` の `darwin-universal` リリースパッケージに基づく更新確認と安全なロールバックに対応しています。詳細は [docs/ja/UPDATES.md](../docs/ja/UPDATES.md) を参照してください。
 

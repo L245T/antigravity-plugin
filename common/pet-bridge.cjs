@@ -3,7 +3,20 @@
 // NDJSON over stdin/stdout bridge and state-machine mapper for the native 3D/2D desktop pet.
 const { spawn } = require("node:child_process");
 
-const PET_STYLES = Object.freeze(["prism", "gemini", "ferro", "mobius"]);
+const STABLE_PET_STYLES = Object.freeze([
+  "prism",
+  "gemini",
+  "ferro",
+  "mobius",
+]);
+const DEV_PET_STYLES = Object.freeze([
+  "gemini_chan",
+  "neko_chan",
+  "shiba_chan",
+  "ghost_chan",
+]);
+const PET_STYLES = Object.freeze([...STABLE_PET_STYLES, ...DEV_PET_STYLES]);
+const isDevPetStyle = (value) => DEV_PET_STYLES.includes(value);
 const POWER_MODES = Object.freeze(["auto", "ac", "battery"]);
 const PET_STATES = Object.freeze([
   "idle",
@@ -790,15 +803,13 @@ function createPetOrchestrator() {
     }
 
     const themeWin = focusedWin || owner;
-    const forcePawsAngle =
-      state === "celebrate" || state === "idle" || state === "attention";
     return {
       state,
       bubble,
       subagents: totalSubagents,
       tokPerSec,
       dark: Boolean(themeWin?.isDark),
-      geminiView: forcePawsAngle ? false : Boolean(themeWin?.isGeminiView),
+      geminiView: Boolean(themeWin?.isGeminiView),
       ownerWindowId: owner?.windowId || null,
     };
   }
@@ -816,10 +827,13 @@ function buildCliArgs({
   pet,
   powerMode,
   locale,
+  devMode = false,
 } = {}) {
   const args = [];
+  const effectivePet =
+    !devMode && isDevPetStyle(pet) ? "prism" : normalizeStyle(pet);
   if (platform === "darwin") {
-    args.push("--pet", normalizeStyle(pet));
+    args.push("--pet", effectivePet);
     if (powerMode === "ac" || powerMode === "battery") {
       args.push("--power", powerMode);
     }
@@ -827,6 +841,9 @@ function buildCliArgs({
     if (normLoc) {
       args.push("--locale", normLoc);
     }
+  }
+  if (devMode === true) {
+    args.push("--dev-mode");
   }
   return args;
 }
@@ -848,6 +865,7 @@ function createPetBridge({
   let ready = false;
   let binaryPath = "";
   let pet = "prism";
+  let devMode = false;
   let powerMode = "auto";
   let powerTier = "ac";
   let locale = "";
@@ -857,6 +875,7 @@ function createPetBridge({
   let stderrTail = "";
   let crashTimes = [];
   let pendingSync = null;
+  let lifecycleChain = Promise.resolve();
   let lastSent = {
     state: null,
     bubble: undefined,
@@ -896,11 +915,20 @@ function createPetBridge({
     }
   }
 
+  function canFlipAngle() {
+    return (
+      pet === "prism" && powerTier !== "battery" && powerMode !== "battery"
+    );
+  }
+
   function sendInitialConfig({ dark, geminiView } = {}) {
+    send({ cmd: "set_dev_mode", enabled: devMode });
     if (locale) {
       send({ cmd: "set_locale", locale });
     }
-    send({ cmd: "set_pet", pet });
+    const effectivePet = !devMode && isDevPetStyle(pet) ? "prism" : pet;
+    pet = effectivePet;
+    send({ cmd: "set_pet", pet: effectivePet });
     if (powerMode === "ac" || powerMode === "battery") {
       send({ cmd: "set_power", tier: powerMode });
     }
@@ -908,7 +936,7 @@ function createPetBridge({
       send({ cmd: "set_dark", dark });
       lastSent.dark = dark;
     }
-    if (typeof geminiView === "boolean") {
+    if (typeof geminiView === "boolean" && canFlipAngle()) {
       send({ cmd: "set_view", gemini: geminiView });
       lastSent.geminiView = geminiView;
     }
@@ -948,6 +976,12 @@ function createPetBridge({
       }
     } else if (msg.event === "pet_changed") {
       if (PET_STYLES.includes(msg.pet)) {
+        if (!devMode && isDevPetStyle(msg.pet)) {
+          pet = "prism";
+          send({ cmd: "set_dev_mode", enabled: false });
+          send({ cmd: "set_pet", pet: "prism" });
+          return;
+        }
         pet = msg.pet;
         Promise.resolve(onPetChanged({ pet })).catch((error) =>
           log("pet.pet_changed_failed", error),
@@ -993,11 +1027,13 @@ function createPetBridge({
     } catch {}
   }
 
-  async function start({
+  async function startImpl({
     binaryPath: nextBinary,
     pet: nextPet = pet,
     powerMode: nextPowerMode = powerMode,
     locale: nextLocale = locale,
+    customSpritesDir,
+    devMode: nextDevMode = devMode,
     dark,
     geminiView,
   } = {}) {
@@ -1012,10 +1048,12 @@ function createPetBridge({
       throw Error(lastError);
     }
 
-    if (child) await stop();
+    if (child) await stopImpl();
 
     binaryPath = nextBinary;
-    pet = normalizeStyle(nextPet);
+    devMode = Boolean(nextDevMode);
+    const normalizedPet = normalizeStyle(nextPet);
+    pet = !devMode && isDevPetStyle(normalizedPet) ? "prism" : normalizedPet;
     powerMode = normalizePowerMode(nextPowerMode);
     locale = normalizePetLocale(nextLocale);
     stopping = false;
@@ -1027,16 +1065,29 @@ function createPetBridge({
     if (typeof dark === "boolean") lastSent.dark = dark;
     if (typeof geminiView === "boolean") lastSent.geminiView = geminiView;
 
-    const args = buildCliArgs({ platform, pet, powerMode, locale });
-    const proc = spawnImpl(binaryPath, args, {
+    const args = buildCliArgs({ platform, pet, powerMode, locale, devMode });
+    if (typeof customSpritesDir === "string" && customSpritesDir.trim()) {
+      args.push("--custom-sprites-dir", customSpritesDir.trim());
+    }
+    const spawnOpts = {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
-    });
+    };
+    // Prevent inherited EGL_PLATFORM=wayland from crashing the X11+EGL pet binary
+    const extraEnv = platform === "linux" ? { EGL_PLATFORM: "x11" } : {};
+    if (typeof customSpritesDir === "string" && customSpritesDir.trim()) {
+      extraEnv.AGPET_CUSTOM_SPRITES_DIR = customSpritesDir.trim();
+    }
+    if (Object.keys(extraEnv).length > 0) {
+      spawnOpts.env = { ...process.env, ...extraEnv };
+    }
+    const proc = spawnImpl(binaryPath, args, spawnOpts);
     child = proc;
 
     proc.stdin?.on?.("error", () => {});
     proc.stdout?.setEncoding?.("utf8");
     proc.stdout?.on?.("data", (chunk) => {
+      if (child !== proc) return;
       stdoutBuf += String(chunk);
       let nl = stdoutBuf.indexOf("\n");
       while (nl !== -1) {
@@ -1049,24 +1100,36 @@ function createPetBridge({
     });
     proc.stderr?.setEncoding?.("utf8");
     proc.stderr?.on?.("data", (chunk) => {
+      if (child !== proc) return;
       stderrTail = (stderrTail + String(chunk)).slice(-1024);
     });
     proc.on?.("error", (error) => {
-      if (child === proc) {
-        lastError = error?.message || String(error);
-        child = null;
-        ready = false;
-      }
+      if (child !== proc) return;
+      lastError = error?.message || String(error);
+      child = null;
+      ready = false;
       log("pet.spawn_error", error);
     });
     proc.on?.("exit", (code, signal) => {
+      // Ignore late exit events from superseded child processes so they never pollute active crash tracking
+      if (child !== proc) return;
       const wasStopping = stopping;
-      const expected = wasStopping || !!fallbackReason;
       const tail = stderrTail.trim();
-      if (child === proc) {
-        child = null;
-        ready = false;
+      const missingSystemLibs =
+        !wasStopping &&
+        !fallbackReason &&
+        /GLIBC_[\d.]+.*not found|GLIBCXX_[\d.]+.*not found|cannot open shared object file/i.test(
+          tail,
+        );
+      if (missingSystemLibs) {
+        fallbackReason = "incompatible_system_libs";
+        lastError = tail.slice(-240);
+        log("pet.incompatible_system_libs", { stderr: lastError });
+        Promise.resolve(onFallback({ reason: fallbackReason })).catch(() => {});
       }
+      const expected = wasStopping || !!fallbackReason;
+      child = null;
+      ready = false;
       const now = Date.now();
       crashTimes = crashTimes.filter((t) => now - t < CRASH_WINDOW_MS);
       if (!expected) {
@@ -1092,7 +1155,7 @@ function createPetBridge({
     return status();
   }
 
-  async function stop() {
+  async function stopImpl() {
     const proc = child;
     if (!proc) {
       ready = false;
@@ -1111,11 +1174,13 @@ function createPetBridge({
         return;
       }
       let settled = false;
+      let postKillTimer = null;
       const done = () => {
         if (settled) return;
         settled = true;
         clearTimeout(termTimer);
         clearTimeout(killTimer);
+        if (postKillTimer) clearTimeout(postKillTimer);
         resolve();
       };
       proc.once?.("exit", done);
@@ -1129,13 +1194,56 @@ function createPetBridge({
         try {
           proc.kill?.("SIGKILL");
         } catch {}
-        done();
+        // Give the OS briefly to emit 'exit' and release executable file handles (important on Windows)
+        postKillTimer = setTimeout(done, 300);
+        postKillTimer.unref?.();
       }, 1300);
       killTimer.unref?.();
     });
 
     if (child === proc) child = null;
     resetSentCache();
+  }
+
+  let lifecycleBusy = false;
+  function runLifecycle(fn) {
+    if (!lifecycleBusy) {
+      lifecycleBusy = true;
+      let p;
+      try {
+        p = Promise.resolve(fn());
+      } catch (err) {
+        lifecycleBusy = false;
+        return Promise.reject(err);
+      }
+      let settled;
+      const wrapped = p.finally(() => {
+        if (lifecycleChain === settled) lifecycleBusy = false;
+      });
+      settled = wrapped.catch(() => {});
+      lifecycleChain = settled;
+      return wrapped;
+    }
+    let settled;
+    const wrapped = lifecycleChain
+      .then(() => {
+        lifecycleBusy = true;
+        return fn();
+      })
+      .finally(() => {
+        if (lifecycleChain === settled) lifecycleBusy = false;
+      });
+    settled = wrapped.catch(() => {});
+    lifecycleChain = settled;
+    return wrapped;
+  }
+
+  function start(opts) {
+    return runLifecycle(() => startImpl(opts));
+  }
+
+  function stop() {
+    return runLifecycle(() => stopImpl());
   }
 
   function sync(desired = {}) {
@@ -1153,6 +1261,7 @@ function createPetBridge({
     }
 
     if (
+      canFlipAngle() &&
       typeof desired.geminiView === "boolean" &&
       desired.geminiView !== lastSent.geminiView
     ) {
@@ -1213,9 +1322,28 @@ function createPetBridge({
   }
 
   function setPet(nextPet) {
-    pet = normalizeStyle(nextPet);
+    const normalized = normalizeStyle(nextPet);
+    const prev = pet;
+    pet = !devMode && isDevPetStyle(normalized) ? "prism" : normalized;
+    if (pet !== prev) lastSent.geminiView = null;
     if (child && child.exitCode === null) {
       send({ cmd: "set_pet", pet });
+    }
+  }
+
+  function setDevMode(nextDevMode) {
+    const next = Boolean(nextDevMode);
+    const changed = next !== devMode;
+    devMode = next;
+    const reverted = !devMode && isDevPetStyle(pet);
+    if (reverted) pet = "prism";
+    if (child && child.exitCode === null) {
+      if (changed || !devMode) {
+        send({ cmd: "set_dev_mode", enabled: devMode });
+      }
+      if (reverted) {
+        send({ cmd: "set_pet", pet: "prism" });
+      }
     }
   }
 
@@ -1245,6 +1373,7 @@ function createPetBridge({
         pet,
         powerMode: "auto",
         locale,
+        devMode,
         dark,
         geminiView,
       });
@@ -1268,6 +1397,7 @@ function createPetBridge({
       binaryPath,
       ready,
       pet,
+      devMode,
       powerMode,
       powerTier,
       state: lastSent.state || "idle",
@@ -1285,6 +1415,7 @@ function createPetBridge({
     send,
     sync,
     setPet,
+    setDevMode,
     setLocale,
     setPowerMode,
     pat,
@@ -1294,7 +1425,10 @@ function createPetBridge({
 }
 
 module.exports = {
+  STABLE_PET_STYLES,
+  DEV_PET_STYLES,
   PET_STYLES,
+  isDevPetStyle,
   POWER_MODES,
   PET_STATES,
   PERSISTENT_STATES,

@@ -62,4 +62,10 @@ discovery.discover().then((info) => {
 });
 ' "${INSTALL_JS}")"
 
+APP_RESTART_JS="${RUNTIME_DIR}/common/app-restart.cjs"
+if [[ -f "${APP_RESTART_JS}" ]]; then
+  "${NODE_BIN}" -e 'try{require(process.argv[1]).recordLoadedHostSnapshot({configDir:process.argv[2],rootDir:process.argv[3],platform:"linux",pid:Number(process.argv[4])});}catch{}' \
+    "${APP_RESTART_JS}" "${CONFIG_DIR}" "${RUNTIME_DIR}" "$$" || true
+fi
+
 exec "${APPIMAGE_BIN}" --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 "$@"

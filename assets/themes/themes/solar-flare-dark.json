@@ -1,0 +1,48 @@
+{
+  "id": "solar-flare-dark",
+  "label": "Solar Flare",
+  "mode": "dark",
+  "seeds": {
+    "background": "#151014",
+    "foreground": "#faf0ea",
+    "primary": "#ff7b54",
+    "primaryForeground": "#210903",
+    "codeForeground": "#ffb296",
+    "sidebar": "#110c10",
+    "card": "#20181f",
+    "homeGlow": "#ff7b5434",
+    "border": "#ffd0bd22",
+    "cardBorder": "#ffd0bd2e",
+    "link": "#ff9b76",
+    "success": "#4cd49b",
+    "warning": "#fbbf49",
+    "error": "#ff6b81"
+  },
+  "syntax": {
+    "comment": "#a38d93",
+    "punctuation": "#c2adb3",
+    "property": "#7dd3fc",
+    "deleted": "#ff6b81",
+    "inserted": "#4cd49b",
+    "tag": "#ff85a2",
+    "constant": "#fbbf49",
+    "number": "#fbbf49",
+    "string": "#86efac",
+    "attrName": "#fca5a5",
+    "builtin": "#67e8f9",
+    "operator": "#d4bfc5",
+    "variable": "#faf0ea",
+    "attrValue": "#86efac",
+    "keyword": "#d8b4fe",
+    "function": "#ff9b76",
+    "className": "#fde047",
+    "regex": "#fda4af"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/solar-flare-dark-home.svg",
+      "rendering": "auto",
+      "opacity": 0.92
+    }
+  }
+}

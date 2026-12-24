@@ -1,7 +1,7 @@
 /* Guided desktop access in a dedicated native Settings page. */
 (() => {
  'use strict';
- const VERSION = '1.5.13';
+ const VERSION = '1.5.14';
  if (globalThis.__AGComputerUse?.version === VERSION) return;
  globalThis.__AGComputerUse?.destroy();
  const i18n = globalThis.__AGPAI18n;
@@ -359,6 +359,7 @@
  }
  const style = node('style', {id: 'agpa-computer-use-styles', text: `
   .agpa-cu-panel,.agpa-cu-content{display:flex;flex-direction:column;gap:18px;color:var(--foreground,#0a0a0c);font-family:var(--agpa-settings-font,inherit)}
+  .agpa-cu-panel :is(button,input,select,textarea){font-family:inherit}
   [data-agpa-computer-page] .agpa-settings-page-inner{gap:8px}
   .agpa-cu-panel p{margin:0;line-height:var(--agpa-row-desc-lh,1.45)}
   .agpa-cu-summary,.agpa-cu-muted{color:var(--muted-foreground,#71717a);font-size:var(--agpa-row-desc-size,12.25px)}
@@ -388,7 +389,7 @@
   .agpa-cu-scope-option input{position:absolute;opacity:0;width:1px;height:1px}
   .agpa-cu-scope-option svg,.agpa-cu-advanced summary svg{flex-shrink:0}
   .agpa-cu-selected{box-sizing:border-box;width:100%;display:flex;flex-direction:column;gap:10px;padding:var(--agpa-row-pad-top,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-right,calc(var(--spacing,.25rem) * 3)) var(--agpa-row-pad-bottom,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-left,calc(var(--spacing,.25rem) * 3));border:1px solid var(--border,rgba(10,10,12,.08));border-radius:var(--agpa-card-radius,var(--nux-radius-lg,12px));background:transparent}.agpa-cu-panel [hidden]{display:none!important}
-  .agpa-cu-apps{box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid var(--border,rgba(10,10,12,.12));border-radius:8px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font:12px ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
+  .agpa-cu-apps{box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid var(--border,rgba(10,10,12,.12));border-radius:8px;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font-family:inherit;font-size:12.5px;line-height:1.5;resize:vertical}
   .agpa-cu-primary{background:var(--primary,#2f75c3)!important;color:var(--primary-foreground,#fff)!important;border-radius:8px!important;font-weight:500}
   .agpa-cu-advanced{border:1px solid var(--border,rgba(10,10,12,.08));border-radius:var(--agpa-card-radius,var(--nux-radius-lg,12px));background:transparent;overflow:hidden}
   .agpa-cu-advanced summary{box-sizing:border-box;width:100%;display:flex;align-items:center;gap:8px;padding:var(--agpa-row-pad-top,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-right,calc(var(--spacing,.25rem) * 3)) var(--agpa-row-pad-bottom,calc(var(--spacing,.25rem) * 2)) var(--agpa-row-pad-left,calc(var(--spacing,.25rem) * 3));cursor:pointer;list-style:none;font-size:var(--agpa-row-title-size,14px);font-weight:var(--agpa-row-title-weight,400);color:var(--foreground,#0a0a0c)}

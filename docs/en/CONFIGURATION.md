@@ -27,13 +27,20 @@ For installation instructions, see the [main README](../../README.en.md), [macOS
   <img src="../images/settings-plugin.png" width="760" alt="Settings → Plugin overview page" />
 </p>
 
-- **Plugin updates**: Controls automatic checks and installation, manual checks, **One-click hot reload** (preserves open Gemini windows and state), and the **Enable plugin** master switch.
+- **Plugin updates**: Controls automatic checks and installation, manual checks, localized release notes matching the active UI language, **One-click hot reload** (preserves open Gemini windows and state), and the **Enable plugin** master switch. When an update modifies Electron main-process controllers, it guides you to fully quit and reopen via the customized launcher. Tap the version card 8 times to unlock **Dev Mode** for unreviewed experimental features.
 - **Gemini Fusion (Experimental)**: Marked experimental because Gemini web DOM changes can require follow-up fixes:
   - **Enable Gemini Fusion**: Mounts **Gemini chats** and **Gemini Agent** (auto-detected by account eligibility) in the left sidebar.
   - **Pre-warm Gemini in background**: Enabled by default. Warms up the embedded page after launch to cut initial load latency.
   - **Sidebar Gemini chats**: Unbounded dynamic loading by default, or cap to the latest 5/10/20/30 items, or disable. Caches the latest 50 titles and links locally with `0o600` permissions for instant display, with drag-to-resize height, infinite scroll, safe manual/background refresh, and right-click pin, rename, and delete.
   - **Match Gemini workspace style**: Enabled by default. Uses split-pane fusion (keeps the left sidebar and top button, hides duplicate embedded sidebars and download banners) and mirrors the client's light/dark theme live.
-  - **Google Flow 2K image generation**: Registers the local `antigravity-plugin-google-flow` MCP server and skill to reuse your web Google Flow quota for 2K image generation saved directly to disk.
+
+### Google Flow (Settings → Google Flow)
+
+- Standalone settings page with independent toggles for **Image**, **Video**, and **Music** generation and live session status. Enabling any modality registers the local `antigravity-plugin-google-flow` MCP server and skill, reusing your shared web session for 2K image/reference editing, start/end-frame video generation, and direct `www.flowmusic.app` (Lyria 4) music generation—with credit-approval confirmation, isolated hidden/muted dual slots, and a persistent asset version ledger.
+
+### Environment Setup (Settings → Environment Setup)
+
+- Cross-platform one-click dependency detection and installation, including a mutually exclusive selector between Playwright Bridge and Remote Debugging. See [ENVIRONMENT_SETUP.md](ENVIRONMENT_SETUP.md).
 - **UI enhancements**: Styling polish for the right-side extension workspace, global accent color syncing to native `var(--primary)` across light/dark modes, and subtle animated borders.
 - **Power saving**:
   - **Battery power-saving mode**: Enabled by default. Detects battery power via native OS APIs (macOS `pmset` / Linux `power_supply` / Windows `PowerStatus`) and automatically:
@@ -48,7 +55,7 @@ For installation instructions, see the [main README](../../README.en.md), [macOS
 ### Desktop Pet (Settings → Desktop Pet)
 
 - **Enable desktop pet**: Enabled by default. On first enable when the native binary is not installed yet, a guided install dialog opens after launch; you can also click **Install/Repair binary** or **Pet** at any time on this page.
-- **Appearance & power**: Icon dropdowns to switch between all four forms (**Prism / Gemini Spark / Ferro / Mobius**) and power modes (**Follow system / AC 3D / Battery 2D pixel**).
+- **Appearance & power**: Icon dropdowns to switch between all four 3D forms (**Prism / Gemini Spark / Ferro / Mobius**) and power modes (**Follow system / AC 3D / Battery 2D pixel**); in standalone Gemini view, only AC-powered Prism rotates its camera angle. Unlocking **Dev Mode** additionally exposes unreviewed experimental 2D sprite pets and custom `<configDir>/pet-custom/<petId>/atlas.png` overrides.
 - **Interaction**: When an approval, completion, or error bubble is showing, **single-click the pet** to jump straight to that main window and clear the alert. **Double-click** at any time to focus Antigravity and jump to the active session. Right-drag to rotate; right-click menu switches form, camera angle, size, and mode.
 
 ### Application Startup (Settings → Application → Startup)

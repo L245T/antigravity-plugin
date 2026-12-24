@@ -1227,6 +1227,75 @@ void main() {
 }
 )GLSL";
 
+// --- 2D Chibi Anime Sprite Pet Renderer ---
+inline constexpr const char* GLES_FS_SPRITE2D = R"GLSL(#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform vec4 s0; // (time, aspect, pet_center_ndc_y, alpha_scale)
+uniform vec4 s1; // (cell_col, cell_row, grid_cols, grid_rows)
+uniform vec4 s2; // (scale_x, scale_y, tilt_rad, offset_y_ndc)
+uniform vec4 s3; // (offset_x_ndc, flip_x, dark, glow_intensity)
+uniform vec4 s4; // (tint_r, tint_g, tint_b, tint_mix)
+uniform sampler2D uSpriteTex;
+
+void main() {
+  float time = s0.x;
+  float aspect = max(0.2, s0.y);
+  float centerY = s0.z;
+  float alphaScale = clamp(s0.w, 0.0, 1.0);
+  if (alphaScale < 0.004) discard;
+
+  vec2 p = vUv;
+  vec2 q = vec2((p.x - s3.x) * aspect, p.y - centerY - s2.w);
+
+  float dark = s3.z;
+  float glowAmt = s3.w;
+  vec2 qh = q * vec2(1.15, 1.05);
+  float halo = exp(-dot(qh, qh) * 5.2) * (dark * 0.14 + glowAmt * 0.24) * alphaScale;
+  vec3 haloCol = mix(vec3(0.55, 0.72, 1.0), s4.rgb, clamp(s4.a * 0.75 + glowAmt * 0.45, 0.0, 1.0));
+
+  float anchorY = -0.56;
+  vec2 rel = q - vec2(0.0, anchorY);
+  float cs = cos(-s2.z);
+  float sn = sin(-s2.z);
+  rel = vec2(rel.x * cs - rel.y * sn, rel.x * sn + rel.y * cs);
+  rel.x /= max(0.15, s2.x);
+  rel.y /= max(0.15, s2.y);
+  vec2 qx = rel + vec2(0.0, anchorY);
+
+  float halfExt = 0.68;
+  vec2 cellUv = qx / (halfExt * 2.0) + 0.5;
+  cellUv.y = 1.0 - cellUv.y;
+  if (s3.y > 0.5) cellUv.x = 1.0 - cellUv.x;
+
+  vec4 texCol = vec4(0.0);
+  if (cellUv.x > 0.002 && cellUv.x < 0.998 && cellUv.y > 0.002 && cellUv.y < 0.998) {
+    float cols = max(1.0, s1.z);
+    float rows = max(1.0, s1.w);
+    vec2 inset = clamp(cellUv, vec2(0.008), vec2(0.992));
+    vec2 atlasUv = vec2((s1.x + inset.x) / cols, (s1.y + inset.y) / rows);
+    texCol = texture(uSpriteTex, atlasUv);
+  }
+
+  float spriteA = clamp(texCol.a * alphaScale, 0.0, 1.0);
+  vec3 spriteRgb = texCol.rgb;
+  if (spriteA > 0.004) {
+    float tintMix = clamp(s4.a * 0.22, 0.0, 0.25);
+    spriteRgb = mix(spriteRgb, spriteRgb * 0.72 + s4.rgb * 0.42, tintMix);
+    if (glowAmt > 0.3) {
+      float sweep = exp(-pow((cellUv.x + cellUv.y - fract(time * 0.85) * 2.4 + 0.35), 2.0) * 14.0);
+      spriteRgb = clamp(spriteRgb + vec3(0.18, 0.20, 0.24) * sweep * glowAmt, 0.0, 1.0);
+    }
+  }
+
+  float outA = clamp(spriteA + halo * (1.0 - spriteA), 0.0, 1.0);
+  if (outA < 0.004) discard;
+  vec3 premul = spriteRgb * spriteA + haloCol * halo * (1.0 - spriteA);
+  fragColor = vec4(min(premul, vec3(outA)), outA);
+}
+)GLSL";
+
 inline constexpr const char* GLES_VS_BUBBLE = R"GLSL(#version 300 es
 precision mediump float;
 uniform vec4 uRect;

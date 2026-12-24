@@ -46,7 +46,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -A
 - **设置 → 外观**：应用与托盘图标模式；8 语种界面语言（跟随系统、English、简体中文、繁體中文、日本語、한국어、Español、Français、Deutsch）、Agent 规划语言同步（兼容 CRLF）与展开思考时抗限流按段翻译；首页本地用量卡与原生上下文指示器接管。
 - **设置 → 插件**：插件更新、一键热重载与总开关；Gemini 融合（带实验提示与后台预热）；界面增强；**省电设置**（离电毛玻璃降级、2.2Hz 步进点阵与省略号、轮询降频）；原版兼容与修复开关。
 - **设置 → 桌面宠物**：独立 C++20 + D3D11 + DirectComposition 原生桌宠（支持 WARP 软件回退与高 DPI 自适应），通过下拉菜单切换四宠形态与供电模式；默认开启，未安装时启动后弹窗引导。
-- **设置 → 电脑操作**：按需拉取经校验的 Cua Driver `0.77.0` 并配置访问范围，详见 [docs/COMPUTER_USE.md](../docs/COMPUTER_USE.md)。
+- **设置 → 电脑操作**：按需拉取经校验的 Cua Driver `0.85.0` 并配置访问范围，详见 [docs/COMPUTER_USE.md](../docs/COMPUTER_USE.md)。
 - **设置 → 快捷键**：自定义视图切换快捷键（默认 `Ctrl+Alt+G`），支持重设或禁用。
 
 ## 原生窗口与托盘图标

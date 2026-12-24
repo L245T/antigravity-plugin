@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="g1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#818cf8" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#818cf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g3" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#fbbf24" stop-opacity="0"/>
+    </radialGradient>
+    <style>
+      .twinkle { animation: agpaTwinkle 6.5s ease-in-out infinite alternate; }
+      .t1 { animation-delay: -2.1s; }
+      .t2 { animation-delay: -4.2s; }
+      @keyframes agpaTwinkle {
+        0% { opacity: 0.55; }
+        100% { opacity: 1; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .twinkle { animation: none; }
+      }
+    </style>
+  </defs>
+  <rect width="1600" height="900" fill="#f4f8ff"/>
+  <ellipse cx="260" cy="200" rx="440" ry="260" fill="url(#g1)" opacity="0.22"/>
+  <ellipse cx="1340" cy="220" rx="460" ry="280" fill="url(#g2)" opacity="0.22"/>
+  <ellipse cx="800" cy="140" rx="520" ry="220" fill="url(#g3)" opacity="0.15839999999999999"/>
+  
+    <path d="M 1340 120 A 56 56 0 1 0 1396 200 A 44 44 0 1 1 1340 120 Z" fill="#fbbf24" opacity="0.28900000000000003"/>
+    <circle class="twinkle t0" cx="240" cy="210" r="18" fill="url(#g3)" opacity="0.40800000000000003"/>
+    <circle class="twinkle t1" cx="1220" cy="310" r="14" fill="url(#g1)" opacity="0.37400000000000005"/>
+    <circle class="twinkle t2" cx="350" cy="340" r="10" fill="#38bdf8" opacity="0.272"/>
+    <circle class="twinkle t0" cx="1430" cy="330" r="12" fill="#818cf8" opacity="0.255"/>
+</svg>

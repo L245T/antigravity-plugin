@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="g1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f472b6" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#f472b6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fb7185" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#fb7185" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g3" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f9a8d4" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#f9a8d4" stop-opacity="0"/>
+    </radialGradient>
+    <style>
+      .twinkle { animation: agpaTwinkle 6.5s ease-in-out infinite alternate; }
+      .t1 { animation-delay: -2.1s; }
+      .t2 { animation-delay: -4.2s; }
+      @keyframes agpaTwinkle {
+        0% { opacity: 0.55; }
+        100% { opacity: 1; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .twinkle { animation: none; }
+      }
+    </style>
+  </defs>
+  <rect width="1600" height="900" fill="#1b141a"/>
+  <ellipse cx="260" cy="200" rx="440" ry="260" fill="url(#g1)" opacity="0.14"/>
+  <ellipse cx="1340" cy="220" rx="460" ry="280" fill="url(#g2)" opacity="0.14"/>
+  <ellipse cx="800" cy="140" rx="520" ry="220" fill="url(#g3)" opacity="0.1008"/>
+  <path class="twinkle t0" d="M 0 -16 C 13.6 -9.6 13.6 9.6 0 16 C -13.6 9.6 -13.6 -9.6 0 -16 Z" fill="#f472b6" opacity="0.22" transform="translate(190 160) rotate(-24)"/>
+    <path class="twinkle t1" d="M 0 -12 C 10.2 -7.199999999999999 10.2 7.199999999999999 0 12 C -10.2 7.199999999999999 -10.2 -7.199999999999999 0 -12 Z" fill="#fb7185" opacity="0.22" transform="translate(310 270) rotate(32)"/>
+    <path class="twinkle t2" d="M 0 -18 C 15.299999999999999 -10.799999999999999 15.299999999999999 10.799999999999999 0 18 C -15.299999999999999 10.799999999999999 -15.299999999999999 -10.799999999999999 0 -18 Z" fill="#f472b6" opacity="0.22" transform="translate(1320 150) rotate(18)"/>
+    <path class="twinkle t0" d="M 0 -13 C 11.049999999999999 -7.8 11.049999999999999 7.8 0 13 C -11.049999999999999 7.8 -11.049999999999999 -7.8 0 -13 Z" fill="#f9a8d4" opacity="0.22" transform="translate(1420 290) rotate(-38)"/>
+    <path class="twinkle t1" d="M 0 -11 C 9.35 -6.6 9.35 6.6 0 11 C -9.35 6.6 -9.35 -6.6 0 -11 Z" fill="#fb7185" opacity="0.22" transform="translate(1220 340) rotate(44)"/>
+    <path class="twinkle t2" d="M 0 -14 C 11.9 -8.4 11.9 8.4 0 14 C -11.9 8.4 -11.9 -8.4 0 -14 Z" fill="#f9a8d4" opacity="0.22" transform="translate(240 380) rotate(-12)"/>
+    <path class="twinkle t0" d="M 0 -12 C 10.2 -7.199999999999999 10.2 7.199999999999999 0 12 C -10.2 7.199999999999999 -10.2 -7.199999999999999 0 -12 Z" fill="#f472b6" opacity="0.22" transform="translate(980 140) rotate(26)"/>
+    <path class="twinkle t1" d="M 0 -10 C 8.5 -6 8.5 6 0 10 C -8.5 6 -8.5 -6 0 -10 Z" fill="#fb7185" opacity="0.22" transform="translate(620 170) rotate(-30)"/>
+</svg>

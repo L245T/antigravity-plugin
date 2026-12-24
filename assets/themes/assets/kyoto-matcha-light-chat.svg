@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="g1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#65a30d" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#65a30d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#16a34a" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#16a34a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g3" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ca8a04" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#ca8a04" stop-opacity="0"/>
+    </radialGradient>
+    <style>
+      .twinkle { animation: agpaTwinkle 6.5s ease-in-out infinite alternate; }
+      .t1 { animation-delay: -2.1s; }
+      .t2 { animation-delay: -4.2s; }
+      @keyframes agpaTwinkle {
+        0% { opacity: 0.55; }
+        100% { opacity: 1; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .twinkle { animation: none; }
+      }
+    </style>
+  </defs>
+  <rect width="1600" height="900" fill="#f5f9f2"/>
+  <ellipse cx="260" cy="200" rx="440" ry="260" fill="url(#g1)" opacity="0.11"/>
+  <ellipse cx="1340" cy="220" rx="460" ry="280" fill="url(#g2)" opacity="0.11"/>
+  <ellipse cx="800" cy="140" rx="520" ry="220" fill="url(#g3)" opacity="0.07919999999999999"/>
+  
+    <g fill="#65a30d" opacity="0.08800000000000001">
+      <path d="M 110 0 L 122 0 L 122 460 L 110 460 Z" opacity="0.35"/>
+      <path d="M 122 140 Q 195 110 230 148 Q 175 168 122 150 Z"/>
+      <path d="M 110 240 Q 45 210 18 248 Q 68 265 110 248 Z"/>
+      <path d="M 1465 0 L 1478 0 L 1478 440 L 1465 440 Z" opacity="0.35"/>
+      <path d="M 1465 160 Q 1390 125 1350 166 Q 1410 188 1465 170 Z"/>
+      <path d="M 1478 270 Q 1545 240 1575 278 Q 1525 294 1478 278 Z"/>
+    </g>
+    <circle cx="800" cy="180" r="220" fill="none" stroke="#16a34a" stroke-width="1.2" opacity="0.055999999999999994"/>
+</svg>

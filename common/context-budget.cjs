@@ -1,9 +1,12 @@
 'use strict';
 
 const conversationCache = new Map();
+const conversationLastSavedAt = new Map();
 const learnedLimitsMemory = new Map();
 const LEARNED_LIMITS_STORAGE_KEY = 'agpa_context_model_limits_v1';
 const MAX_LEARNED_LIMIT_ENTRIES = 64;
+const MAX_STORED_CONVERSATIONS = 120;
+const SAVE_THROTTLE_MS = 1500;
 
 function getStorage(doc) {
   try {
@@ -15,13 +18,48 @@ function getStorage(doc) {
   return null;
 }
 
-function saveConversationState(convKey, data, storage) {
+function pruneStoredConversations(store) {
+  if (!store || typeof store.length !== 'number' || typeof store.key !== 'function') return;
+  const entries = [];
+  for (let i = 0; i < store.length; i++) {
+    const k = store.key(i);
+    if (!k || !k.startsWith('agpa_context_budget_')) continue;
+    let updatedAt = 0;
+    try {
+      const raw = store.getItem(k);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Number.isFinite(parsed?.updatedAt)) updatedAt = parsed.updatedAt;
+      }
+    } catch {}
+    entries.push({ key: k, updatedAt });
+  }
+  if (entries.length <= MAX_STORED_CONVERSATIONS) return;
+  entries.sort((a, b) => a.updatedAt - b.updatedAt);
+  const toEvict = entries.slice(0, entries.length - MAX_STORED_CONVERSATIONS);
+  for (const item of toEvict) {
+    try {
+      store.removeItem(item.key);
+    } catch {}
+  }
+}
+
+function saveConversationState(convKey, data, storage, { throttle = false } = {}) {
   if (!convKey || !data) return false;
+  const now = Date.now();
+  if (throttle) {
+    const last = conversationLastSavedAt.get(convKey) || 0;
+    if (now - last < SAVE_THROTTLE_MS) return false;
+  }
   try {
     const store = storage !== undefined ? storage : getStorage();
     if (store && typeof store.setItem === 'function') {
       const key = 'agpa_context_budget_' + convKey;
       store.setItem(key, JSON.stringify(data));
+      conversationLastSavedAt.set(convKey, now);
+      if (typeof store.length === 'number' && store.length > MAX_STORED_CONVERSATIONS + 10) {
+        pruneStoredConversations(store);
+      }
       return true;
     }
   } catch {}
@@ -165,6 +203,7 @@ function hydrateFromTranscript(convKey, data, storage) {
   entry.pendingCodeChars = data.pendingCodeChars || 0;
   entry.pendingTurns = data.pendingTurns || 0;
   entry.transcriptChars = data.maxChars || entry.maxChars || 0;
+  entry.transcriptCodeChars = data.maxCodeChars || entry.maxCodeChars || 0;
   entry.transcriptTurns = data.maxTurns || entry.maxTurns || 0;
   if (Array.isArray(data.compactions)) {
     entry.compactions = data.compactions;
@@ -2202,11 +2241,15 @@ function extractConversationStats(doc = document, storage = undefined) {
   let chars, codeChars;
   if (entry.apiTokens && entry.apiTokens > 0) {
     const transcriptChars = entry.transcriptChars || entry.maxChars || 0;
+    const transcriptCodeChars =
+      typeof entry.transcriptCodeChars === 'number'
+        ? entry.transcriptCodeChars
+        : entry.maxCodeChars || 0;
     const unrecordedTurns = Math.max(0, navTurns - (entry.transcriptTurns || 0));
     const unrecordedChars = unrecordedTurns > 0 ? Math.max(0, currentChars - transcriptChars) : 0;
     const pendingChars = Math.max(entry.pendingChars || 0, unrecordedChars) + composerText.length;
     chars = transcriptChars + pendingChars;
-    codeChars = (entry.maxCodeChars || 0) + (entry.pendingCodeChars || 0);
+    codeChars = transcriptCodeChars + (entry.pendingCodeChars || 0);
   } else {
     chars = Math.max(blockSum, currentChars, entry.maxChars);
     codeChars = Math.max(codeSum, entry.maxCodeChars || 0);
@@ -2263,13 +2306,17 @@ function extractConversationStats(doc = document, storage = undefined) {
       pendingCodeChars: entry.pendingCodeChars || 0,
       pendingTurns: entry.pendingTurns || 0,
       transcriptChars: entry.transcriptChars || 0,
+      transcriptCodeChars:
+        typeof entry.transcriptCodeChars === 'number'
+          ? entry.transcriptCodeChars
+          : entry.maxCodeChars || 0,
       transcriptTurns: entry.transcriptTurns || 0,
       compactions: entry.compactions || [],
       compactionHydrated: Boolean(entry.compactionHydrated),
       ceiling,
       modelName,
       updatedAt: Date.now()
-    }, store);
+    }, store, { throttle: true });
   }
 
   const estimateFn = typeof estimateTokens === 'function' ? estimateTokens : (this?.estimateTokens || estimateTokens);

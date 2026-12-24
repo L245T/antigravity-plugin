@@ -5,6 +5,7 @@
     .agpa-app-switch:focus-visible,.agpa-gemini-tool:focus-visible {outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
     .agpa-gemini {position:fixed;box-sizing:border-box;inset:var(--agpa-titlebar-height,35px) 0 0;width:100vw;height:calc(100vh - var(--agpa-titlebar-height,35px));max-width:none;max-height:none;margin:0;padding:0;border:0;z-index:9000;background:var(--background,#111);color:var(--foreground,#eee);overflow:hidden;outline:none;font-family:inherit;font-size:13px}
     .agpa-gemini[data-agpa-docked] {left:var(--agpa-gemini-left,0px);width:calc(100vw - var(--agpa-gemini-left,0px));z-index:38}
+    .agpa-gemini[data-agpa-overlay-paused="true"] {visibility:hidden!important;pointer-events:none!important}
     .agpa-gemini[data-agpa-docked][data-agpa-has-left] {border-left:1px solid var(--border,rgba(10,10,12,.08))}
     .agpa-gemini[open] {display:flex;flex-direction:column}
     .agpa-gemini:not([open]) {display:flex!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;z-index:-1!important}
@@ -27,8 +28,8 @@
     [data-agpa-gemini-view] {flex:1;min-height:0;width:100%}
     html[data-agpa-wcv-visible="true"],
     html[data-agpa-wcv-visible="true"] body,
-    .agpa-gemini:has([data-agpa-gemini-view]) {background:transparent!important}
-    html[data-agpa-wcv-visible="true"] body > :not(.agpa-gemini):not(#agpa-google-glow-layer):not([data-radix-popper-content-wrapper]):not([data-radix-portal]):not([role="menu"]):not([role="dialog"]):not([role="tooltip"]):not(.agpa-gemini-ctx-menu):not(.agpa-ctx-menu) {clip-path:polygon(0 0,100% 0,100% var(--agpa-hole-top,0px),var(--agpa-hole-left,0px) var(--agpa-hole-top,0px),var(--agpa-hole-left,0px) 100%,0 100%)!important}
+    html[data-agpa-wcv-visible="true"] .agpa-gemini:has([data-agpa-gemini-view]) {background:transparent!important}
+    html[data-agpa-wcv-visible="true"] body > :not(.agpa-gemini):not(#agpa-google-glow-layer):not([data-radix-popper-content-wrapper]):not([data-radix-portal]):not([data-base-ui-portal]):not([data-overlay-container]):not([data-browser-occluder]):not(dialog[open]):not([data-agpa-usage-menu]):not([role="menu"]):not([role="dialog"]):not([role="tooltip"]):not(.agpa-gemini-ctx-menu):not(.agpa-ctx-menu) {clip-path:polygon(0 0,100% 0,100% var(--agpa-hole-top,0px),var(--agpa-hole-left,0px) var(--agpa-hole-top,0px),var(--agpa-hole-left,0px) 100%,0 100%)!important}
     .agpa-gemini-recovery {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;height:100%;background:var(--background,#111)}
     .agpa-gemini-recovery .agpa-gemini-state {display:block;flex:none}
     .agpa-gemini-recovery .agpa-gemini-tool {width:auto;padding:0 12px;font-size:13px;border:1px solid var(--border,#444)}

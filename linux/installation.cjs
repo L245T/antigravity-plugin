@@ -11,7 +11,17 @@ function parseDesktop(text) {
     if (active) { const m = /^(Type|Name|Exec|Icon|Hidden)=(.*)$/.exec(line); if (m) { if (Object.hasOwn(data, m[1])) return null; data[m[1]] = m[2]; } }
   }
   if (data.Type !== 'Application' || data.Hidden === 'true' || !data.Exec) return null;
-  const match = /^(?:"((?:\\.|[^"\\])*)"|([^\s"]+))(?:\s|$)/.exec(data.Exec);
+  // Support Snap wrapper syntax: Exec=env BAMF_DESKTOP_FILE_HINT=... /snap/bin/antigravity %U
+  let execRest = data.Exec.trim();
+  const envPrefix = /^(?:\/usr\/bin\/)?env\s+/.exec(execRest);
+  if (envPrefix) {
+    let cursor = execRest.slice(envPrefix[0].length);
+    while (/^[A-Za-z_][A-Za-z0-9_]*=(?:"(?:\\.|[^"\\])*"|[^\s]+)\s+/.test(cursor)) {
+      cursor = cursor.replace(/^[A-Za-z_][A-Za-z0-9_]*=(?:"(?:\\.|[^"\\])*"|[^\s]+)\s+/, '');
+    }
+    execRest = cursor;
+  }
+  const match = /^(?:"((?:\\.|[^"\\])*)"|([^\s"]+))(?:\s|$)/.exec(execRest);
   if (!match) return null;
   const executable = (match[1] ?? match[2]).replace(/\\([\\"`$ ])/g, '$1').replace(/%%/g, '%');
   if (!path.isAbsolute(executable) || /[\r\n\0]/.test(executable) || /%[A-Za-z]/.test(executable)) return null;
@@ -31,7 +41,7 @@ async function appImageWithoutDebugging(profileDir, procDir = '/proc') {
     const processDir = path.join(procDir, pid);
     if ((await fs.stat(processDir)).uid !== process.getuid()) return null;
     const executable = await fs.readlink(path.join(processDir, 'exe'));
-    if (!/\/\.mount_[^/]+\/antigravity$/.test(executable)) return null;
+    if (!/\/\.mount_[^/]+\/antigravity$/.test(executable) && !/^\/snap\/antigravity\/.*\/antigravity$/.test(executable)) return null;
     const argv = (await fs.readFile(path.join(processDir, 'cmdline'), 'utf8')).split('\0');
     if (argv[0] !== executable || argv.some(arg => /^--(?:type|remote-debugging-port)(?:=|$)/.test(arg))) return null;
     // The updater may have finished or a different process may now own the profile.
@@ -53,13 +63,27 @@ async function appImage(file) {
     return {executable: file, real: await fs.realpath(file)};
   } catch { return null; } finally { await handle?.close(); }
 }
-async function readDesktop(file) {
+async function snapExecutable(file) {
+  try {
+    if (!path.isAbsolute(file)) return null;
+    if (file !== '/snap/bin/antigravity' && !/^\/snap\/antigravity\/(?:current|\d+)\/.+antigravity$/i.test(file)) return null;
+    const stat = await fs.stat(file);
+    if (!stat.isFile() || !(stat.mode & 0o111)) return null;
+    const resolved = await fs.realpath(file);
+    // /snap/bin/<app> is a symlink to /usr/bin/snap; preserve the snap wrapper path as identity
+    // so it never collapses to /usr/bin/snap and collides with unrelated snaps.
+    const real = resolved === '/usr/bin/snap' || resolved === '/usr/bin/snapd' ? path.resolve(file) : resolved;
+    return {executable: file, real, kind: 'snap'};
+  } catch { return null; }
+}
+async function readDesktop(file, {allowSnap = false} = {}) {
   try { const stat = await fs.lstat(file); if (!stat.isFile() || stat.size > 131072) return null;
     const text = await fs.readFile(file, 'utf8'), entry = parseDesktop(text);
     // A hidden window-association alias is not the user's launch entry.
     if (text.split(/\r?\n/).includes(IDENTITY_MARKER)) return null;
     if (!entry || !/antigravity/i.test((entry.Name || '') + ' ' + path.basename(entry.executable))) return null;
-    const image = await appImage(entry.executable); return image ? {...image, text, entry, source: file} : null;
+    const image = await appImage(entry.executable) || (allowSnap ? await snapExecutable(entry.executable) : null);
+    return image ? {...image, text, entry, source: file} : null;
   } catch { return null; }
 }
 async function names(directory, pattern) {
@@ -103,6 +127,30 @@ async function discover({home = os.homedir(), env = process.env} = {}) {
     }
   }
   if (images.size > 1) throw failure('ambiguous');
+  if (!images.size && !selected) {
+    // Fallback: detect Ubuntu Snap installation (/snap/bin/antigravity + snapd desktop entry)
+    const snapDesktopDirs = [userApps, ...((env.XDG_DATA_DIRS || '/usr/local/share:/usr/share:/var/lib/snapd/desktop').split(':').filter(p => path.isAbsolute(p)).map(p => path.join(p, 'applications'))), '/var/lib/snapd/desktop/applications'];
+    for (const directory of [...new Set(snapDesktopDirs)]) {
+      for (const file of await names(directory, /\.desktop$/i)) {
+        const entry = await readDesktop(file, {allowSnap: true});
+        if (entry && entry.kind === 'snap') {
+          const target = path.join(userApps, path.basename(file));
+          if (directory !== userApps && await fs.lstat(target).then(() => true, e => { if (e.code === 'ENOENT') return false; throw e; })) continue;
+          return {...entry, desktopFile: target, generated: directory !== userApps};
+        }
+      }
+    }
+    const snapBin = await snapExecutable(env.AGPA_SNAP_BIN || '/snap/bin/antigravity');
+    if (snapBin) {
+      const desktopFile = path.join(userApps, 'antigravity-snap.desktop');
+      const existing = await readDesktop(desktopFile, {allowSnap: true});
+      if (existing && existing.real === snapBin.real) return {...existing, desktopFile, generated: false};
+      if (await fs.lstat(desktopFile).then(() => true, e => { if (e.code === 'ENOENT') return false; throw e; })) throw failure('conflicting_launcher');
+      const quoted = '"' + snapBin.executable + '"';
+      const text = `[Desktop Entry]\nType=Application\nName=Antigravity\nExec=${quoted}\nIcon=antigravity\nTerminal=false\nStartupWMClass=Antigravity\n`;
+      return {...snapBin, text, entry: parseDesktop(text), desktopFile, generated: true};
+    }
+  }
   if (!images.size) throw failure('missing');
   const image = images.values().next().value;
   const desktopFile = path.join(userApps, 'antigravity-appimage.desktop');
@@ -111,4 +159,4 @@ async function discover({home = os.homedir(), env = process.env} = {}) {
   const text = `[Desktop Entry]\nType=Application\nName=Antigravity\nExec=${quoted}\nIcon=antigravity\nTerminal=false\nStartupWMClass=Antigravity\n`;
   return {...image, text, entry: parseDesktop(text), desktopFile, generated: true};
 }
-module.exports = {discover, parseDesktop, appImage, debuggingExec, appImageWithoutDebugging, IDENTITY_MARKER};
+module.exports = {discover, parseDesktop, appImage, snapExecutable, debuggingExec, appImageWithoutDebugging, IDENTITY_MARKER};

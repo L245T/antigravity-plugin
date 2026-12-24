@@ -1,0 +1,53 @@
+{
+  "id": "shiba-sunny-dark",
+  "label": "Shiba Sunny",
+  "mode": "dark",
+  "seeds": {
+    "background": "#1b1612",
+    "foreground": "#faf2e8",
+    "primary": "#f2a65a",
+    "primaryForeground": "#241203",
+    "codeForeground": "#ffd099",
+    "sidebar": "#15110e",
+    "card": "#261f19",
+    "homeGlow": "#f2a65a34",
+    "border": "#f5d7b824",
+    "cardBorder": "#f5d7b834",
+    "link": "#f7bc78",
+    "success": "#6ad496",
+    "warning": "#f8c958",
+    "error": "#f77676"
+  },
+  "syntax": {
+    "comment": "#a39282",
+    "punctuation": "#bfaead",
+    "property": "#7fc9eb",
+    "deleted": "#f77676",
+    "inserted": "#6ad496",
+    "tag": "#f58888",
+    "constant": "#f8c958",
+    "number": "#f8c958",
+    "string": "#93d89b",
+    "attrName": "#cfb3f7",
+    "builtin": "#78d0cc",
+    "operator": "#d4c3b3",
+    "variable": "#faf2e8",
+    "attrValue": "#93d89b",
+    "keyword": "#d8a8f5",
+    "function": "#f2a65a",
+    "className": "#fcdb82",
+    "regex": "#f79c7b"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/shiba-sunny-dark-home.svg",
+      "rendering": "auto",
+      "opacity": 0.92
+    },
+    "chat": {
+      "src": "assets/shiba-sunny-dark-chat.svg",
+      "rendering": "auto",
+      "opacity": 0.52
+    }
+  }
+}

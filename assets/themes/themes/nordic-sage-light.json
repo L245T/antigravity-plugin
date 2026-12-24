@@ -1,0 +1,41 @@
+{
+  "id": "nordic-sage-light",
+  "label": "Nordic Sage",
+  "mode": "light",
+  "seeds": {
+    "background": "#f3f7f5",
+    "foreground": "#182623",
+    "primary": "#226e55",
+    "primaryForeground": "#ffffff",
+    "codeForeground": "#1b5c47",
+    "sidebar": "#e8efec",
+    "card": "#ffffff",
+    "homeGlow": "#226e5520",
+    "border": "#18262318",
+    "cardBorder": "#18262324",
+    "link": "#1b6373",
+    "success": "#226e55",
+    "warning": "#8f5906",
+    "error": "#b82e3b"
+  },
+  "syntax": {
+    "comment": "#566b66",
+    "punctuation": "#475c57",
+    "property": "#1b6373",
+    "deleted": "#b82e3b",
+    "inserted": "#226e55",
+    "tag": "#a82d57",
+    "constant": "#8f5906",
+    "number": "#8f5906",
+    "string": "#226e55",
+    "attrName": "#4154a3",
+    "builtin": "#176963",
+    "operator": "#3a4d48",
+    "variable": "#182623",
+    "attrValue": "#226e55",
+    "keyword": "#6343a3",
+    "function": "#1b6373",
+    "className": "#854d0e",
+    "regex": "#a84422"
+  }
+}

@@ -492,7 +492,6 @@ test("Plugin settings tab groups updates, Gemini, extensions, and fixes while St
         [
           "data-agpa-plugin-updates",
           "data-agpa-gemini-settings",
-          "data-agpa-extensions-settings",
           "data-agpa-battery-power-setting",
           "data-agpa-compatibility-settings",
         ].find((attr) => el.hasAttribute(attr)),
@@ -501,7 +500,6 @@ test("Plugin settings tab groups updates, Gemini, extensions, and fixes while St
   expect(cardOrder).toEqual([
     "data-agpa-plugin-updates",
     "data-agpa-gemini-settings",
-    "data-agpa-extensions-settings",
     "data-agpa-battery-power-setting",
     "data-agpa-compatibility-settings",
   ]);
@@ -535,9 +533,6 @@ test("Plugin settings tab groups updates, Gemini, extensions, and fixes while St
   );
   expect(limitCalls).toEqual([0, -1]);
   await expect(
-    pluginPage.locator("[data-agpa-flow-image-enabled]"),
-  ).toBeVisible();
-  await expect(
     pluginPage.locator("[data-agpa-battery-power-save]"),
   ).toBeVisible();
   await expect(
@@ -556,6 +551,16 @@ test("Plugin settings tab groups updates, Gemini, extensions, and fixes while St
   await expect(fixDescs.first()).toContainText("3)");
   await expect(fixDescs.first()).toContainText("4)");
   await expect(fixDescs.first()).toContainText("sending a message");
+
+  // 4. Google Flow now lives on its own dedicated sidebar page with modality toggles
+  const flowNav = page.locator("[data-agpa-plugin-nav=flow]");
+  await expect(flowNav).toBeVisible();
+  await flowNav.click();
+  const flowPage = page.locator("[data-agpa-plugin-page=flow]");
+  await expect(flowPage).toBeVisible();
+  await expect(
+    flowPage.locator("[data-agpa-flow-image-enabled]"),
+  ).toBeVisible();
 });
 
 test("plugin settings controls and standalone pages inherit native font stack and heading metrics across platforms", async ({
@@ -864,11 +869,11 @@ test("desktop pet appearance and power mode use icon dropdown selects instead of
   });
   expect(duplicateIds).toBe(0);
 
-  // Open pet character dropdown and verify option order: Prism -> Gemini Spark -> Ferro -> Mobius
+  // Open pet character dropdown and verify visible option order (Dev Mode off hides experimental 2D pets)
   await styleTrigger.click();
   await expect(styleTrigger).toHaveAttribute("aria-expanded", "true");
   const styleOrder = await petPage
-    .locator("[role=option][data-agpa-pet-style]")
+    .locator("[role=option][data-agpa-pet-style]:not([hidden])")
     .evaluateAll((els) =>
       els.map((el) => el.getAttribute("data-agpa-pet-style")),
     );

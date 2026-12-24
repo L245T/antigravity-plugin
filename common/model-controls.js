@@ -1,7 +1,7 @@
 /* Unified model/effort controls embedded inside the native model selector panel. */
 (() => {
   "use strict";
-  const VERSION = "1.6.25";
+  const VERSION = "1.6.27";
   let powerSaveEnabled = globalThis.__AGPA_BATTERY_POWER_SAVE__ !== false;
   let powerOnBattery = globalThis.__AGPA_POWER_STATE__?.onBattery === true;
   const isBatteryPowerSave = () => powerSaveEnabled && powerOnBattery;
@@ -497,13 +497,39 @@
 
   async function closeSettingsDialog(dialog, guard) {
     if (!dialog?.isConnected) return;
+    const dialogRect = dialog.getBoundingClientRect?.();
     const closeBtn =
       dialog.querySelector(
-        'button[aria-label="Close"],button[aria-label="关闭"],button[aria-label="關閉"],[data-testid="settings-close-button"]',
+        [
+          'button[aria-label="Close"]',
+          'button[aria-label="关闭"]',
+          'button[aria-label="關閉"]',
+          'button[aria-label="閉じる"]',
+          'button[aria-label="Fermer"]',
+          'button[aria-label="Schließen"]',
+          'button[aria-label="Cerrar"]',
+          'button[aria-label="Chiudi"]',
+          'button[aria-label="닫기"]',
+          "button[data-dialog-close]",
+          '[data-testid="settings-close-button"]',
+        ].join(","),
       ) ||
       [...dialog.querySelectorAll("button")].find((btn) => {
         const txt = (btn.textContent || "").trim();
-        return txt === "×" || txt === "✕";
+        if (txt === "×" || txt === "✕" || txt === "close") {
+          return true;
+        }
+        if (txt.length > 0 || !btn.querySelector("svg")) return false;
+        const r = btn.getBoundingClientRect?.();
+        if (!r || !dialogRect || dialogRect.width <= 0) return false;
+        return (
+          r.width > 0 &&
+          r.width <= 44 &&
+          r.height > 0 &&
+          r.height <= 44 &&
+          r.top <= dialogRect.top + 80 &&
+          r.right >= dialogRect.right - 80
+        );
       });
     if (closeBtn) {
       clickBypass(closeBtn);
@@ -549,9 +575,15 @@
     const settingsBtn = document.querySelector("[data-testid=settings-button]");
     if (!settingsBtn?.isConnected) return false;
     if (document.querySelector("[role=dialog]")) return false;
-    const session = { openedDialog: false };
+    const session = { openedDialog: false, dialog: null, userAborted: false };
     settingsBridgeSession = session;
-    const guard = () => settingsBridgeSession === session && !stopped;
+    const guard = () =>
+      settingsBridgeSession === session && !stopped && !session.userAborted;
+    const onUserInterrupt = (ev) => {
+      if (ev && ev.isTrusted) session.userAborted = true;
+    };
+    window.addEventListener("keydown", onUserInterrupt, true);
+    window.addEventListener("pointerdown", onUserInterrupt, true);
     const prevActive = document.activeElement;
     document.documentElement.setAttribute("data-agpa-settings-bridge", "");
     try {
@@ -562,6 +594,7 @@
           500,
         ).catch(() => {});
       }
+      if (!guard()) return false;
       clickBypass(settingsBtn);
       session.openedDialog = true;
       let dialog = await until(
@@ -578,6 +611,8 @@
         );
       }
       if (!dialog) return false;
+      session.dialog = dialog;
+      dialog.setAttribute("data-agpa-probe-dialog", "");
       const modelsNav = await until(
         () => dialog.querySelector("[data-testid=settings-nav-item-Models]"),
         () => guard() && dialog.isConnected,
@@ -597,13 +632,23 @@
     } catch {
       return false;
     } finally {
+      window.removeEventListener("keydown", onUserInterrupt, true);
+      window.removeEventListener("pointerdown", onUserInterrupt, true);
       if (settingsBridgeSession === session) {
-        const dialog = document.querySelector("[role=dialog]");
-        if (dialog?.isConnected) await closeSettingsDialog(dialog, () => true);
+        // Only close the exact settings dialog we opened; never touch unrelated host approval dialogs.
+        const ownedDialog = session.dialog;
+        if (ownedDialog?.isConnected) {
+          ownedDialog.removeAttribute("data-agpa-probe-dialog");
+          await closeSettingsDialog(ownedDialog, () => true);
+        }
         await new Promise((resolve) => requestAnimationFrame(resolve));
         settingsBridgeSession = null;
         document.documentElement.removeAttribute("data-agpa-settings-bridge");
-        if (prevActive?.isConnected && prevActive !== document.body) {
+        if (
+          !session.userAborted &&
+          prevActive?.isConnected &&
+          prevActive !== document.body
+        ) {
           prevActive.focus?.({ preventScroll: true });
         }
       }
@@ -738,10 +783,13 @@
     ).catch(() => {});
   }
 
+  let settingsProbeFailures = 0;
+  const MAX_SETTINGS_PROBE_FAILURES = 3;
   async function probeOrchestratorSettings() {
     if (
       stopped ||
       settingsProbed ||
+      settingsProbeFailures >= MAX_SETTINGS_PROBE_FAILURES ||
       settingsBridgeSession ||
       bridgeSession ||
       panelSession?.panel?.isConnected ||
@@ -820,7 +868,9 @@
     });
     if (ok) {
       settingsProbed = true;
+      settingsProbeFailures = 0;
     } else {
+      settingsProbeFailures++;
       settingsLastFail = Date.now();
     }
     return ok;
@@ -830,6 +880,7 @@
     if (
       stopped ||
       settingsProbed ||
+      settingsProbeFailures >= MAX_SETTINGS_PROBE_FAILURES ||
       settingsBridgeSession ||
       settingsProbeTimer ||
       !document.querySelector("[data-testid=settings-button]")

@@ -6,6 +6,7 @@ OUT="$DIR/antigravity-pet-macos"
 SRCS=(
   "$DIR/Geometry.swift"
   "$DIR/Shaders.swift"
+  "$DIR/SpriteAssets.swift"
   "$DIR/State.swift"
   "$DIR/PetView.swift"
   "$DIR/main.swift"
@@ -44,19 +45,37 @@ if [[ ! -f "$METALLIB_SWIFT" ]]; then
   echo "let PRECOMPILED_METALLIB_BYTES: [UInt8] = []" > "$METALLIB_SWIFT"
 fi
 SRCS+=("$METALLIB_SWIFT")
-trap 'rm -f "$METALLIB_SWIFT" /tmp/agpet-shaders.metal /tmp/agpet-shaders.air /tmp/agpet-shaders.metallib' EXIT
+INFO_PLIST="/tmp/agpet-info.plist"
+cat > "$INFO_PLIST" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.l245t.antigravity-pet</string>
+  <key>CFBundleName</key>
+  <string>Antigravity Pet</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSSupportsAutomaticGraphicsSwitching</key>
+  <true/>
+</dict>
+</plist>
+PLIST
+PLIST_FLAGS=(-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$INFO_PLIST")
+trap 'rm -f "$METALLIB_SWIFT" "$INFO_PLIST" /tmp/agpet-shaders.metal /tmp/agpet-shaders.air /tmp/agpet-shaders.metallib' EXIT
 
 if [[ "${1:-}" == "--universal" ]]; then
   swiftc -O -whole-module-optimization -module-cache-path "$MOD_CACHE" -target arm64-apple-macosx13.0 "${SRCS[@]}" \
-    -framework AppKit -framework Metal -framework QuartzCore -framework IOKit -o "${OUT}-arm64"
+    "${PLIST_FLAGS[@]}" -framework AppKit -framework Metal -framework QuartzCore -framework IOKit -o "${OUT}-arm64"
   swiftc -O -whole-module-optimization -module-cache-path "$MOD_CACHE" -target x86_64-apple-macosx13.0 "${SRCS[@]}" \
-    -framework AppKit -framework Metal -framework QuartzCore -framework IOKit -o "${OUT}-x86_64"
+    "${PLIST_FLAGS[@]}" -framework AppKit -framework Metal -framework QuartzCore -framework IOKit -o "${OUT}-x86_64"
   lipo -create "${OUT}-arm64" "${OUT}-x86_64" -output "$OUT"
   rm -f "${OUT}-arm64" "${OUT}-x86_64"
   strip -x "$OUT"
 else
   swiftc -O -whole-module-optimization -module-cache-path "$MOD_CACHE" "${SRCS[@]}" \
-    -framework AppKit -framework Metal -framework QuartzCore -framework IOKit -o "$OUT"
+    "${PLIST_FLAGS[@]}" -framework AppKit -framework Metal -framework QuartzCore -framework IOKit -o "$OUT"
   strip -x "$OUT"
 fi
 

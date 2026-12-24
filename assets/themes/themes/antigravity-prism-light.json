@@ -1,0 +1,48 @@
+{
+  "id": "antigravity-prism-light",
+  "label": "Antigravity Prism",
+  "mode": "light",
+  "seeds": {
+    "background": "#f6f9fe",
+    "foreground": "#101a2e",
+    "primary": "#2463eb",
+    "primaryForeground": "#ffffff",
+    "codeForeground": "#1d4ed8",
+    "sidebar": "#edf3fc",
+    "card": "#ffffff",
+    "homeGlow": "#2463eb26",
+    "border": "#101a2e1a",
+    "cardBorder": "#101a2e22",
+    "link": "#1d4ed8",
+    "success": "#0d7c58",
+    "warning": "#a15c00",
+    "error": "#c82333"
+  },
+  "syntax": {
+    "comment": "#566782",
+    "punctuation": "#475569",
+    "property": "#0f5ec4",
+    "deleted": "#c82333",
+    "inserted": "#0d7c58",
+    "tag": "#be185d",
+    "constant": "#a15c00",
+    "number": "#b45309",
+    "string": "#0e7460",
+    "attrName": "#4f46e5",
+    "builtin": "#0369a1",
+    "operator": "#334155",
+    "variable": "#101a2e",
+    "attrValue": "#0e7460",
+    "keyword": "#6d28d9",
+    "function": "#1d4ed8",
+    "className": "#9a4c00",
+    "regex": "#c2410c"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/antigravity-prism-light-home.svg",
+      "rendering": "auto",
+      "opacity": 0.88
+    }
+  }
+}

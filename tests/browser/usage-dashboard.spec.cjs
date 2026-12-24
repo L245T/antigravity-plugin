@@ -243,11 +243,11 @@ test("full usage dashboard renders 3 hero cards, 53-week heatmap, model health, 
   await expect(dash.locator(".agpa-dash-kpi-grid .agpa-dash-card")).toHaveCount(
     3,
   );
-  await expect(dash.locator(".agpa-health-row")).toHaveCount(1);
-  await expect(dash).toContainText("93%");
+  // Local per-model health rows are disabled in favor of the official service API status timeline
+  await expect(dash.locator(".agpa-health-row")).toHaveCount(0);
   const statusStrip = dash.locator("[data-agpa-provider-status]");
   await expect(statusStrip).toBeVisible();
-  await expect(statusStrip.locator(".agpa-status-pill")).toHaveCount(3);
+  await expect(statusStrip.locator(".agpa-status-tl-row")).toHaveCount(3);
   await expect(statusStrip).toContainText("Google Gemini / Vertex");
   await expect(statusStrip).toContainText("Degraded");
   await expect(statusStrip).toContainText(
@@ -260,7 +260,7 @@ test("full usage dashboard renders 3 hero cards, 53-week heatmap, model health, 
     };
   });
   await statusStrip
-    .locator('.agpa-status-pill[data-provider="google"]')
+    .locator('.agpa-status-provider-btn[data-provider="google"]')
     .click();
   expect(await page.evaluate(() => globalThis.__openedUrls)).toEqual([
     "https://aistudio.google.com/status",
@@ -613,12 +613,18 @@ test("model health timeline automatically follows live available models includin
 
   const dash = page.locator("[data-agpa-usage-dashboard]");
   await expect(dash).toBeVisible();
-  const rows = dash.locator(".agpa-health-row");
-  await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0)).toContainText("Gemini Neon");
-  await expect(rows.nth(0)).toContainText("93%");
-  await expect(rows.nth(1)).toContainText("Gemini Helium");
-  await expect(rows.nth(1)).toContainText("—");
-  await expect(rows.nth(2)).toContainText("Claude Opus 5.5");
-  await expect(rows.nth(2)).toContainText("—");
+  await expect(dash.locator(".agpa-health-row")).toHaveCount(0);
+  await expect(
+    dash.locator("[data-agpa-provider-status] .agpa-status-tl-row"),
+  ).toHaveCount(3);
+  const dynamicHealth = await page.evaluate(() =>
+    globalThis.__AGUsageDashboard.buildDynamicModelHealth([
+      { name: "gemini-4-neon-high", total: 15, ok: 14, errors: 1, recent: [] },
+    ]),
+  );
+  expect(dynamicHealth.map((h) => [h.label, h.rate])).toEqual([
+    ["Gemini Neon", 93],
+    ["Gemini Helium", null],
+    ["Claude Opus 5.5", null],
+  ]);
 });

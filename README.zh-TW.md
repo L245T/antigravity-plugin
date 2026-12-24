@@ -5,7 +5,7 @@
 <h1 align="center">Antigravity Plugin</h1>
 
 <p align="center">
-  為 Google Antigravity 桌面版補齊日常順手功能的外掛工具，不更動官方安裝包、數位簽章與本機資料庫。
+  為 Google Antigravity 桌面版補齊日常順手功能的外掛程式工具，不更動官方安裝包、數位簽章與本機資料庫。
 </p>
 
 <p align="center">
@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.zh-TW.md"><img src="https://img.shields.io/badge/version-2.0.0-2563eb?style=flat-square" alt="Version 2.0.0" /></a>
+  <a href="CHANGELOG.zh-TW.md"><img src="https://img.shields.io/badge/version-2.1.0-2563eb?style=flat-square" alt="Version 2.1.0" /></a>
   <a href="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml"><img src="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-0BSD-16a34a?style=flat-square" alt="License 0BSD" /></a>
   <a href="NOTICE.md"><img src="https://img.shields.io/badge/unofficial-Google%20Antigravity-64748b?style=flat-square" alt="Unofficial" /></a>
@@ -38,7 +38,7 @@ Antigravity 本身相當好用，但在日常重度使用時仍少了幾項順�
 <table width="100%">
   <tr>
     <td width="50%" align="center" valign="middle"><img src="docs/images/home-overview.png" width="460" alt="首頁本機用量概覽卡片與輸入列" /><br /><sub>首頁本機用量概覽與輸入列</sub></td>
-    <td width="50%" align="center" valign="middle"><img src="docs/images/settings-plugin.png" width="460" alt="設定 → 外掛總覽頁" /><br /><sub>獨立「設定 → 外掛」頁面</sub></td>
+    <td width="50%" align="center" valign="middle"><img src="docs/images/settings-plugin.png" width="460" alt="設定 → 外掛程式總覽頁" /><br /><sub>獨立「設定 → 外掛程式」頁面</sub></td>
   </tr>
 </table>
 
@@ -60,7 +60,7 @@ chmod +x macos/install.sh macos/disable.sh macos/start.sh
 ./macos/install.sh --launch
 ```
 
-安裝完成後請改由 `Antigravity (Customized).app` 啟動（直接開啟原版 `Antigravity.app` 不會啟用本機除錯連接埠，外掛也不會掛載）。若平常會跟著原始碼更新，安裝時加上 `--source-sync`，日後拉取新程式碼後重開或點選「熱重載」就會自動同步。停用請執行 `./macos/disable.sh`。詳見 [macos/README.zh-TW.md](macos/README.zh-TW.md)。
+安裝完成後請改由 `Antigravity (Customized).app` 啟動（直接開啟原版 `Antigravity.app` 不會啟用本機除錯連接埠，外掛程式也不會掛載）。若平常會跟著原始碼更新，安裝時加上 `--source-sync`，日後拉取新程式碼後重開或點選「熱重載」就會自動同步。停用請執行 `./macos/disable.sh`。詳見 [macos/README.zh-TW.md](macos/README.zh-TW.md)。
 
 ### Windows 11（x64 & ARM64）
 
@@ -123,7 +123,7 @@ cd antigravity-plugin
 ### 8 語系介面與思考翻譯
 
 - 在 **設定 → 外觀 → 語言** 支援跟隨系統，以及 `English`、`简体中文`、`繁體中文`、`日本語`、`한국어`、`Español`、`Français`、`Deutsch` 共 8 種語系。
-- 介面翻譯於算繪層透過 `WeakMap` 記錄原文，切回英文或停用外掛時立即還原；偵測到官方內建 i18n 時會自動退讓，避免重複翻譯。
+- 介面翻譯於算繪層透過 `WeakMap` 記錄原文，切回英文或停用外掛程式時立即還原；偵測到官方內建 i18n 時會自動退讓，避免重複翻譯。
 - 可選擇在 `~/.gemini/GEMINI.md` 插入帶標記的規則區塊，讓 Agent 的計畫與步驟摘要跟隨介面語言（關閉即移除，不會動到使用者原有規則）。
 - 展開思考過程時可按段透過 Google Translate 自動翻譯，不消耗 Gemini 模型配額；主處理程序內建併發佇列、分段合併與 429/403 退避機制，避免長思考觸發速率限制，每個區塊都可點選「譯」檢視原文。
 
@@ -144,7 +144,7 @@ cd antigravity-plugin
 
 ### 電池供電省電模式
 
-筆電拔掉電源後，在 **設定 → 外掛 → 省電設定**（預設啟用）下會自動進行三項調整：
+筆電拔掉電源後，在 **設定 → 外掛程式 → 省電設定**（預設啟用）下會自動進行三項調整：
 
 1. 將全站重度 `backdrop-filter` 毛玻璃替換為原生實體卡片底色，減輕 GPU 合成負擔；
 2. 停用 60fps 掃光與持續脈衝動畫，並將側邊欄與步驟清單的 2×2 點陣與「正在工作」文字改為 **2.2Hz 純 CSS 步進跑馬燈與步進省略號**，省電的同時不致誤以為畫面卡死；
@@ -152,19 +152,21 @@ cd antigravity-plugin
 
 ### Gemini 融合（實驗性）
 
-- 在 **設定 → 外掛 → Gemini 融合**（已標註為實驗性功能，隨 Gemini 網頁改版可能需跟進適配）啟用後，左側欄會同步你的 Gemini 對話紀錄，支援本機加密快取秒顯、拖曳調整高度、無限捲動與右鍵置頂、重新命名、刪除；具備權限的帳號會自動顯示 **Gemini Agent** 入口。
+- 在 **設定 → 外掛程式 → Gemini 融合**（已標註為實驗性功能，隨 Gemini 網頁改版可能需跟進適配）啟用後，左側欄會同步你的 Gemini 對話紀錄，支援本機加密快取秒顯、拖曳調整高度、無限捲動與右鍵置頂、重新命名、刪除；具備權限的帳號會自動顯示 **Gemini Agent** 入口。
 - 融合雙欄與右上角全螢幕 Gemini 共用同一個背景預熱視窗與獨立登入狀態，切換幾乎無須等待，並自動跟隨 Antigravity 切換淺色/深色主題。
 
-### Google Flow 2K 生圖
+### Google Flow全模態創作（圖片 / 影片 / Lyria 4音樂）
 
-- 在 **設定 → 外掛 → 擴充能力** 啟用後，會自動註冊本機 `antigravity-plugin-google-flow` MCP 與生圖 Skill，共用網頁端登入狀態呼叫 Google Flow（Nano Banana）生成 2K 原圖並無損寫入磁碟，減少消耗 Antigravity 原生生圖配額。
+- 於 **設定 → Google Flow** 提供圖片、影片與音樂三模態獨立開關，自動註冊本機`antigravity-plugin-google-flow` MCP與Skill。共用網頁端登入狀態，支援2K原圖/參考圖編輯、首尾幀/圖生影片與`www.flowmusic.app`（Lyria 4）原生生音樂，內建點數核准確認、雙獨立隱藏靜音槽位防並行衝突與持久化資產版本帳本。
 
-### 電腦操作、外部瀏覽器、資料庫與原版修復
+### 環境設定、電腦操作、外部瀏覽器、資料庫與原版修復
 
-- **電腦操作（Computer Use）**：在 **設定 → 電腦操作** 一鍵下載經 SHA-256 校驗的 Cua Driver `0.77.0`，可選擇「整個桌面」或「選定應用程式白名單」。詳見 [docs/zh-TW/COMPUTER_USE.md](docs/zh-TW/COMPUTER_USE.md)。
+- **環境設定**：於 **設定 → 環境設定** 一站式偵測並安裝外掛程式相依套件，清楚區分外部瀏覽器「Playwright擴充功能」與「遠端除錯」互斥模式。詳見 [docs/zh-TW/ENVIRONMENT_SETUP.md](docs/zh-TW/ENVIRONMENT_SETUP.md)。
+
+- **電腦操作（Computer Use）**：在 **設定 → 電腦操作** 一鍵下載經 SHA-256 校驗的 Cua Driver `0.85.0`，可選擇「整個桌面」或「選定應用程式白名單」。詳見 [docs/zh-TW/COMPUTER_USE.md](docs/zh-TW/COMPUTER_USE.md)。
 - **外部瀏覽器**：支援 Playwright 擴充功能（依任務建立彩色分頁群組）與遠端除錯（CDP）兩種模式，直接沿用日常已登入的瀏覽器。詳見 [docs/zh-TW/BROWSER_USE.md](docs/zh-TW/BROWSER_USE.md)。
 - **離線資料庫（Library）**：在側邊欄集中檢視對話產出與上傳的檔案，支援圖片、PDF、Office、Markdown、影音及常見 3D 模型的本機離線預覽。詳見 [docs/zh-TW/LIBRARY.md](docs/zh-TW/LIBRARY.md)。
-- **原版已知問題暫時修復**：在 **設定 → 外掛 → 原版相容與修復** 提供可逆開關，修補 macOS 預覽頂列拖曳遮擋、右鍵選單無法本地化、游標懸停誤觸「隱藏飄雪」、背景工作尚未結束即提前出現操作列等問題，並遵循官方修復後觀察 3 個版本、第 4 版移除的退場規則。詳見 [docs/zh-TW/NATIVE_WORKAROUNDS.md](docs/zh-TW/NATIVE_WORKAROUNDS.md)。
+- **原版已知問題暫時修復**：在 **設定 → 外掛程式 → 原版相容與修復** 提供可逆開關，修補 macOS 預覽頂列拖曳遮擋、右鍵選單無法本地化、游標懸停誤觸「隱藏飄雪」、背景工作尚未結束即提前出現操作列等問題，並遵循官方修復後觀察 3 個版本、第 4 版移除的退場規則。詳見 [docs/zh-TW/NATIVE_WORKAROUNDS.md](docs/zh-TW/NATIVE_WORKAROUNDS.md)。
 
 ## 運作原理與邊界
 
@@ -177,9 +179,9 @@ cd antigravity-plugin
 </p>
 
 - **不更動官方套件**：官方執行檔、`app.asar`、Electron Fuses、數位簽章與對話資料庫一律維持唯讀原狀。
-- **不代理網路流量**：所有登入、對話與配額請求仍由 Antigravity 直連 Google，外掛不設代理也不中轉流量。
+- **不代理網路流量**：所有登入、對話與配額請求仍由 Antigravity 直連 Google，外掛程式不設代理也不中轉流量。
 - **僅限本機迴路**：背景常駐程式透過 `ELECTRON_RUN_AS_NODE=1` 執行，僅連線 `127.0.0.1` 除錯連接埠，且只對通過校驗的主視窗掛載介面；內嵌 Gemini WebView 與預覽 iframe 均維持沙箱隔離。
-- **隨時可退場**：設定頁內建「啟用外掛」總開關，各平台亦提供 `disable` 指令碼可徹底清理背景服務並還原原生圖示。隱私細節請見 [docs/zh-TW/PRIVACY.md](docs/zh-TW/PRIVACY.md)。
+- **隨時可退場**：設定頁內建「啟用外掛程式」總開關，各平台亦提供 `disable` 指令碼可徹底清理背景服務並還原原生圖示。隱私細節請見 [docs/zh-TW/PRIVACY.md](docs/zh-TW/PRIVACY.md)。
 
 ## 平台與簽章狀態
 
@@ -189,14 +191,14 @@ cd antigravity-plugin
 | Windows 11（x64 / ARM64） | [windows/README.zh-TW.md](windows/README.zh-TW.md) | 全部 `.ps1` 指令碼、雙架構啟動器與原生桌寵皆已完成 Certum 開源程式碼簽章；桌面進階功能持續收集實機回饋 |
 | Linux（x86-64 / ARM64） | [linux/README.zh-TW.md](linux/README.zh-TW.md) | 共用功能與雙架構原生桌寵已就緒，通過自動化測試與 CI |
 
-> 目前正式版本為 `v2.0.0`。本機執行完整單元測試：`node --test tests/*.test.cjs`。
+> 目前正式版本為`v2.1.0`。本機執行完整單元測試：`node --test tests/*.test.cjs`。
 
 ## 專題文件
 
 - 平台安裝：[macOS](macos/README.zh-TW.md) · [Windows](windows/README.zh-TW.md) · [Linux](linux/README.zh-TW.md)
-- 設定與功能：[設定參考](docs/zh-TW/CONFIGURATION.md) · [上下文與 Token 預算](docs/zh-TW/CONTEXT_BUDGET.md) · [離線資料庫](docs/zh-TW/LIBRARY.md)
+- 設定與功能：[設定參考](docs/zh-TW/CONFIGURATION.md) · [環境設定](docs/zh-TW/ENVIRONMENT_SETUP.md) · [上下文與Token預算](docs/zh-TW/CONTEXT_BUDGET.md) · [離線資料庫](docs/zh-TW/LIBRARY.md)
 - 自動化擴充：[電腦操作 (Computer Use)](docs/zh-TW/COMPUTER_USE.md) · [外部瀏覽器](docs/zh-TW/BROWSER_USE.md)
-- 相容與安全：[原版問題追蹤與退場](docs/zh-TW/NATIVE_WORKAROUNDS.md) · [宿主相容性](docs/HOST_COMPATIBILITY.md) · [隱私與資料邊界](docs/zh-TW/PRIVACY.md) · [外掛更新機制](docs/zh-TW/UPDATES.md)
+- 相容與安全：[原版問題追蹤與退場](docs/zh-TW/NATIVE_WORKAROUNDS.md) · [宿主相容性](docs/HOST_COMPATIBILITY.md) · [隱私與資料邊界](docs/zh-TW/PRIVACY.md) · [外掛程式更新機制](docs/zh-TW/UPDATES.md)
 - 參與開發：[開發文件](docs/DEVELOPMENT.md) · [貢獻指南](CONTRIBUTING.md)
 
 ## 致謝與授權條款

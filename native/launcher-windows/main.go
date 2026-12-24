@@ -243,7 +243,7 @@ func updateShortcutsToExe(psExe, launcherExe, appExe, runtimeDir string) {
 	if launcherExe == "" || !fileExists(launcherExe) {
 		return
 	}
-	script := fmt.Sprintf(`
+	script := `
 $ErrorActionPreference='SilentlyContinue'
 $sh = New-Object -ComObject WScript.Shell
 $targets = @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Antigravity (customized).lnk'))
@@ -251,21 +251,26 @@ $desk = [Environment]::GetFolderPath('Desktop')
 if ($desk -and (Test-Path -LiteralPath $desk)) { $targets += (Join-Path $desk 'Antigravity (customized).lnk') }
 foreach ($t in $targets) {
   $lnk = $sh.CreateShortcut($t)
-  $lnk.TargetPath = %q
+  $lnk.TargetPath = $env:AGPA_LNK_TARGET
   $lnk.Arguments = ''
-  $lnk.WorkingDirectory = %q
+  $lnk.WorkingDirectory = $env:AGPA_LNK_WORKDIR
   $lnk.WindowStyle = 1
-  $lnk.IconLocation = %q
+  $lnk.IconLocation = $env:AGPA_LNK_ICON
   $lnk.Description = 'AGPA local customization launcher'
   $lnk.Save()
 }
-`, launcherExe, runtimeDir, appExe)
-	_, _ = runHidden(psExe, []string{"-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", script}, nil)
+`
+	extraEnv := []string{
+		"AGPA_LNK_TARGET=" + launcherExe,
+		"AGPA_LNK_WORKDIR=" + runtimeDir,
+		"AGPA_LNK_ICON=" + appExe,
+	}
+	_, _ = runHidden(psExe, []string{"-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", script}, extraEnv)
 }
 
 func clearOwnedExeShortcuts(psExe, runtimeDir string) {
 	ownedExe := filepath.Join(runtimeDir, "AntigravityCustomized.exe")
-	script := fmt.Sprintf(`
+	script := `
 $ErrorActionPreference='SilentlyContinue'
 $sh = New-Object -ComObject WScript.Shell
 $targets = @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Antigravity (customized).lnk'))
@@ -274,12 +279,13 @@ if ($desk -and (Test-Path -LiteralPath $desk)) { $targets += (Join-Path $desk 'A
 foreach ($t in $targets) {
   if (!(Test-Path -LiteralPath $t)) { continue }
   $lnk = $sh.CreateShortcut($t)
-  if ($lnk.Description -eq 'AGPA local customization launcher' -and $lnk.TargetPath -ieq %q) {
+  if ($lnk.Description -eq 'AGPA local customization launcher' -and $lnk.TargetPath -ieq $env:AGPA_OWNED_EXE) {
     Remove-Item -LiteralPath $t -Force
   }
 }
-`, ownedExe)
-	_, _ = runHidden(psExe, []string{"-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", script}, nil)
+`
+	extraEnv := []string{"AGPA_OWNED_EXE=" + ownedExe}
+	_, _ = runHidden(psExe, []string{"-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", script}, extraEnv)
 }
 
 func needsInstall(runtimeDir, embeddedVer string) bool {
@@ -356,9 +362,9 @@ func main() {
 
 	if uninstall {
 		ans := msgBox(
-			tr(lang, "停用 Antigravity 插件", "停用 Antigravity 外掛", "Disable Antigravity Plugin"),
+			tr(lang, "停用 Antigravity 插件", "停用 Antigravity 外掛程式", "Disable Antigravity Plugin"),
 			tr(lang, "确认停用并移除 Antigravity 本地定制插件的快捷方式和自启项？官方 Antigravity 应用不会被修改。",
-				"確認停用並移除 Antigravity 本地客製外掛的捷徑與自啟項？官方 Antigravity 應用不會被修改。",
+				"確認停用並移除 Antigravity 本地客製外掛程式的捷徑與自啟項？官方 Antigravity 應用不會被修改。",
 				"Disable Antigravity local customizations and remove shortcuts/autostart? The official Antigravity app remains untouched."),
 			mbYesNo|mbIconQuestion,
 		)
@@ -375,7 +381,7 @@ func main() {
 		}
 		msgBox(
 			tr(lang, "已停用", "已停用", "Disabled"),
-			tr(lang, "Antigravity 本地定制插件已停用。", "Antigravity 本地客製外掛已停用。", "Antigravity local customizations have been disabled."),
+			tr(lang, "Antigravity 本地定制插件已停用。", "Antigravity 本地客製外掛程式已停用。", "Antigravity local customizations have been disabled."),
 			mbOK|mbIconInformation,
 		)
 		return
@@ -419,7 +425,7 @@ func main() {
 				detail = err.Error()
 			}
 			msgBox(
-				tr(lang, "Antigravity 插件安装失败", "Antigravity 外掛安裝失敗", "Antigravity Plugin Install Failed"),
+				tr(lang, "Antigravity 插件安装失败", "Antigravity 外掛程式安裝失敗", "Antigravity Plugin Install Failed"),
 				detail,
 				mbOK|mbIconError,
 			)

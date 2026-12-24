@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-2.0.0-2563eb?style=flat-square" alt="Version 2.0.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-2.1.0-2563eb?style=flat-square" alt="Version 2.1.0" /></a>
   <a href="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml"><img src="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-0BSD-16a34a?style=flat-square" alt="License 0BSD" /></a>
   <a href="NOTICE.md"><img src="https://img.shields.io/badge/unofficial-Google%20Antigravity-64748b?style=flat-square" alt="Unofficial" /></a>
@@ -161,7 +161,7 @@ cd antigravity-plugin
 
 ### コンピュータ操作・外部ブラウザ・ライブラリ・純正版修正
 
-- **コンピュータ操作（Computer Use）**：**設定 → コンピュータ操作** から SHA-256 検証済みの Cua Driver `0.77.0` をワンクリック取得でき、「デスクトップ全体」または「選択アプリのみ（ホワイトリスト）」を指定できます。詳細は [docs/ja/COMPUTER_USE.md](docs/ja/COMPUTER_USE.md) を参照してください。
+- **コンピュータ操作（Computer Use）**：**設定 → コンピュータ操作** から SHA-256 検証済みの Cua Driver `0.85.0` をワンクリック取得でき、「デスクトップ全体」または「選択アプリのみ（ホワイトリスト）」を指定できます。詳細は [docs/ja/COMPUTER_USE.md](docs/ja/COMPUTER_USE.md) を参照してください。
 - **外部ブラウザ**：Playwright 拡張モード（タスク別に色分けしたタブグループ）とリモートデバッグ（CDP）モードの 2 方式に対応し、普段ログイン済みのブラウザをそのまま利用できます。詳細は [docs/ja/BROWSER_USE.md](docs/ja/BROWSER_USE.md) を参照してください。
 - **オフラインライブラリ（Library）**：会話で生成・アップロードされたファイルをサイドバーに集約し、画像・PDF・Office・Markdown・音声／動画・主要 3D モデルをローカルでオフラインプレビューできます。詳細は [docs/ja/LIBRARY.md](docs/ja/LIBRARY.md) を参照してください。
 - **純正版の既知問題に対する一時修正**：**設定 → プラグイン → 純正版互換と修正** に可逆スイッチを備え、macOS プレビュー上部バーのドラッグ干渉、右クリックメニューの翻訳漏れ、ホバー時の「降雪を隠す」誤爆、バックグラウンドタスク未完了時の操作バー早期表示などを補完します。公式修正後に 3 バージョン観察し第 4 バージョンで撤去する退場ルールに従います。詳細は [docs/ja/NATIVE_WORKAROUNDS.md](docs/ja/NATIVE_WORKAROUNDS.md) を参照してください。
@@ -189,7 +189,7 @@ cd antigravity-plugin
 | Windows 11（x64 / ARM64） | [windows/README.ja.md](windows/README.ja.md) | すべての `.ps1` スクリプト、両アーキテクチャのランチャーおよびネイティブデスクトップペットは Certum オープンソースコード署名済み。デスクトップ高度機能は引き続き実機フィードバックを収集中 |
 | Linux（x86-64 / ARM64） | [linux/README.ja.md](linux/README.ja.md) | 共通機能および両アーキテクチャ向けネイティブデスクトップペットを実装済み。自動テストと CI 通過済み |
 
-> 現在の正式バージョンは `v2.0.0` です。ローカルで全ユニットテストを実行するには `node --test tests/*.test.cjs` を実行します。
+> 現在の正式バージョンは `v2.1.0` です。ローカルで全ユニットテストを実行するには `node --test tests/*.test.cjs` を実行します。
 
 ## 詳細ドキュメント
 

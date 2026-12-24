@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import IOKit.ps
 import Metal
 import QuartzCore
@@ -29,6 +30,20 @@ struct PixelUniforms {
     var q1: SIMD4<Float>
     var q2: SIMD4<Float>
     var q3: SIMD4<Float>
+}
+
+struct SpriteUniforms {
+    var s0: SIMD4<Float>
+    var s1: SIMD4<Float>
+    var s2: SIMD4<Float>
+    var s3: SIMD4<Float>
+    var s4: SIMD4<Float>
+}
+
+struct SpriteTextureEntry {
+    let texture: MTLTexture
+    let cols: Int
+    let rows: Int
 }
 
 struct OrbiterInstance {
@@ -148,6 +163,10 @@ final class MetalPetView: NSView {
     private var geminiPipeline: MTLRenderPipelineState?
     private var orbiterPipeline: MTLRenderPipelineState?
     private var pixel2dPipeline: MTLRenderPipelineState?
+    private var sprite2dPipeline: MTLRenderPipelineState?
+    private var spriteTextures: [PetId: SpriteTextureEntry] = [:]
+    var customSpritesDir: String? = ProcessInfo.processInfo.environment["AGPET_CUSTOM_SPRITES_DIR"]
+    var customSpritePaths: [PetId: String] = [:]
     private let depthWriteState: MTLDepthStencilState
     private let depthNoneState: MTLDepthStencilState
     private let metalHostView = NSView()
@@ -229,7 +248,10 @@ final class MetalPetView: NSView {
     }
 
     init?(metalFrame frame: NSRect) {
-        guard let dev = MTLCreateSystemDefaultDevice(),
+        // Prefer an integrated low-power GPU on dual-GPU Intel Macs to avoid waking the discrete GPU
+        let preferredDev = MTLCopyAllDevices().first(where: { $0.isLowPower && !$0.isRemovable })
+            ?? MTLCreateSystemDefaultDevice()
+        guard let dev = preferredDev,
               let q = dev.makeCommandQueue() else {
             fputs("[antigravity-pet] Metal GPU or command queue unavailable\n", stderr)
             fflush(stderr)
@@ -367,6 +389,91 @@ final class MetalPetView: NSView {
         return p
     }
 
+    private func getSprite2dPipeline() -> MTLRenderPipelineState? {
+        if let p = sprite2dPipeline { return p }
+        guard let p = MetalPetView.makePipeline(dev: device, lib: shaderLib, vs: "vs_fullscreen", fs: "fs_sprite2d", blend: true, depth: false) else { return nil }
+        sprite2dPipeline = p
+        return p
+    }
+
+    func setCustomSpritePath(_ path: String?, for pet: PetId) {
+        if let p = path, !p.isEmpty {
+            customSpritePaths[pet] = p
+        } else {
+            customSpritePaths.removeValue(forKey: pet)
+        }
+        spriteTextures.removeValue(forKey: pet)
+        wake()
+    }
+
+    private func decodePngToTexture(_ data: Data) -> SpriteTextureEntry? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let cgImg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let w = cgImg.width
+        let h = cgImg.height
+        guard w > 0 && h > 0 && w <= 4096 && h <= 4096 else { return nil }
+        let bytesPerRow = w * 4
+        var raw = [UInt8](repeating: 0, count: bytesPerRow * h)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        // CoreGraphics bitmap context requires premultipliedLast; un-premultiply once on load for straight RGBA sampling
+        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let ctx = CGContext(
+            data: &raw,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else { return nil }
+        ctx.clear(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.draw(cgImg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        for i in stride(from: 0, to: raw.count, by: 4) {
+            let a = Int(raw[i + 3])
+            if a > 0 && a < 255 {
+                raw[i + 0] = UInt8(min(255, (Int(raw[i + 0]) * 255 + a / 2) / a))
+                raw[i + 1] = UInt8(min(255, (Int(raw[i + 1]) * 255 + a / 2) / a))
+                raw[i + 2] = UInt8(min(255, (Int(raw[i + 2]) * 255 + a / 2) / a))
+            }
+        }
+
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false)
+        desc.usage = [.shaderRead]
+        guard let tex = device.makeTexture(descriptor: desc) else { return nil }
+        tex.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: raw, bytesPerRow: bytesPerRow)
+
+        // Standard 4x2 atlas has width ~= 2 * height; square/portrait custom image falls back to 1x1 single sprite
+        let ratio = Double(w) / Double(max(1, h))
+        let isAtlas = (ratio >= 1.65 && ratio <= 2.35)
+        return SpriteTextureEntry(texture: tex, cols: isAtlas ? 4 : 1, rows: isAtlas ? 2 : 1)
+    }
+
+    private func getSpriteTexture(for pet: PetId) -> SpriteTextureEntry? {
+        if let cached = spriteTextures[pet] { return cached }
+        // 1. User-supplied custom override path via IPC or AGPET_CUSTOM_SPRITES_DIR/<pet>/atlas.png
+        var candidatePaths: [String] = []
+        if let p = customSpritePaths[pet], !p.isEmpty { candidatePaths.append(p) }
+        if let dir = customSpritesDir, !dir.isEmpty {
+            candidatePaths.append((dir as NSString).appendingPathComponent("\(pet.rawValue)/atlas.png"))
+            candidatePaths.append((dir as NSString).appendingPathComponent("\(pet.rawValue).png"))
+        }
+        for path in candidatePaths {
+            if FileManager.default.fileExists(atPath: path),
+               let fileData = try? Data(contentsOf: URL(fileURLWithPath: path)),
+               let entry = decodePngToTexture(fileData) {
+                spriteTextures[pet] = entry
+                return entry
+            }
+        }
+        // 2. Built-in embedded high-res 4x2 chibi atlas
+        if let data = EmbeddedSpriteAssets.pngData(for: pet),
+           let entry = decodePngToTexture(data) {
+            spriteTextures[pet] = entry
+            return entry
+        }
+        return nil
+    }
+
     /// Pass mouse clicks in empty transparent corners straight through to underlying apps!
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
@@ -424,8 +531,13 @@ final class MetalPetView: NSView {
             if state.state == .idle && !state.hasActiveOrbiters { return min(60, hz) }
             return hz > 120 ? (hz / 2) : hz
         case .battery:
-            // Steady 2D pixel-art low-power cadence
+            // Steady 2D low-power cadence
             if state.state == .sleep { return 8 }
+            if state.pet.isSpritePet {
+                if state.state == .streaming || state.state == .celebrate { return 18 }
+                if state.state == .attention || state.state == .error || (state.time - state.patTime) < 1.2 { return 15 }
+                return 10
+            }
             if state.pet == .gemini {
                 if state.state == .streaming { return 24 }
                 if state.state == .thinking || state.geminiCwStopping { return 16 }
@@ -558,6 +670,7 @@ final class MetalPetView: NSView {
         case (.mobius, true): data = buildMobiusMesh(uSteps: 168, vSteps: 24, coreRings: 24, coreSegs: 36)
         case (.gemini, false): data = buildGeminiMesh(rSteps: 22, aSteps: 112)
         case (.gemini, true): data = buildGeminiMesh(rSteps: 34, aSteps: 176)
+        case (.geminiChan, _), (.nekoChan, _), (.shibaChan, _), (.ghostChan, _): return nil
         }
         guard let vbuf = device.makeBuffer(bytes: data.vertices, length: MemoryLayout<MeshVertex>.stride * data.vertices.count, options: .storageModeShared),
               let ibuf = device.makeBuffer(bytes: data.indices, length: MemoryLayout<UInt32>.stride * data.indices.count, options: .storageModeShared) else {
@@ -724,6 +837,120 @@ final class MetalPetView: NSView {
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: backInsts.count)
         }
 
+        // Pass 3: Render either High-DPI 2D Chibi Sprite Pet OR 3D/2D Geometric Pet
+        if drawPet.isSpritePet && !sw.showOrbOnly {
+            if let spPipe = getSprite2dPipeline(),
+               let entry = getSpriteTexture(for: drawPet) {
+                var col: Float = 0
+                var row: Float = 0
+                if entry.cols >= 4 && entry.rows >= 2 {
+                    if patAge >= 0 && patAge < 1.15 {
+                        col = 1; row = 0 // Happy pat smile
+                    } else {
+                        switch state.state {
+                        case .idle:
+                            let blinkPhase = t.truncatingRemainder(dividingBy: 3.8)
+                            col = (blinkPhase > 3.64) ? 1 : 0
+                            row = 0
+                        case .thinking:  col = 2; row = 0
+                        case .streaming: col = 3; row = 0
+                        case .attention: col = 0; row = 1
+                        case .celebrate: col = 1; row = 1
+                        case .error:     col = 2; row = 1
+                        case .sleep:     col = 3; row = 1
+                        }
+                    }
+                }
+
+                // Procedural squash-and-stretch + tilt + bounce physics
+                var sx: Float = 1.0
+                var sy: Float = 1.0
+                var tilt: Float = 0.0
+                var offX: Float = 0.0
+                var offY: Float = 0.0
+                var glowIntensity: Float = 0.0
+
+                switch state.state {
+                case .idle:
+                    let br = sin(t * 2.4)
+                    sy = 1.0 + 0.024 * br
+                    sx = 1.0 - 0.015 * br
+                    offY = 0.014 * sin(t * 2.1)
+                    tilt = state.gazeX * 0.08
+                case .thinking:
+                    let br = sin(t * 2.8)
+                    sy = 1.0 + 0.022 * br
+                    sx = 1.0 - 0.014 * br
+                    tilt = sin(t * 2.5) * 0.095 + state.gazeX * 0.04
+                    offY = 0.012 * sin(t * 2.5)
+                    glowIntensity = 0.22
+                case .streaming:
+                    let speed = max(0.8, min(1.5, state.smoothTokPerSec / 64.0))
+                    let bounce = abs(sin(t * 7.2 * speed))
+                    offY = 0.042 * bounce
+                    sy = 0.96 + 0.072 * bounce
+                    sx = 1.04 - 0.048 * bounce
+                    tilt = sin(t * 7.2 * speed) * 0.055
+                    glowIntensity = 0.55
+                case .attention:
+                    let wave = max(0.0, sin(t * 4.4))
+                    let hop = wave * wave
+                    offY = 0.052 * hop
+                    sy = 0.97 + 0.065 * hop
+                    sx = 1.03 - 0.042 * hop
+                    tilt = sin(t * 4.4) * 0.075
+                    glowIntensity = 0.48
+                case .celebrate:
+                    let bounce = abs(sin(t * 6.2))
+                    offY = 0.082 * bounce
+                    sy = 0.94 + 0.115 * bounce
+                    sx = 1.06 - 0.075 * bounce
+                    tilt = sin(t * 6.2) * 0.11
+                    glowIntensity = 0.72
+                case .error:
+                    let burst = exp(-t.truncatingRemainder(dividingBy: 2.2) * 2.6)
+                    offX = sin(t * 38.0) * 0.020 * burst
+                    sy = 0.97 + 0.015 * sin(t * 3.0)
+                    sx = 1.02 - 0.010 * sin(t * 3.0)
+                    tilt = sin(t * 24.0) * 0.04 * burst
+                    glowIntensity = 0.35
+                case .sleep:
+                    let br = sin(t * 1.15)
+                    sy = 1.0 + 0.032 * br
+                    sx = 1.0 - 0.020 * br
+                    offY = -0.025
+                }
+
+                // Pat jelly recoil overlay
+                if patAge >= 0 && patAge < 0.75 {
+                    let jelly = sin(patAge * 22.0) * exp(-patAge * 5.0)
+                    sy *= (1.0 + 0.14 * jelly)
+                    sx *= (1.0 - 0.11 * jelly)
+                    offY += max(0.0, sin(patAge * 8.0)) * exp(-patAge * 4.0) * 0.065
+                    glowIntensity = max(glowIntensity, 0.50 * exp(-patAge * 2.5))
+                }
+
+                // Pet switch zoom/fade envelope
+                let swScale: Float = state.switchActive ? max(0.15, (1.0 - sw.ballAmt * 0.72) * sw.petScale) : 1.0
+                let swAlpha: Float = state.switchActive ? max(0.0, min(1.0, 1.0 - sw.ballAmt * 0.95)) : 1.0
+                sx *= swScale
+                sy *= swScale
+
+                var spU = SpriteUniforms(
+                    s0: SIMD4(t, aspect, petCenterNdcY, swAlpha),
+                    s1: SIMD4(col, row, Float(entry.cols), Float(entry.rows)),
+                    s2: SIMD4(sx, sy, tilt, offY),
+                    s3: SIMD4(offX, 0.0, darkF, glowIntensity),
+                    s4: SIMD4(tint.x, tint.y, tint.z, tintMix)
+                )
+                enc.setRenderPipelineState(spPipe)
+                enc.setDepthStencilState(depthNoneState)
+                enc.setCullMode(.none)
+                enc.setFragmentBytes(&spU, length: MemoryLayout<SpriteUniforms>.stride, index: 0)
+                enc.setFragmentTexture(entry.texture, index: 0)
+                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+            }
+        } else {
         // Pass 3a: Active 3D Pet Mesh (mutually exclusive with transition orb — zero depth fighting!)
         if morph < 0.999 {
             let flat = smoothstep(0, 0.62, morph)
@@ -878,6 +1105,14 @@ final class MetalPetView: NSView {
                     )
                     petPipe = getGeminiPipeline()
                     enc.setCullMode(.none)
+
+                case .geminiChan, .nekoChan, .shibaChan, .ghostChan:
+                    petPipe = nil
+                    petU = PetUniforms(
+                        proj: matrix_identity_float4x4, model: matrix_identity_float4x4,
+                        normC0: .zero, normC1: .zero, normC2: .zero,
+                        p0: .zero, p1: .zero, p2: .zero, p3: .zero, p4: .zero, p5: .zero
+                    )
                 }
 
                 if let pipe = petPipe {
@@ -900,6 +1135,7 @@ final class MetalPetView: NSView {
             case .ferro: petIdF = 1
             case .mobius: petIdF = 2
             case .gemini: petIdF = 3
+            case .geminiChan, .nekoChan, .shibaChan, .ghostChan: petIdF = 0
             }
             let stateIdF: Float
             switch state.state {
@@ -925,6 +1161,7 @@ final class MetalPetView: NSView {
             enc.setFragmentBytes(&pixU, length: MemoryLayout<PixelUniforms>.stride, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
         }
+        } // end geometric pet else branch
 
         // Pass 4: Front subagent orbiters
         if !frontInsts.isEmpty, let orbPipe = getOrbiterPipeline() {
@@ -1049,7 +1286,7 @@ final class MetalPetView: NSView {
         // dismissal while typing; quitting is exclusively triggered via the right-click context menu.
         guard let chars = event.charactersIgnoringModifiers else { return }
         if event.keyCode == 48 { // Tab
-            selectPet(state.pet.next)
+            selectPet(state.pet.next(devMode: state.devMode))
             return
         }
         switch chars {
@@ -1057,6 +1294,10 @@ final class MetalPetView: NSView {
         case "2": selectPet(.gemini)
         case "3": selectPet(.ferro)
         case "4": selectPet(.mobius)
+        case "5": if state.devMode { selectPet(.geminiChan) }
+        case "6": if state.devMode { selectPet(.nekoChan) }
+        case "7": if state.devMode { selectPet(.shibaChan) }
+        case "8": if state.devMode { selectPet(.ghostChan) }
         case "g", "G": flipPrismAngle()
         case "p", "P": togglePowerTier()
         case "[": applySizePreset(max(0, sizeIndex - 1))
@@ -1075,6 +1316,7 @@ final class MetalPetView: NSView {
     }
 
     func flipPrismAngle() {
+        guard state.pet == .prism && state.powerTier != .battery else { return }
         let next: AnglePreset = (state.anglePreset == .gemini) ? .paws : .gemini
         state.setAnglePreset(next)
         state.showTempBubble(state.angleBubble(next), duration: 1.6)
@@ -1123,12 +1365,24 @@ final class MetalPetView: NSView {
     private func buildContextMenu() -> NSMenu {
         let loc = state.locale
         let menu = NSMenu()
-        for p in PetId.allCases {
+        let geomPets: [PetId] = [.prism, .gemini, .ferro, .mobius]
+        let chibiPets: [PetId] = [.geminiChan, .nekoChan, .shibaChan, .ghostChan]
+        for p in geomPets {
             let item = NSMenuItem(title: p.displayName(loc), action: #selector(menuSelectPet(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = p.rawValue
             item.state = (state.pet == p) ? .on : .off
             menu.addItem(item)
+        }
+        if state.devMode {
+            menu.addItem(.separator())
+            for p in chibiPets {
+                let item = NSMenuItem(title: p.displayName(loc), action: #selector(menuSelectPet(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = p.rawValue
+                item.state = (state.pet == p) ? .on : .off
+                menu.addItem(item)
+            }
         }
         menu.addItem(.separator())
 
@@ -1184,7 +1438,7 @@ final class MetalPetView: NSView {
         modeRoot.submenu = modeMenu
         menu.addItem(modeRoot)
 
-        if state.pet == .prism {
+        if state.pet == .prism && state.powerTier != .battery {
             let flipTitle: String = (loc == .en) ? "Switch Side ↔ Gemini View"
                 : (loc == .zhHant ? "切換 側視角 ↔ Gemini 視角" : "切换 侧视角 ↔ Gemini 视角")
             let flipItem = NSMenuItem(title: flipTitle, action: #selector(menuFlip), keyEquivalent: "")

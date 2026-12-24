@@ -4,14 +4,33 @@ const fs = require("node:fs/promises"),
 const { BROWSERS } = require("../common/browser-setup.cjs");
 const { spawn, execFile } = require("node:child_process"),
   { promisify } = require("node:util");
-async function detect({ env = process.env } = {}) {
+const os = require("node:os");
+const FLATPAK_APPS = Object.freeze({
+  chrome: ["com.google.Chrome"],
+  chromium: ["org.chromium.Chromium"],
+  brave: ["com.brave.Browser"],
+  edge: ["com.microsoft.Edge"],
+  vivaldi: ["com.vivaldi.Vivaldi"],
+  opera: ["com.opera.Opera"],
+});
+function searchFolders(env = process.env, home = os.homedir()) {
+  const pathDirs = (env.PATH || "").split(path.delimiter).filter(Boolean);
+  const extra = [
+    "/var/lib/flatpak/exports/bin",
+    home ? path.join(home, ".local/share/flatpak/exports/bin") : "",
+  ].filter(Boolean);
+  return [...new Set([...pathDirs, ...extra])];
+}
+function candidateNames(spec) {
+  return [...spec.linux, ...(FLATPAK_APPS[spec.id] || [])];
+}
+async function detect({ env = process.env, home = os.homedir() } = {}) {
+  const folders = searchFolders(env, home);
   const found = [];
   for (const b of BROWSERS) {
     let executable;
-    for (const name of b.linux) {
-      for (const folder of (env.PATH || "")
-        .split(path.delimiter)
-        .filter(Boolean)) {
+    for (const name of candidateNames(b)) {
+      for (const folder of folders) {
         const file = path.join(folder, name);
         try {
           await fs.access(file, require("node:fs").constants.X_OK);
@@ -36,19 +55,18 @@ async function detect({ env = process.env } = {}) {
     ).stdout.toLowerCase();
   } catch {}
   const defaultBrowser =
-    found.find((b) => preferred.includes(b.id))?.id || found[0]?.id || "other";
+    found.find((b) => preferred.includes(b.id))?.id || found[0]?.id || null;
   return {
     available: found.map(({ id, label }) => ({ id, label })),
     defaultBrowser,
   };
 }
-async function openUrl(id, url, { env = process.env } = {}) {
+async function openUrl(id, url, { env = process.env, home = os.homedir() } = {}) {
   const spec = BROWSERS.find((b) => b.id === id);
   if (!spec) throw Error("Unsupported browser.");
-  for (const name of spec.linux)
-    for (const folder of (env.PATH || "")
-      .split(path.delimiter)
-      .filter(Boolean)) {
+  const folders = searchFolders(env, home);
+  for (const name of candidateNames(spec))
+    for (const folder of folders) {
       const executable = path.join(folder, name);
       try {
         await fs.access(executable, require("node:fs").constants.X_OK);

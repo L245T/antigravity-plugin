@@ -60,7 +60,7 @@ After installation, launch Antigravity from your app launcher (if it was already
 - **Settings → Appearance**: App and tray icon modes; 8-language UI selector (Follow System plus 8 languages), agent planning language sync, and rate-limit-aware paragraph thinking translation; home local usage card and native context indicator takeover.
 - **Settings → Plugin**: Plugin updates, hot reload, and master switch; Gemini Fusion (experimental) and background pre-warming; UI enhancements; **Power saving** (blur fallback on battery, 2.2Hz stepped dot matrix and ellipsis, reduced polling); native compatibility & workaround switches.
 - **Settings → Desktop Pet**: Standalone C++20 + X11/EGL/GLES3 + Cairo/Pango native pet with a localized right-click menu, fullscreen dodge, form and power-mode dropdowns, and 8fps pixel 2D fallback on battery.
-- **Settings → Computer use**: On-demand install of official Linux `x86-64`/`ARM64` Cua Driver `0.77.0`; see [docs/en/COMPUTER_USE.md](../docs/en/COMPUTER_USE.md).
+- **Settings → Computer use**: On-demand install of official Linux `x86-64`/`ARM64` Cua Driver `0.85.0`; see [docs/en/COMPUTER_USE.md](../docs/en/COMPUTER_USE.md).
 - **Settings → Shortcuts**: Custom view-toggle shortcut (default `Ctrl+Alt+G`).
 
 ## How Dynamic Icons Work

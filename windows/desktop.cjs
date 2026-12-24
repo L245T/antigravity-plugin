@@ -70,6 +70,9 @@ async function setGeminiRestyle(value){if(typeof value!=='boolean')throw Error('
 async function setNativeWorkarounds(value){if(typeof value!=='boolean')throw Error('Invalid native workarounds preference.');return save({nativeWorkarounds:value});}
 async function setNativeFunctionalWorkarounds(value){if(typeof value!=='boolean')throw Error('Invalid native functional workarounds preference.');return save({nativeFunctionalWorkarounds:value});}
 async function setBatteryPowerSave(value){if(typeof value!=='boolean')throw Error('Invalid battery power save preference.');return save({batteryPowerSave:value});}
+async function setThemePackEnabled(value){if(typeof value!=='boolean')throw Error('Invalid theme pack preference.');return save({themePackEnabled:value});}
+async function setDevMode(value){if(typeof value!=='boolean')throw Error('Invalid dev mode preference.');const patch={devMode:value};if(value)patch.devModeUnlocked=true;else if(['gemini_chan','neko_chan','shiba_chan','ghost_chan'].includes(state.desktopPet?.pet))patch.desktopPet={...(state.desktopPet||{}),pet:'prism'};return save(patch);}
+async function setDevModeUnlocked(value){if(typeof value!=='boolean')throw Error('Invalid dev mode unlock preference.');return save({devModeUnlocked:value});}
 async function setContextIndicatorOverride(value){if(typeof value!=='boolean')throw Error('Invalid context indicator override preference.');return save({contextIndicatorOverride:value});}
 async function setDesktopPet(patch){if(!patch||typeof patch!=='object'||Array.isArray(patch))throw Error('Invalid desktop pet preference.');return save({desktopPet:{...(state.desktopPet||{}),...patch}});}
 async function setView(view){if(!['antigravity','gemini'].includes(view))throw Error('Unknown view.');lastView=await session.record(view);currentView=view;return renderIcon();}
@@ -101,7 +104,7 @@ async function checkMissingDebugPort(){
  const prefLang=state.language&&state.language!=='system'?state.language:sysLocale;
  const isZhTw=/^zh[-_](?:hant|tw|hk|mo)\b/i.test(prefLang);
  const isZh=!isZhTw&&/^zh\b/i.test(prefLang);
- const title=isZhTw?'Antigravity外掛等待重新開啟':isZh?'Antigravity插件等待重新打开':'Antigravity plugin needs reopen';
+ const title=isZhTw?'Antigravity外掛程式等待重新開啟':isZh?'Antigravity插件等待重新打开':'Antigravity plugin needs reopen';
  const body=isZhTw?'偵測到Antigravity目前以原版模式執行（如剛完成官方跨版本更新）。請完全關閉Antigravity（含右下角系統匣），再從開始選單或桌面開啟Antigravity (customized)。':isZh?'检测到Antigravity当前以原版模式运行（如刚完成官方跨版本更新）。请完全关闭Antigravity（含右下角托盘），再从开始菜单或桌面打开Antigravity (customized)。':'Antigravity is running without local debugging (for example, after an app update). Close Antigravity completely (including the system tray icon), then reopen Antigravity (customized) from the Start menu or Desktop.';
  const esc=s=>String(s).replace(/'/g,"''");
  const notifyCmd=`Add-Type -AssemblyName System.Windows.Forms; $n=New-Object System.Windows.Forms.NotifyIcon; $n.Icon=[System.Drawing.SystemIcons]::Information; $n.Visible=$true; $n.ShowBalloonTip(7000,'${esc(title)}','${esc(body)}',[System.Windows.Forms.ToolTipIcon]::Info); Start-Sleep -Seconds 8; $n.Dispose()`;
@@ -109,6 +112,6 @@ async function checkMissingDebugPort(){
  return true;
 }
 async function restoreIntegration(){await initialize();await apply('antigravity');await setAutostart(false);await atomic(requestFile,{version:1,choice:'antigravity',restore:true});return getState();}
-return {pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setAutoTranslateThinking,setGeminiPrewarm,setGeminiSidebarLimit,setGeminiRestyle,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setContextIndicatorOverride,setDesktopPet,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,getState,validate,restoreIntegration};
+return {pause,resume,initialize,apply,setStartupView,setAutostart,setLanguage,setSyncPlanningLanguage,setSyncTitleLanguage,setAutoTranslateThinking,setGeminiPrewarm,setGeminiSidebarLimit,setGeminiRestyle,setNativeWorkarounds,setNativeFunctionalWorkarounds,setBatteryPowerSave,setThemePackEnabled,setDevMode,setDevModeUnlocked,setContextIndicatorOverride,setDesktopPet,setToggleShortcut,setView,ensureTray,checkMissingDebugPort,getState,validate,restoreIntegration};
 }
 module.exports={...createController(),createController};

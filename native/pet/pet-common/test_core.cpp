@@ -2,6 +2,7 @@
 // 3-stage orb switch morph, glazed-gummy spring physics, persistent bubbles, IPC & embedded shaders!
 #include "geometry.hpp"
 #include "state.hpp"
+#include "sprite_assets.hpp"
 #include "../pet-windows/shaders_hlsl.hpp"
 #include "../pet-linux/shaders_gles.hpp"
 #include <cassert>
@@ -41,7 +42,33 @@ int main() {
     assert(next_pet(PetId::Prism) == PetId::Gemini);
     assert(next_pet(PetId::Gemini) == PetId::Ferro);
     assert(next_pet(PetId::Ferro) == PetId::Mobius);
-    assert(next_pet(PetId::Mobius) == PetId::Prism);
+    assert(next_pet(PetId::Mobius) == PetId::GeminiChan);
+    assert(next_pet(PetId::GeminiChan) == PetId::NekoChan);
+    assert(next_pet(PetId::NekoChan) == PetId::ShibaChan);
+    assert(next_pet(PetId::ShibaChan) == PetId::GhostChan);
+    assert(next_pet(PetId::GhostChan) == PetId::Prism);
+
+    // 2b. Verify all 4 embedded chibi anime sprites and SpriteUniforms state mapping
+    for (PetId sp : {PetId::GeminiChan, PetId::NekoChan, PetId::ShibaChan, PetId::GhostChan}) {
+        assert(is_sprite_pet(sp));
+        auto view = embedded_sprite_png(pet_id_str(sp));
+        assert(view.data != nullptr && view.len > 10000);
+        // PNG magic header
+        assert(view.data[0] == 0x89 && view.data[1] == 'P' && view.data[2] == 'N' && view.data[3] == 'G');
+    }
+    {
+        PetAppState sp_st;
+        sp_st.switch_to_pet(PetId::GeminiChan, true);
+        sp_st.set_state(AgentState::Celebrate);
+        SpriteUniforms su{};
+        sp_st.build_sprite_uniforms(0.88f, -0.15f, 4, 2, su);
+        assert(su.s1[0] == 1.0f && su.s1[1] == 1.0f); // Celebrate cell (col=1, row=1)
+        assert(su.s0[3] > 0.99f);
+        assert(apply_ipc_line(sp_st, R"({"cmd":"set_custom_sprite","pet":"gemini_chan","path":"/tmp/custom.png"})"));
+        assert(sp_st.custom_sprite_dirty && sp_st.custom_sprite_paths[0] == "/tmp/custom.png");
+    }
+    assert(std::strstr(HLSL_SHADERS_SOURCE, "ps_sprite2d") != nullptr);
+    assert(std::strstr(GLES_FS_SPRITE2D, "uSpriteTex") != nullptr);
 
     // 3. Verify 10 orbiters rocket-launch -> orbiting (depth-split back + front) -> spiral deorbit + host bounce
     PetAppState st;
@@ -242,6 +269,53 @@ int main() {
     cont.set_angle_preset(AnglePreset::Gemini);
     cont.set_state(AgentState::Attention);
     assert(cont.angle_preset == AnglePreset::Paws);
+
+    // 10. Verify Dev Mode gating: next_pet(dev_mode=false) stays within 4 stable pets,
+    //     set_pet blocks dev pets when dev_mode=false, and set_dev_mode=false reverts dev pets to Prism.
+    assert(next_pet(PetId::Prism, false) == PetId::Gemini);
+    assert(next_pet(PetId::Mobius, false) == PetId::Prism);
+    assert(next_pet(PetId::GeminiChan, false) == PetId::Prism);
+    {
+        PetAppState dm;
+        assert(!dm.dev_mode && dm.pet == PetId::Prism);
+        assert(apply_ipc_line(dm, R"({"cmd":"set_pet","pet":"gemini_chan"})"));
+        assert(dm.pet == PetId::Prism);
+        assert(apply_ipc_line(dm, R"({"cmd":"set_dev_mode","enabled":true})"));
+        assert(dm.dev_mode);
+        assert(apply_ipc_line(dm, R"({"cmd":"set_pet","pet":"neko_chan"})"));
+        assert(dm.pet == PetId::NekoChan);
+        assert(apply_ipc_line(dm, R"({"cmd":"set_dev_mode","enabled":false})"));
+        assert(!dm.dev_mode && dm.pet == PetId::Prism);
+    }
+
+    // 11. Verify REQ-029: only Prism changes angle on standalone Gemini view (including while Idle), and never on battery power
+    {
+        PetAppState ang;
+        ang.power_tier = PowerTier::Ac;
+        ang.set_state(AgentState::Idle);
+        // Prism on AC flips to Gemini angle even while Idle
+        assert(apply_ipc_line(ang, R"({"cmd":"set_view","gemini":true})"));
+        assert(ang.angle_preset == AnglePreset::Gemini);
+        assert(apply_ipc_line(ang, R"({"cmd":"set_view","gemini":false})"));
+        assert(ang.angle_preset == AnglePreset::Paws);
+
+        // Non-Prism pets never change angle on set_view
+        ang.switch_to_pet(PetId::Ferro, true);
+        assert(ang.angle_preset == AnglePreset::Paws);
+        assert(apply_ipc_line(ang, R"({"cmd":"set_view","gemini":true})"));
+        assert(ang.angle_preset == AnglePreset::Paws);
+
+        // Prism on Battery never changes angle on set_view or set_state
+        ang.switch_to_pet(PetId::Prism, true);
+        ang.power_tier = PowerTier::Battery;
+        assert(apply_ipc_line(ang, R"({"cmd":"set_view","gemini":true})"));
+        assert(ang.angle_preset == AnglePreset::Paws);
+        ang.set_angle_preset(AnglePreset::Gemini);
+        assert(apply_ipc_line(ang, R"({"cmd":"set_view","gemini":false})"));
+        assert(ang.angle_preset == AnglePreset::Gemini);
+        ang.set_state(AgentState::Idle);
+        assert(ang.angle_preset == AnglePreset::Gemini);
+    }
 
     std::printf(
         "ALL_TESTS_PASS: prism(%zu/%zu) ferro(%zu/%zu) mobius(%zu/%zu) gemini(%zu/%zu) orbiters(back=%zu,front=%zu)\n",

@@ -60,7 +60,7 @@ journalctl --user -u antigravity-plugin.service -n 30 --no-pager
 - **设置 → 外观**：应用与托盘图标模式；8 语种界面语言（跟随系统及 8 种语言）、Agent 规划语言同步与展开思考时抗限流按段翻译；首页本地用量卡与原生上下文指示器接管。
 - **设置 → 插件**：插件更新、热重载与总开关；Gemini 融合（实验性）与后台预热；界面增强；**省电设置**（离电毛玻璃降级、2.2Hz 步进点阵与省略号、轮询降频）；原版兼容与修复开关。
 - **设置 → 桌面宠物**：独立 C++20 + X11/EGL/GLES3 + Cairo/Pango 原生多语右键菜单桌宠，支持全屏避让、四宠与供电模式下拉切换及离电 8fps 像素 2D 降维。
-- **设置 → 电脑操作**：按需安装官方 Linux `x86-64`/`ARM64` Cua Driver `0.77.0`，详见 [docs/COMPUTER_USE.md](../docs/COMPUTER_USE.md)。
+- **设置 → 电脑操作**：按需安装官方 Linux `x86-64`/`ARM64` Cua Driver `0.85.0`，详见 [docs/COMPUTER_USE.md](../docs/COMPUTER_USE.md)。
 - **设置 → 快捷键**：自定义视图切换快捷键（默认 `Ctrl+Alt+G`）。
 
 ## 动态图标如何工作

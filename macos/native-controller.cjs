@@ -79,6 +79,7 @@ function installNativeController(options) {
       inspectorPort: options.inspectorPort,
       updatedAt: Date.now(),
       inspectorClosed,
+      controllerSha256: options.controllerSha256 || null,
       flowWindowSupported: typeof BrowserWindow === "function",
     };
     const temp = options.statusFile + ".tmp";
@@ -119,17 +120,153 @@ function installNativeController(options) {
       }
     }
   }
-  let flowWin = null,
-    lastFlowSeq = 0;
+  let lastFlowSeq = 0,
+    flowJobActive = false,
+    appQuitting = false;
+  const FLOW_HIDDEN_IDLE_CLOSE_MS = 5 * 60 * 1000;
+  const flowSlots = {
+    flow: {
+      key: "flow",
+      defaultUrl: "https://flow.google.com/",
+      title: "Google Flow",
+      win: null,
+      jobActive: false,
+      forceClosing: false,
+      idleTimer: null,
+    },
+    flowmusic: {
+      key: "flowmusic",
+      defaultUrl: "https://www.flowmusic.app/",
+      title: "Google Flow Music",
+      win: null,
+      jobActive: false,
+      forceClosing: false,
+      idleTimer: null,
+    },
+  };
+  function resolveFlowSlot(rawSlot, rawUrl) {
+    if (rawSlot === "flowmusic") return flowSlots.flowmusic;
+    if (rawSlot === "flow") return flowSlots.flow;
+    try {
+      const u = new URL(String(rawUrl || ""));
+      if (
+        [
+          "https://www.flowmusic.app",
+          "https://flowmusic.app",
+          "https://flowmusic.google",
+        ].includes(u.origin)
+      ) {
+        return flowSlots.flowmusic;
+      }
+    } catch {}
+    return flowSlots.flow;
+  }
+  function recomputeFlowJobActive() {
+    flowJobActive = Boolean(
+      flowSlots.flow.jobActive || flowSlots.flowmusic.jobActive,
+    );
+  }
+  function clearFlowIdleTimer(slot = flowSlots.flow) {
+    if (slot.idleTimer) {
+      clearTimeout(slot.idleTimer);
+      slot.idleTimer = null;
+    }
+  }
+  function scheduleFlowIdleCloseIfNeeded(slot = flowSlots.flow) {
+    clearFlowIdleTimer(slot);
+    if (
+      !stopped &&
+      !slot.jobActive &&
+      slot.win &&
+      !slot.win.isDestroyed() &&
+      !slot.win.isVisible()
+    ) {
+      slot.idleTimer = setTimeout(() => {
+        slot.idleTimer = null;
+        if (
+          !stopped &&
+          !slot.jobActive &&
+          slot.win &&
+          !slot.win.isDestroyed() &&
+          !slot.win.isVisible()
+        ) {
+          forceCloseFlowWindow(slot.key);
+        }
+      }, FLOW_HIDDEN_IDLE_CLOSE_MS);
+      slot.idleTimer.unref?.();
+    }
+  }
+  const onBeforeQuit = () => {
+    appQuitting = true;
+    for (const s of Object.values(flowSlots)) {
+      s.jobActive = false;
+      clearFlowIdleTimer(s);
+    }
+    recomputeFlowJobActive();
+  };
+  function forceCloseFlowWindow(slotKey) {
+    const targets =
+      slotKey && flowSlots[slotKey]
+        ? [flowSlots[slotKey]]
+        : Object.values(flowSlots);
+    for (const slot of targets) {
+      clearFlowIdleTimer(slot);
+      slot.jobActive = false;
+      slot.forceClosing = true;
+      try {
+        if (slot.win && !slot.win.isDestroyed()) {
+          slot.win.destroy();
+        }
+      } catch {
+        try {
+          if (slot.win && !slot.win.isDestroyed()) slot.win.close();
+        } catch {}
+      } finally {
+        slot.win = null;
+        slot.forceClosing = false;
+      }
+    }
+    recomputeFlowJobActive();
+    writeFlowStatus();
+  }
+  function syncFlowAudioMute(slot) {
+    const targets = slot ? [slot] : Object.values(flowSlots);
+    for (const s of targets) {
+      try {
+        if (s.win && !s.win.isDestroyed() && s.win.webContents) {
+          const shouldMute = !s.win.isVisible() || Boolean(s.win.isMinimized?.());
+          s.win.webContents.setAudioMuted(shouldMute);
+        }
+      } catch {}
+    }
+  }
+  function snapshotSlotStatus(slot) {
+    const alive = !!slot.win && !slot.win.isDestroyed();
+    return {
+      open: alive,
+      visible: alive ? !!slot.win.isVisible() : false,
+      muted: alive ? Boolean(slot.win.webContents?.isAudioMuted?.()) : true,
+      busy: Boolean(slot.jobActive),
+      url: alive ? slot.win.webContents?.getURL?.() || "" : "",
+    };
+  }
   function writeFlowStatus() {
     if (!options.flowStatusFile) return;
-    const alive = !!flowWin && !flowWin.isDestroyed();
+    const flowSt = snapshotSlotStatus(flowSlots.flow);
+    const musicSt = snapshotSlotStatus(flowSlots.flowmusic);
+    const primary = flowSt.open ? flowSt : musicSt.open ? musicSt : flowSt;
     const payload = {
       version: 1,
       pid: process.pid,
-      open: alive,
-      visible: alive ? !!flowWin.isVisible() : false,
-      url: alive ? flowWin.webContents?.getURL?.() || "" : "",
+      open: flowSt.open || musicSt.open,
+      visible: flowSt.visible || musicSt.visible,
+      muted: primary.muted,
+      busy: flowJobActive,
+      url: primary.url,
+      slots: {
+        flow: flowSt,
+        flowmusic: musicSt,
+      },
       seq: lastFlowSeq,
       updatedAt: Date.now(),
     };
@@ -147,16 +284,20 @@ function installNativeController(options) {
       } catch {}
     }
   }
-  function allowedFlowUrl(raw) {
+  function allowedFlowUrl(raw, fallback = "https://flow.google.com/") {
     try {
       const u = new URL(String(raw || ""));
-      return ["https://flow.google.com", "https://labs.google"].includes(
-        u.origin,
-      )
+      return [
+        "https://flow.google.com",
+        "https://labs.google",
+        "https://www.flowmusic.app",
+        "https://flowmusic.app",
+        "https://flowmusic.google",
+      ].includes(u.origin)
         ? u.href
-        : "https://flow.google.com/";
+        : fallback;
     } catch {
-      return "https://flow.google.com/";
+      return fallback;
     }
   }
   function flowPartition() {
@@ -172,21 +313,23 @@ function installNativeController(options) {
     } catch {}
     return "persist:agpa-gemini";
   }
-  function ensureFlowWindow(url, show) {
-    if (flowWin && !flowWin.isDestroyed()) {
+  function ensureFlowWindow(url, show, slotKey) {
+    const slot = resolveFlowSlot(slotKey, url);
+    if (slot.win && !slot.win.isDestroyed()) {
       if (show) {
-        if (flowWin.isMinimized?.()) flowWin.restore();
-        flowWin.show();
-        flowWin.focus();
+        if (slot.win.isMinimized?.()) slot.win.restore();
+        slot.win.show();
+        slot.win.focus();
       }
+      syncFlowAudioMute(slot);
       writeFlowStatus();
-      return flowWin;
+      return slot.win;
     }
-    flowWin = new BrowserWindow({
+    const flowWin = new BrowserWindow({
       width: 1200,
       height: 820,
       show: !!show,
-      title: "Google Flow",
+      title: slot.title,
       autoHideMenuBar: true,
       webPreferences: {
         partition: flowPartition(),
@@ -197,6 +340,10 @@ function installNativeController(options) {
         allowRunningInsecureContent: false,
       },
     });
+    slot.win = flowWin;
+    try {
+      flowWin.webContents?.setAudioMuted?.(!show);
+    } catch {}
     flowWin.webContents.setWindowOpenHandler(({ url: nextUrl }) => {
       try {
         const u = new URL(nextUrl);
@@ -204,6 +351,9 @@ function installNativeController(options) {
           [
             "https://flow.google.com",
             "https://labs.google",
+            "https://www.flowmusic.app",
+            "https://flowmusic.app",
+            "https://flowmusic.google",
             "https://accounts.google.com",
             "https://consent.google.com",
           ].includes(u.origin)
@@ -215,44 +365,114 @@ function installNativeController(options) {
       } catch {}
       return { action: "deny" };
     });
-    flowWin.on("show", writeFlowStatus);
-    flowWin.on("hide", writeFlowStatus);
+    flowWin.on("show", () => {
+      clearFlowIdleTimer(slot);
+      syncFlowAudioMute(slot);
+      writeFlowStatus();
+    });
+    flowWin.on("hide", () => {
+      syncFlowAudioMute(slot);
+      writeFlowStatus();
+      scheduleFlowIdleCloseIfNeeded(slot);
+    });
+    flowWin.on("minimize", () => {
+      syncFlowAudioMute(slot);
+      writeFlowStatus();
+    });
+    flowWin.on("restore", () => {
+      syncFlowAudioMute(slot);
+      writeFlowStatus();
+    });
+    flowWin.on("close", (e) => {
+      if (!stopped && !slot.forceClosing && !appQuitting) {
+        e.preventDefault();
+        flowWin?.hide();
+        syncFlowAudioMute(slot);
+        writeFlowStatus();
+        scheduleFlowIdleCloseIfNeeded(slot);
+      }
+    });
     flowWin.on("closed", () => {
-      flowWin = null;
+      clearFlowIdleTimer(slot);
+      if (slot.win === flowWin) slot.win = null;
+      slot.forceClosing = false;
       writeFlowStatus();
     });
     flowWin.webContents.on("did-navigate", writeFlowStatus);
     flowWin.webContents.on("did-navigate-in-page", writeFlowStatus);
-    flowWin.loadURL(allowedFlowUrl(url));
+    flowWin.loadURL(allowedFlowUrl(url, slot.defaultUrl));
     if (show) flowWin.focus();
     writeFlowStatus();
     return flowWin;
   }
+  function executeOneFlowCmd(data) {
+    if (
+      !data ||
+      !Number.isSafeInteger(data.seq) ||
+      data.seq <= lastFlowSeq
+    ) {
+      return;
+    }
+    lastFlowSeq = data.seq;
+    const explicitSlot =
+      data.slot === "flow" || data.slot === "flowmusic" ? data.slot : "";
+    const slot = resolveFlowSlot(explicitSlot, data.url);
+    if (typeof data.busy === "boolean") {
+      slot.jobActive = data.busy;
+      recomputeFlowJobActive();
+      if (slot.jobActive) clearFlowIdleTimer(slot);
+      else scheduleFlowIdleCloseIfNeeded(slot);
+    }
+    if (data.action === "open") {
+      if (explicitSlot) ensureFlowWindow(data.url, data.show === true, explicitSlot);
+      else ensureFlowWindow(data.url, data.show === true);
+    } else if (data.action === "show") {
+      if (explicitSlot) {
+        ensureFlowWindow(data.url, true, explicitSlot);
+      } else {
+        const targetSlot =
+          flowSlots.flow.win && !flowSlots.flow.win.isDestroyed()
+            ? flowSlots.flow
+            : flowSlots.flowmusic.win && !flowSlots.flowmusic.win.isDestroyed()
+              ? flowSlots.flowmusic
+              : slot;
+        ensureFlowWindow(data.url || targetSlot.defaultUrl, true, targetSlot.key);
+      }
+    } else if (data.action === "hide") {
+      const hideTargets = explicitSlot ? [slot] : Object.values(flowSlots);
+      for (const s of hideTargets) {
+        if (s.win && !s.win.isDestroyed()) s.win.hide();
+        syncFlowAudioMute(s);
+        scheduleFlowIdleCloseIfNeeded(s);
+      }
+      writeFlowStatus();
+    } else if (data.action === "setBusy") {
+      slot.jobActive = Boolean(data.busy);
+      recomputeFlowJobActive();
+      writeFlowStatus();
+      if (slot.jobActive) clearFlowIdleTimer(slot);
+      else scheduleFlowIdleCloseIfNeeded(slot);
+    } else if (data.action === "close") {
+      forceCloseFlowWindow(explicitSlot || undefined);
+    } else if (data.action === "navigate") {
+      const win = ensureFlowWindow(data.url, data.show === true, slot.key);
+      win.loadURL(allowedFlowUrl(data.url, slot.defaultUrl));
+    }
+  }
   function applyFlowRequest() {
     if (stopped || !options.flowRequestFile) return;
     try {
-      if (fs.statSync(options.flowRequestFile).size > 4096) return;
+      if (fs.statSync(options.flowRequestFile).size > 16384) return;
       const data = JSON.parse(fs.readFileSync(options.flowRequestFile, "utf8"));
-      if (
-        data?.version !== 1 ||
-        !Number.isSafeInteger(data.seq) ||
-        data.seq <= lastFlowSeq
-      )
+      if (data?.version !== 1) return;
+      if (Array.isArray(data.commands) && data.commands.length) {
+        const ordered = [...data.commands]
+          .filter((c) => Number.isSafeInteger(c?.seq) && c.seq > lastFlowSeq)
+          .sort((a, b) => a.seq - b.seq);
+        for (const cmd of ordered) executeOneFlowCmd(cmd);
         return;
-      lastFlowSeq = data.seq;
-      if (data.action === "open") {
-        ensureFlowWindow(data.url, data.show !== false);
-      } else if (data.action === "show") {
-        ensureFlowWindow(data.url, true);
-      } else if (data.action === "hide") {
-        if (flowWin && !flowWin.isDestroyed()) flowWin.hide();
-        writeFlowStatus();
-      } else if (data.action === "close") {
-        if (flowWin && !flowWin.isDestroyed()) flowWin.close();
-      } else if (data.action === "navigate") {
-        const win = ensureFlowWindow(data.url, data.show !== false);
-        win.loadURL(allowedFlowUrl(data.url));
       }
+      executeOneFlowCmd(data);
     } catch {}
   }
   const heartbeat = setInterval(receipt, 5000);
@@ -264,8 +484,8 @@ function installNativeController(options) {
       fs.unwatchFile(options.requestFile, apply);
       if (options.flowRequestFile)
         fs.unwatchFile(options.flowRequestFile, applyFlowRequest);
-      if (flowWin && !flowWin.isDestroyed()) flowWin.close();
-      flowWin = null;
+      app.removeListener?.("before-quit", onBeforeQuit);
+      forceCloseFlowWindow();
       if (app.dock && typeof app.dock.setIcon === "function")
         app.dock.setIcon(original);
       if (tray && !tray.isDestroyed()) tray.setImage(trayOriginal);
@@ -277,6 +497,7 @@ function installNativeController(options) {
       receipt();
     },
   });
+  app.on?.("before-quit", onBeforeQuit);
   fs.watchFile(options.requestFile, { interval: 400, persistent: false }, apply);
   if (options.flowRequestFile) {
     fs.watchFile(

@@ -456,3 +456,231 @@ test("manual plugin install persists crossVersionNoticeAck across restarts so th
   await restarted.initialize();
   assert.equal((await restarted.status()).crossVersionNoticeAck, true);
 });
+
+test("semver comparison preserves prerelease ordering and never lets a prerelease overwrite a stable release", () => {
+  assert.equal(core.newer("2.0.0", "2.0.0-rc.1"), true);
+  assert.equal(core.newer("2.0.0-rc.1", "2.0.0"), false);
+  assert.equal(core.newer("2.0.0-beta.2", "2.0.0-beta.1"), true);
+  assert.equal(core.newer("2.0.0-beta.10", "2.0.0-beta.2"), true);
+  assert.equal(core.newer("2.0.0-rc.1", "2.0.0-beta.9"), true);
+  assert.equal(core.newer("2.0.0-beta.1", "2.0.0-beta.1"), false);
+});
+
+test("parseReleaseNotes splits trilingual GitHub release body and strips footer links", () => {
+  const sample = [
+    "## 更新内容（简体中文）",
+    "",
+    "### 新增功能",
+    "- 支持多语言更新说明展示",
+    "",
+    "---",
+    "",
+    "## What's Changed (English)",
+    "",
+    "### Features",
+    "- Multilingual release notes with Google Translate fallback",
+    "",
+    "<details>",
+    "<summary><strong>繁體中文更新說明</strong></summary>",
+    "",
+    "### 新增功能",
+    "- 支援多語系更新說明顯示",
+    "",
+    "</details>",
+    "",
+    "---",
+    "",
+    "完整更新日志 / Full Changelog：https://github.com/L245T/antigravity-plugin/compare/v1.9.9...v2.0.0",
+    "安装与更新指南 / Install & Update：https://github.com/L245T/antigravity-plugin#installation",
+  ].join("\n");
+  const parsed = core.parseReleaseNotes(sample);
+  assert.ok(parsed);
+  assert.match(parsed.zh, /支持多语言更新说明展示/);
+  assert.match(parsed.en, /Multilingual release notes/);
+  assert.match(parsed["zh-TW"], /支援多語系更新說明顯示/);
+  assert.doesNotMatch(parsed.en, /Full Changelog/);
+  assert.doesNotMatch(parsed["zh-TW"], /Full Changelog/);
+
+  const legacy = core.parseReleaseNotes(
+    "### Highlights\n- Fixed hot reload race\n\nFull Changelog: https://example.com",
+  );
+  assert.ok(legacy);
+  assert.match(legacy.en, /Fixed hot reload race/);
+  assert.doesNotMatch(legacy.en, /Full Changelog/);
+  assert.equal(core.parseReleaseNotes(""), null);
+});
+
+test("updater extracts GitHub releaseNotes and persists them across restarts", async (t) => {
+  const f = await installed(t),
+    configDir = await folder(t);
+  const bodyMd = [
+    "## 更新内容（简体中文）",
+    "- 修复更新展示",
+    "## What's Changed (English)",
+    "- Show localized release notes",
+    "<details><summary><strong>繁體中文更新說明</strong></summary>",
+    "- 修復更新顯示",
+    "</details>",
+  ].join("\n");
+  const release = {
+    tag_name: "v" + f.data.version,
+    draft: false,
+    prerelease: false,
+    published_at: "2026-12-22T00:00:00Z",
+    body: bodyMd,
+    assets: [
+      {
+        name: "plugin-update.json",
+        browser_download_url: `https://github.com/${core.REPO}/releases/download/v${f.data.version}/plugin-update.json`,
+      },
+      {
+        name: f.metadata.packages.linux.name,
+        browser_download_url: `https://github.com/${core.REPO}/releases/download/v${f.data.version}/${f.metadata.packages.linux.name}`,
+      },
+    ],
+  };
+  const fetcher = async (url) => {
+    if (url.includes("/releases/latest")) {
+      return new Response(JSON.stringify(release));
+    }
+    if (url.endsWith("plugin-update.json")) {
+      return new Response(JSON.stringify(f.metadata));
+    }
+    if (url.endsWith(".json.gz")) return new Response(f.compressed);
+    throw Error("Unexpected URL");
+  };
+  const options = {
+    current: "1.0.0",
+    paths: { configDir, installDir: f.directory },
+    platform: "linux",
+    arch: "x64",
+    managed: true,
+    fetcher,
+  };
+  const updater = createUpdater(options);
+  await updater.initialize();
+  const checked = await updater.check();
+  assert.equal(checked.available, true);
+  assert.equal(checked.releaseNotes.zh, "- 修复更新展示");
+  assert.equal(checked.releaseNotes.en, "- Show localized release notes");
+  assert.equal(checked.releaseNotes["zh-TW"], "- 修復更新顯示");
+  assert.equal(
+    checked.releaseUrl,
+    `https://github.com/${core.REPO}/releases/tag/v${f.data.version}`,
+  );
+  updater.close();
+
+  const restarted = createUpdater(options);
+  t.after(() => restarted.close());
+  await restarted.initialize();
+  const restored = await restarted.status();
+  assert.equal(restored.releaseNotes.en, "- Show localized release notes");
+  assert.equal(restored.releaseNotes["zh-TW"], "- 修復更新顯示");
+  assert.equal(
+    restored.releaseUrl,
+    `https://github.com/${core.REPO}/releases/tag/v${f.data.version}`,
+  );
+});
+
+test("REQ-037: requiresFullRestart parses both manifest flag and Release HTML marker, strips marker from notes, and propagates into job and status", async (t) => {
+  // 1. Dual-source parser & markdown stripping
+  assert.equal(
+    core.parseRequiresFullRestart({ requiresFullRestart: true }, "", "darwin"),
+    true,
+  );
+  assert.equal(
+    core.parseRequiresFullRestart(
+      { packages: { win32: { requiresFullRestart: true } } },
+      "",
+      "win32",
+    ),
+    true,
+  );
+  assert.equal(
+    core.parseRequiresFullRestart({}, "<!-- agpa:requires-restart -->\n## 更新内容", "linux"),
+    true,
+  );
+  assert.equal(
+    core.parseRequiresFullRestart({}, "## 更新内容\n- 普通更新", "darwin"),
+    false,
+  );
+  const parsed = core.parseReleaseNotes(
+    "<!-- agpa:requires-restart -->\n## 更新内容\n- 需完全重启生效",
+  );
+  assert.equal(parsed.zh, "- 需完全重启生效");
+
+  // 2. End-to-end updater persistence & worker job propagation
+  const f = await installed(t),
+    configDir = await folder(t);
+  const release = {
+    tag_name: "v" + f.data.version,
+    draft: false,
+    prerelease: false,
+    published_at: "2026-12-24T00:00:00Z",
+    body: "<!-- agpa:requires-full-restart -->\n## 更新内容\n- 需完全重启",
+    assets: [
+      {
+        name: "plugin-update.json",
+        browser_download_url: `https://github.com/${core.REPO}/releases/download/v${f.data.version}/plugin-update.json`,
+      },
+      {
+        name: f.metadata.packages.linux.name,
+        browser_download_url: `https://github.com/${core.REPO}/releases/download/v${f.data.version}/${f.metadata.packages.linux.name}`,
+      },
+    ],
+  };
+  let dispatchedId = null;
+  const fetcher = async (url) => {
+    if (url.includes("/releases/latest"))
+      return new Response(JSON.stringify(release));
+    if (url.endsWith("plugin-update.json"))
+      return new Response(
+        JSON.stringify({ ...f.metadata, requiresFullRestart: true }),
+      );
+    if (url.endsWith(".json.gz")) return new Response(f.compressed);
+    throw Error("Unexpected URL");
+  };
+  const updater = createUpdater({
+    current: "1.0.0",
+    paths: { configDir, installDir: f.directory },
+    platform: "linux",
+    arch: "x64",
+    managed: true,
+    fetcher,
+    dispatch: async (id) => {
+      dispatchedId = id;
+    },
+  });
+  t.after(() => updater.close());
+  await updater.initialize();
+  const checked = await updater.check();
+  assert.equal(checked.requiresFullRestart, true);
+  assert.equal(checked.releaseNotes.zh, "- 需完全重启");
+
+  await updater.install(true);
+  assert.ok(dispatchedId);
+  const job = JSON.parse(
+    await fs.readFile(
+      path.join(configDir, "updates", dispatchedId + ".json"),
+      "utf8",
+    ),
+  );
+  assert.equal(job.requiresFullRestart, true);
+
+  // 3. Static assertions on platform-specific UI prompts & build script
+  const uiSrc = await fs.readFile(
+    path.join(__dirname, "../common/plugin-update-settings.js"),
+    "utf8",
+  );
+  assert.match(uiSrc, /Antigravity \(Customized\)/);
+  assert.match(uiSrc, /Antigravity \(customized\)/);
+  assert.match(uiSrc, /data-pu-pre-restart-note/);
+  assert.match(uiSrc, /postRestart/);
+
+  const buildSrc = await fs.readFile(
+    path.join(__dirname, "../scripts/build-update.cjs"),
+    "utf8",
+  );
+  assert.match(buildSrc, /--requires-restart/);
+  assert.match(buildSrc, /requiresFullRestart/);
+});

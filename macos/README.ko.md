@@ -57,7 +57,7 @@ chmod +x macos/install.sh macos/disable.sh macos/start.sh macos/build-app.sh
 - **백그라운드 데몬 및 로그인 시 자동 실행**: 표준 사용자 수준 LaunchAgent로 관리됩니다.
   - `~/Library/LaunchAgents/com.antigravity-plugin.helper.plist`
   - `~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`
-- **컴퓨터 제어 (Computer Use)**: 공식 macOS 유니버설 드라이버 `cua-driver-rs-0.77.0-darwin-universal-binary.tar.gz`를 자동 다운로드·검증해 직접 실행합니다. 설정 화면에 **손쉬운 사용** 및 **화면 및 시스템 오디오 녹음** 시스템 설정 바로가기 버튼이 내장되어 있습니다. 자세한 내용은 [docs/ko/COMPUTER_USE.md](../docs/ko/COMPUTER_USE.md)를 참고하십시오.
+- **컴퓨터 제어 (Computer Use)**: 공식 macOS 유니버설 드라이버 `cua-driver-rs-0.85.0-darwin-universal-binary.tar.gz`를 자동 다운로드·검증해 직접 실행합니다. 설정 화면에 **손쉬운 사용** 및 **화면 및 시스템 오디오 녹음** 시스템 설정 바로가기 버튼이 내장되어 있습니다. 자세한 내용은 [docs/ko/COMPUTER_USE.md](../docs/ko/COMPUTER_USE.md)를 참고하십시오.
 - **외부 브라우저**: `/Applications`와 `~/Applications`의 Chrome, Brave, Edge, Vivaldi, Opera, Chromium을 자동 탐지하며 Playwright 확장과 원격 디버깅 이중 모드를 지원합니다. 자세한 내용은 [docs/ko/BROWSER_USE.md](../docs/ko/BROWSER_USE.md)를 참고하십시오.
 - **플러그인 업데이트**: `L245T/antigravity-plugin`의 `darwin-universal` 릴리스 패키지를 기준으로 업데이트 확인 및 안전 롤백을 수행합니다. 자세한 내용은 [docs/ko/UPDATES.md](../docs/ko/UPDATES.md)를 참고하십시오.
 

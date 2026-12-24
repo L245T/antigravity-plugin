@@ -1,7 +1,13 @@
 /* Local application appearance and startup preferences in native Settings. */
 (() => {
   "use strict";
-  const VERSION = "1.1.46";
+  const VERSION = "1.1.54";
+  const DEV_PET_STYLES = new Set([
+    "gemini_chan",
+    "neko_chan",
+    "shiba_chan",
+    "ghost_chan",
+  ]);
   const i18n = globalThis.__AGPAI18n;
   const initial = globalThis.__AGPA_APP_SETTINGS__ || {
     version: 2,
@@ -26,13 +32,16 @@
   let state = initial,
     section = null,
     languageSection = null,
+    themePackSection = null,
     batteryPowerSection = null,
     contextOverrideRow = null,
     homeUsageRow = null,
     homeUsageFallbackSection = null,
     startupSection = null,
     geminiSection = null,
+    flowPageSubtitle = null,
     extensionsSection = null,
+    flowCapabilitiesSection = null,
     petPageSubtitle = null,
     petStatusSection = null,
     petAppearanceSection = null,
@@ -97,6 +106,7 @@
   styles.id = "agpa-app-settings-styles";
   styles.textContent = `
   .agpa-app-icon-section {display:flex;flex-direction:column;gap:8px;margin-top:20px;color:var(--foreground,#0a0a0c);font-family:var(--agpa-settings-font,inherit)}
+  .agpa-app-icon-section :is(button,input,select,textarea) {font-family:inherit}
   .agpa-app-icon-section > h3 {display:inline-flex;align-items:center;gap:6px;font-size:var(--agpa-section-title-size,14px);font-weight:var(--agpa-section-title-weight,500);line-height:var(--agpa-section-title-lh,1.4);margin:0;color:var(--foreground,#0a0a0c)}
   .agpa-app-icon-section > h3::after {content:var(--agpa-plugin-badge,"(plugin)") / "";font-size:11px;font-weight:500;line-height:1.4;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent);color:var(--primary,#2f75c3)}
   .agpa-native-card {display:flex;flex-direction:column;border:1px solid var(--border,rgba(10,10,12,.08));border-radius:var(--agpa-card-radius,var(--nux-radius-lg,12px));background:transparent;overflow:hidden}
@@ -138,7 +148,7 @@
   .agpa-patch-actions button,.agpa-patch-actions .agpa-app-icon-option {padding:6px 13px;border-radius:999px;border:0;background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c);font-family:inherit;font-size:var(--agpa-control-font-size,12.5px);font-weight:var(--agpa-control-font-weight,500);line-height:1.35;cursor:pointer;box-shadow:none}
   .agpa-patch-actions button:hover:not(:disabled),.agpa-patch-actions .agpa-app-icon-option:hover:not(:disabled) {background:color-mix(in srgb,var(--foreground,#0a0a0c) 11%,transparent)}
   .agpa-shortcut-input {background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c);min-width:150px;max-width:210px;text-align:center}
-  .agpa-shortcut-key {padding:5px 12px;border:1px solid var(--border,rgba(10,10,12,.08));border-radius:999px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:var(--agpa-control-font-size,12.5px);font-weight:500;line-height:1.35}
+  .agpa-shortcut-key {padding:5px 12px;border:1px solid var(--border,rgba(10,10,12,.08));border-radius:999px;font-family:inherit;font-size:var(--agpa-control-font-size,12.5px);font-weight:500;line-height:1.35}
   .agpa-native-select {appearance:none;-webkit-appearance:none;padding:6px 30px 6px 14px;border:0;border-radius:999px;background-color:var(--secondary,rgba(10,10,12,.06));background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;color:var(--foreground,#0a0a0c);font-family:inherit;font-size:var(--agpa-control-font-size,12.5px);font-weight:var(--agpa-control-font-weight,500);line-height:1.35;cursor:pointer;min-width:136px;flex-shrink:0;transition:background-color .15s}
   .agpa-native-select option {background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font-family:inherit}
   .agpa-native-select:hover:not(:disabled) {background-color:color-mix(in srgb,var(--foreground,#0a0a0c) 11%,transparent)}
@@ -205,6 +215,10 @@
   .agpa-pet-install-disable {border:0;background:transparent;padding:4px 2px;font-family:inherit;font-size:12px;color:var(--muted-foreground,#71717a);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
   .agpa-pet-install-disable:hover:not(:disabled) {color:var(--foreground,#0a0a0c)}
   .agpa-pet-install-disable:disabled {opacity:.45;cursor:default}
+  .agpa-theme-pack-chips {display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  .agpa-theme-pack-chip {display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:500;line-height:1.35;background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c);border:1px solid var(--border,rgba(10,10,12,.08))}
+  .agpa-theme-pack-dot {width:7px;height:7px;border-radius:9999px;flex-shrink:0}
+  .agpa-pet-custom-path {display:inline-block;margin-top:4px;padding:2px 7px;border-radius:6px;background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c);font-family:inherit;font-size:11.5px;word-break:break-all}
   @keyframes agpaPetFadeIn {from{opacity:0}to{opacity:1}}
   @keyframes agpaPetPopIn {from{opacity:0;transform:translateY(6px) scale(.97)}to{opacity:1;transform:none}}
  `;
@@ -232,6 +246,44 @@
     const str = String(value);
     if (style.getPropertyValue(name) !== str) style.setProperty(name, str);
   }
+  function syncNativeLanguageSectionHint(appearanceRoot) {
+    if (!languageSection) return;
+    const scope = appearanceRoot || languageSection.parentElement || document;
+    const hasNativeLang = Boolean(
+      scope?.querySelector?.("#appearance-language") ||
+      document.querySelector?.("#appearance-language"),
+    );
+    const prev = languageSection.getAttribute("data-agpa-host-i18n") === "true";
+    if (
+      hasNativeLang === prev &&
+      languageSection.hasAttribute("data-agpa-host-i18n-synced")
+    ) {
+      return;
+    }
+    languageSection.setAttribute("data-agpa-host-i18n-synced", "true");
+    if (hasNativeLang) {
+      languageSection.setAttribute("data-agpa-host-i18n", "true");
+    } else {
+      languageSection.removeAttribute("data-agpa-host-i18n");
+    }
+    const titleEl = languageSection.querySelector("#agpa-language-title");
+    const descEl = languageSection.querySelector("[data-agpa-language-desc]");
+    if (titleEl) {
+      i18n.set(
+        titleEl,
+        hasNativeLang ? "Plugin language & translation" : "Language",
+      );
+    }
+    if (descEl) {
+      i18n.set(
+        descEl,
+        hasNativeLang
+          ? "Antigravity's native interface language is managed above; this setting controls plugin UI and translation helpers."
+          : "Choose the display language for plugin controls, or follow your system language.",
+      );
+    }
+  }
+
   function paint() {
     if (typeof i18n.setPreference === "function")
       i18n.setPreference(state.language || "system");
@@ -250,6 +302,7 @@
       langSelect.value = state.language || "system";
       langSelect.disabled = busy;
     }
+    syncNativeLanguageSectionHint();
     for (const b of startupSection?.querySelectorAll(
       "[data-agpa-startup-view]",
     ) || []) {
@@ -317,11 +370,18 @@
       restyle.checked = state.geminiRestyle !== false;
       restyle.disabled = busy || !fusionEnabled;
     }
+    const fi = state.flowImage || {};
+    const flowEnabled = Boolean(fi.enabled);
+    const flowFeatures = fi.features || {
+      image: true,
+      video: true,
+      audio: true,
+    };
     const flowToggle = extensionsSection?.querySelector(
       "[data-agpa-flow-image-enabled]",
     );
     if (flowToggle) {
-      flowToggle.checked = Boolean(state.flowImage?.enabled);
+      flowToggle.checked = flowEnabled;
       flowToggle.disabled = busy;
     }
     const flowOpenBtn = extensionsSection?.querySelector(
@@ -334,7 +394,6 @@
       "[data-agpa-flow-status]",
     );
     if (flowMeta) {
-      const fi = state.flowImage || {};
       if (fi.error === "serverConflict") {
         i18n.set(
           flowMeta,
@@ -345,7 +404,7 @@
           flowMeta,
           "Google Flow skill was modified locally; resolve before enabling.",
         );
-      } else if (fi.enabled) {
+      } else if (flowEnabled) {
         i18n.set(
           flowMeta,
           fi.skillReady
@@ -355,6 +414,27 @@
       } else {
         i18n.set(flowMeta, "");
       }
+    }
+    const flowImageFeat = flowCapabilitiesSection?.querySelector(
+      "[data-agpa-flow-feature-image]",
+    );
+    if (flowImageFeat) {
+      flowImageFeat.checked = flowFeatures.image !== false;
+      flowImageFeat.disabled = busy || !flowEnabled;
+    }
+    const flowVideoFeat = flowCapabilitiesSection?.querySelector(
+      "[data-agpa-flow-feature-video]",
+    );
+    if (flowVideoFeat) {
+      flowVideoFeat.checked = flowFeatures.video !== false;
+      flowVideoFeat.disabled = busy || !flowEnabled;
+    }
+    const flowAudioFeat = flowCapabilitiesSection?.querySelector(
+      "[data-agpa-flow-feature-audio]",
+    );
+    if (flowAudioFeat) {
+      flowAudioFeat.checked = flowFeatures.audio !== false;
+      flowAudioFeat.disabled = busy || !flowEnabled;
     }
     const petPref = state.desktopPet || {
       enabled: true,
@@ -374,14 +454,35 @@
     if (petAppearanceSection) {
       setHidden(petAppearanceSection, !petEnabled);
     }
+    const devMode = state.devMode === true;
     const petControlsDisabled =
       petBusy || !petEnabled || petStatus.supported === false;
+    petStyleSelect?.setHiddenChoices?.(devMode ? [] : DEV_PET_STYLES);
+    const effectivePetStyle =
+      !devMode && DEV_PET_STYLES.has(petPref.pet)
+        ? "prism"
+        : petPref.pet || "prism";
     if (!busy) {
-      petStyleSelect?.setValue(petPref.pet || "prism");
+      petStyleSelect?.setValue(effectivePetStyle);
       petPowerSelect?.setValue(petPref.powerMode || "auto");
     }
     petStyleSelect?.setDisabled(petControlsDisabled);
     petPowerSelect?.setDisabled(petControlsDisabled);
+    const petStyleDesc = petAppearanceSection?.querySelector(
+      "[data-agpa-pet-style-desc]",
+    );
+    if (petStyleDesc) {
+      i18n.set(
+        petStyleDesc,
+        devMode
+          ? "Switch anytime between 4 glazed-gummy 3D forms and 4 Q-version 2D anime sprite companions (including Gemini-chan)."
+          : "Switch anytime between 4 glazed-gummy 3D forms with live expression and subagent orbit animations.",
+      );
+    }
+    const petCustomRow = petAppearanceSection?.querySelector(
+      "[data-agpa-pet-custom-row]",
+    );
+    if (petCustomRow) setHidden(petCustomRow, !devMode);
     const petPatBtn = petStatusSection?.querySelector("[data-agpa-pet-pat]");
     if (petPatBtn) {
       setHidden(petPatBtn, !petEnabled);
@@ -400,7 +501,7 @@
       if (petStatus.supported === false) {
         dotState = "error";
         i18n.set(petMeta, "Unsupported platform");
-      } else if (petStatus.installing) {
+      } else if (petStatus.installing || petStatus.autoUpgrading) {
         dotState = "working";
         const phaseKey =
           petStatus.installPhase === "verify"
@@ -409,9 +510,32 @@
               ? "Extracting desktop pet…"
               : "Downloading desktop pet…";
         i18n.set(petMeta, phaseKey);
+      } else if (petStatus.upgradeRetrying) {
+        dotState = "working";
+        i18n.set(petMeta, "Upgrade retrying in background…");
+      } else if (petStatus.upgradeFailed) {
+        dotState = "error";
+        setText(
+          petMeta,
+          petStatus.error ||
+            i18n.t("Upgrade failed · Click Reinstall to retry"),
+        );
       } else if (petStatus.error || petStatus.fallbackReason) {
         dotState = "error";
-        setText(petMeta, petStatus.error || petStatus.fallbackReason);
+        const fbMap = {
+          no_x11_display:
+            "X11 / XWayland display unavailable (enable XWayland to use Desktop Pet).",
+          no_compositor:
+            "No X11 compositor detected; transparent Desktop Pet window requires a compositor.",
+          incompatible_system_libs:
+            "System GLIBC/libstdc++ is too old for this Desktop Pet build.",
+        };
+        setText(
+          petMeta,
+          fbMap[petStatus.fallbackReason] ||
+            petStatus.error ||
+            petStatus.fallbackReason,
+        );
       } else if (petStatus.running) {
         dotState = "running";
         i18n.set(
@@ -455,6 +579,51 @@
     if (batteryPowerSave) {
       batteryPowerSave.checked = state.batteryPowerSave !== false;
       batteryPowerSave.disabled = busy;
+    }
+    if (themePackSection) setHidden(themePackSection, !devMode);
+    const themePackToggle = themePackSection?.querySelector(
+      "[data-agpa-theme-pack-enabled]",
+    );
+    if (themePackToggle) {
+      themePackToggle.checked = state.themePackEnabled !== false;
+      themePackToggle.disabled = busy || !devMode;
+    }
+    const themePackOverview = themePackSection?.querySelector(
+      "[data-agpa-theme-pack-overview]",
+    );
+    const themePackMeta = themePackSection?.querySelector(
+      "[data-agpa-theme-pack-meta]",
+    );
+    if (themePackOverview && themePackMeta) {
+      const tp = state.themePackStatus || {};
+      const tpEnabled = state.themePackEnabled !== false;
+      setHidden(themePackOverview, !tpEnabled);
+      if (tpEnabled && tp.installed) {
+        i18n.set(
+          themePackMeta,
+          "Synced · {pairs} dual-mode presets ({themes} themes) ready in Appearance → Preset",
+          { pairs: tp.pairCount || 15, themes: tp.themeCount || 30 },
+        );
+      } else if (tpEnabled) {
+        i18n.set(
+          themePackMeta,
+          "Ready · 15 dual-mode presets (30 themes) sync to Appearance → Preset",
+        );
+      } else {
+        i18n.set(themePackMeta, "");
+      }
+    }
+    const petCustomPathEl = petAppearanceSection?.querySelector(
+      "[data-agpa-pet-custom-path]",
+    );
+    if (petCustomPathEl) {
+      const customDir = state.desktopPetStatus?.customSpritesDir || "";
+      setText(
+        petCustomPathEl,
+        customDir
+          ? `${customDir}/<petId>/atlas.png`
+          : "pet-custom/<petId>/atlas.png",
+      );
     }
     const contextOverride = contextOverrideRow?.querySelector(
       "[data-agpa-context-override]",
@@ -556,10 +725,10 @@
     if (petInstallModal?.isConnected) return petInstallModal;
     const iconRow = node("div", { class: "agpa-pet-install-icons" });
     for (const src of [
-      icons?.petPrism,
-      icons?.petFerro,
-      icons?.petMobius,
+      icons?.prism,
       icons?.petGemini,
+      icons?.ferro,
+      icons?.mobius,
     ]) {
       if (src) iconRow.append(node("img", { src, alt: "" }));
     }
@@ -659,7 +828,10 @@
       petPref.enabled !== false &&
       petStatus &&
       petStatus.supported !== false &&
-      petStatus.installed === false,
+      petStatus.installed === false &&
+      !petStatus.autoUpgrading &&
+      !petStatus.upgradeRetrying &&
+      !petStatus.hasPreviousInstallation,
     );
     if (!shouldPrompt) {
       if (petInstallTimer) {
@@ -746,27 +918,33 @@
           ? languageSection
           : action === "setBatteryPowerSave"
             ? batteryPowerSection
-            : action === "setContextIndicatorOverride"
-              ? contextOverrideRow
-              : action === "setTaskbarIcon"
-                ? section
-                : action === "setGeminiPrewarm" ||
-                    action === "setGeminiSidebarLimit" ||
-                    action === "setGeminiRestyle"
-                  ? geminiSection
-                  : action === "setFlowImageEnabled" ||
-                      action === "openFlowWindow"
-                    ? extensionsSection
-                    : action === "setDesktopPetEnabled" ||
-                        action === "setDesktopPetStyle" ||
-                        action === "setDesktopPetPowerMode" ||
-                        action === "installDesktopPet" ||
-                        action === "patDesktopPet"
-                      ? petStatusSection
-                      : action === "setNativeWorkarounds" ||
-                          action === "setNativeFunctionalWorkarounds"
-                        ? compatibilitySection
-                        : startupSection
+            : action === "setThemePackEnabled"
+              ? themePackSection
+              : action === "setContextIndicatorOverride"
+                ? contextOverrideRow
+                : action === "setTaskbarIcon"
+                  ? section
+                  : action === "setGeminiPrewarm" ||
+                      action === "setGeminiSidebarLimit" ||
+                      action === "setGeminiRestyle"
+                    ? geminiSection
+                    : action === "setFlowImageEnabled" ||
+                        action === "openFlowWindow"
+                      ? extensionsSection
+                      : action === "setFlowImageFeatureEnabled" ||
+                          action === "setFlowVideoFeatureEnabled" ||
+                          action === "setFlowAudioFeatureEnabled"
+                        ? flowCapabilitiesSection
+                        : action === "setDesktopPetEnabled" ||
+                            action === "setDesktopPetStyle" ||
+                            action === "setDesktopPetPowerMode" ||
+                            action === "installDesktopPet" ||
+                            action === "patDesktopPet"
+                          ? petStatusSection
+                          : action === "setNativeWorkarounds" ||
+                              action === "setNativeFunctionalWorkarounds"
+                            ? compatibilitySection
+                            : startupSection
     )?.querySelector("[role=status]");
     if (status) i18n.set(status, "Applying…");
     try {
@@ -1197,17 +1375,25 @@
             ? "Mobius"
             : isPetStyle && choice === "gemini"
               ? "Gemini Spark"
-              : choice === "auto"
-                ? "Auto (OS)"
-                : choice === "ac"
-                  ? "3D (AC)"
-                  : choice === "battery"
-                    ? "2D Pixel (Battery)"
-                    : choice === "dynamic"
-                      ? "Dynamic"
-                      : choice === "antigravity"
-                        ? "Antigravity"
-                        : "Gemini";
+              : choice === "gemini_chan"
+                ? "Gemini-chan"
+                : choice === "neko_chan"
+                  ? "Mochi Neko"
+                  : choice === "shiba_chan"
+                    ? "Shiba Mochi"
+                    : choice === "ghost_chan"
+                      ? "Boo Spirit"
+                      : choice === "auto"
+                        ? "Auto (OS)"
+                        : choice === "ac"
+                          ? "3D (AC)"
+                          : choice === "battery"
+                            ? "2D Pixel (Battery)"
+                            : choice === "dynamic"
+                              ? "Dynamic"
+                              : choice === "antigravity"
+                                ? "Antigravity"
+                                : "Gemini";
   }
   function choiceIcon(choice, action) {
     const isPetStyle = action === "setDesktopPetStyle";
@@ -1284,6 +1470,7 @@
       supportsPopover ? list.matches(":popover-open") : !list.hidden;
     let current = "";
     let active = 0;
+    let hiddenChoices = new Set();
     const rows = choices.map((choice, index) => {
       const title = choiceTitle(choice, action);
       const iconWrap = node(
@@ -1316,9 +1503,19 @@
       list.append(row);
       return { choice, row, check };
     });
+    function visibleIndices() {
+      const out = [];
+      for (let idx = 0; idx < rows.length; idx++) {
+        if (!hiddenChoices.has(rows[idx].choice)) out.push(idx);
+      }
+      return out;
+    }
     function highlight(index) {
-      if (!rows.length) return;
-      active = ((index % rows.length) + rows.length) % rows.length;
+      const vis = visibleIndices();
+      if (!vis.length) return;
+      let target = index;
+      if (!vis.includes(target)) target = vis[0];
+      active = target;
       rows.forEach(({ row }, idx) =>
         row.toggleAttribute("data-active", idx === active),
       );
@@ -1340,9 +1537,11 @@
     }
     function open() {
       if (trigger.disabled || isOpen()) return;
+      const vis = visibleIndices();
+      if (!vis.length) return;
       const r = trigger.getBoundingClientRect();
       const width = Math.min(Math.max(188, r.width), window.innerWidth - 24);
-      const estimatedHeight = Math.min(rows.length * 38 + 10, 260);
+      const estimatedHeight = Math.min(vis.length * 38 + 10, 260);
       const below = window.innerHeight - r.bottom - 12;
       const above = r.top - 12;
       const down = below >= estimatedHeight || below >= above;
@@ -1367,14 +1566,14 @@
         list.hidden = false;
       }
       setAttr(trigger, "aria-expanded", "true");
-      const selIdx = Math.max(
-        0,
-        rows.findIndex((item) => item.choice === current),
-      );
-      highlight(selIdx);
+      const selIdx = vis.find((idx) => rows[idx].choice === current);
+      highlight(selIdx !== undefined ? selIdx : vis[0]);
     }
     function setValue(next) {
-      const target = choices.includes(next) ? next : choices[0];
+      const vis = visibleIndices();
+      const fallback = vis.length ? rows[vis[0]].choice : choices[0];
+      const target =
+        choices.includes(next) && !hiddenChoices.has(next) ? next : fallback;
       if (current === target) return;
       current = target;
       setAttr(trigger, "data-value", target);
@@ -1387,13 +1586,28 @@
         setText(check, selected ? "✓" : "");
       });
     }
+    function setHiddenChoices(nextHidden) {
+      hiddenChoices = new Set(nextHidden || []);
+      rows.forEach(({ choice, row }) => {
+        setHidden(row, hiddenChoices.has(choice));
+      });
+      if (hiddenChoices.has(current)) {
+        const vis = visibleIndices();
+        if (vis.length) setValue(rows[vis[0]].choice);
+      }
+    }
     function setDisabled(disabled) {
       const next = Boolean(disabled);
       if (trigger.disabled !== next) trigger.disabled = next;
       if (next) close();
     }
     function selectIndex(index) {
-      if (trigger.disabled || !rows[index]) return;
+      if (
+        trigger.disabled ||
+        !rows[index] ||
+        hiddenChoices.has(rows[index].choice)
+      )
+        return;
       const next = rows[index].choice;
       const changed = next !== current;
       setValue(next);
@@ -1413,18 +1627,24 @@
       if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
         event.preventDefault();
         open();
-        highlight(
+        const vis = visibleIndices();
+        if (!vis.length) return;
+        const pos = vis.indexOf(active);
+        const curPos = vis.findIndex((idx) => rows[idx].choice === current);
+        const nextIdx =
           event.key === "Home"
-            ? 0
+            ? vis[0]
             : event.key === "End"
-              ? rows.length - 1
+              ? vis[vis.length - 1]
               : wasOpen
-                ? active + (event.key === "ArrowDown" ? 1 : -1)
-                : Math.max(
-                    0,
-                    rows.findIndex((item) => item.choice === current),
-                  ),
-        );
+                ? vis[
+                    ((pos >= 0 ? pos : 0) +
+                      (event.key === "ArrowDown" ? 1 : -1) +
+                      vis.length) %
+                      vis.length
+                  ]
+                : vis[curPos >= 0 ? curPos : 0];
+        highlight(nextIdx);
       } else if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         if (wasOpen) selectIndex(active);
@@ -1440,6 +1660,7 @@
     setValue(choices[0]);
     root.append(trigger, list);
     root.setValue = setValue;
+    root.setHiddenChoices = setHiddenChoices;
     root.setDisabled = setDisabled;
     root.close = close;
     return root;
@@ -1522,7 +1743,7 @@
           !cur.hasAttribute("data-agpa-context-override-setting") &&
           !cur.hasAttribute("data-agpa-home-usage-setting") &&
           !cur.closest(
-            "[data-agpa-app-icon-setting],[data-agpa-language-setting],[data-agpa-battery-power-setting],[data-agpa-context-override-setting],[data-agpa-home-usage-setting]",
+            "[data-agpa-app-icon-setting],[data-agpa-language-setting],[data-agpa-theme-pack-setting],[data-agpa-battery-power-setting],[data-agpa-context-override-setting],[data-agpa-home-usage-setting]",
           ) &&
           cur.querySelector(
             "button,input,select,[role=switch],[role=combobox],[role=radiogroup]",
@@ -1536,7 +1757,7 @@
     return null;
   }
   const PLUGIN_SETTING_SELECTOR =
-    "[data-agpa-app-icon-setting],[data-agpa-language-setting],[data-agpa-battery-power-setting],[data-agpa-context-override-setting],[data-agpa-home-usage-setting],[data-agpa-startup-setting],[data-agpa-gemini-settings],[data-agpa-extensions-settings],[data-agpa-desktop-pet-settings],[data-agpa-compatibility-settings],[data-agpa-shortcut-setting],[data-agpa-sidebar-setting],[data-agpa-plugin-updates],[data-agpa-computer-use-setting],[data-agpa-computer-use],[data-agpa-browser-setting],[data-agpa-external-browser],[data-agpa-companion]";
+    "[data-agpa-app-icon-setting],[data-agpa-language-setting],[data-agpa-theme-pack-setting],[data-agpa-battery-power-setting],[data-agpa-context-override-setting],[data-agpa-home-usage-setting],[data-agpa-startup-setting],[data-agpa-gemini-settings],[data-agpa-extensions-settings],[data-agpa-desktop-pet-settings],[data-agpa-compatibility-settings],[data-agpa-shortcut-setting],[data-agpa-sidebar-setting],[data-agpa-plugin-updates],[data-agpa-computer-use-setting],[data-agpa-computer-use],[data-agpa-browser-setting],[data-agpa-external-browser],[data-agpa-companion]";
   function findPaddedNativeRow(el) {
     if (!el || typeof globalThis.getComputedStyle !== "function") return null;
     const isPadded = (cs) => {
@@ -1655,7 +1876,9 @@
         "";
       if (
         dialogFont &&
-        !/^\s*(?:Times|Times New Roman|serif)\s*$/i.test(dialogFont)
+        !/^\s*(?:Times|Times New Roman|serif|monospace|SimSun|NSimSun|MingLiU|PMingLiU|FangSong|KaiTi|Songti(?:\s+SC|\s+TC)?)\s*$/i.test(
+          dialogFont,
+        )
       ) {
         setRootProp("--agpa-settings-font", dialogFont);
       }
@@ -1910,8 +2133,11 @@
       shortcuts = nativeSection("Shortcuts");
     const pluginPage =
       globalThis.__AGSettingsNavigation?.getPage?.("plugin") || null;
+    const flowPage =
+      globalThis.__AGSettingsNavigation?.getPage?.("flow") || null;
     const petPage = globalThis.__AGSettingsNavigation?.getPage?.("pet") || null;
     const pluginHost = pluginPage || application;
+    const flowHost = flowPage || pluginHost;
     if (appearance && !section) {
       section = node(
         "section",
@@ -2007,6 +2233,7 @@
               }),
               node("p", {
                 class: "agpa-app-icon-description",
+                "data-agpa-language-desc": "",
                 text: "Choose the display language for plugin controls, or follow your system language.",
               }),
               node("p", {
@@ -2112,6 +2339,113 @@
         .querySelector("[data-agpa-auto-translate-thinking]")
         .addEventListener("change", (e) =>
           choose("setAutoTranslateThinking", e.target.checked),
+        );
+    }
+    if (appearance && !themePackSection) {
+      themePackSection = node(
+        "section",
+        {
+          class: "agpa-app-icon-section",
+          "data-agpa-theme-pack-setting": "",
+          "aria-labelledby": "agpa-theme-pack-title",
+        },
+        node("h3", {
+          id: "agpa-theme-pack-title",
+          text: "Extended theme presets",
+        }),
+        node(
+          "div",
+          { class: "agpa-native-card" },
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "label",
+              { class: "agpa-autostart-row" },
+              node(
+                "div",
+                { class: "agpa-native-row-copy" },
+                node("span", {
+                  class: "agpa-native-row-title",
+                  text: "Sync extended theme presets",
+                }),
+                node("p", {
+                  class: "agpa-app-icon-description",
+                  text: "Sync 15 curated Dark & Light theme pairs (30 themes) into Antigravity's native preset picker below.",
+                }),
+              ),
+              node("input", {
+                type: "checkbox",
+                "data-agpa-theme-pack-enabled": "",
+                "aria-label": "Sync extended theme presets",
+              }),
+            ),
+          ),
+          node(
+            "div",
+            {
+              class: "agpa-native-row agpa-native-row-stack",
+              "data-agpa-theme-pack-overview": "",
+            },
+            node(
+              "div",
+              { class: "agpa-native-row-copy" },
+              node("p", {
+                class: "agpa-app-icon-description",
+                "data-agpa-theme-pack-meta": "",
+              }),
+              node(
+                "div",
+                { class: "agpa-theme-pack-chips" },
+                node(
+                  "span",
+                  { class: "agpa-theme-pack-chip" },
+                  node("span", {
+                    class: "agpa-theme-pack-dot",
+                    style: "background:#5b8cff",
+                    "aria-hidden": "true",
+                  }),
+                  node("span", { text: "Brand Aurora & Glass (5)" }),
+                ),
+                node(
+                  "span",
+                  { class: "agpa-theme-pack-chip" },
+                  node("span", {
+                    class: "agpa-theme-pack-dot",
+                    style: "background:#c4a7e7",
+                    "aria-hidden": "true",
+                  }),
+                  node("span", { text: "Craft Developer (5)" }),
+                ),
+                node(
+                  "span",
+                  { class: "agpa-theme-pack-chip" },
+                  node("span", {
+                    class: "agpa-theme-pack-dot",
+                    style: "background:#f472b6",
+                    "aria-hidden": "true",
+                  }),
+                  node("span", { text: "Anime & Pet Starlight (5)" }),
+                ),
+              ),
+              node("p", {
+                class: "agpa-app-icon-description",
+                style: "margin-top:6px",
+                text: "Choose any preset in Appearance → Preset below; plugin accents adapt automatically.",
+              }),
+            ),
+          ),
+        ),
+        node("p", {
+          class: "agpa-app-icon-status",
+          role: "status",
+          "aria-live": "polite",
+        }),
+      );
+      themePackSection
+        .querySelector("[data-agpa-theme-pack-enabled]")
+        .addEventListener("change", (e) =>
+          choose("setThemePackEnabled", e.target.checked),
         );
     }
     if (pluginHost && !batteryPowerSection) {
@@ -2498,18 +2832,20 @@
           choose("setGeminiRestyle", e.target.checked),
         );
     }
-    if (pluginHost && !extensionsSection) {
+    if (flowHost && !extensionsSection) {
+      flowPageSubtitle = node("p", {
+        class: "agpa-pet-page-subtitle",
+        "data-agpa-flow-settings": "",
+        text: "Reuse your built-in shared Gemini session (persist:agpa-gemini) to generate images, videos, and music via Google Flow using local MCP + Skill routing.",
+      });
       extensionsSection = node(
         "section",
         {
           class: "agpa-app-icon-section",
           "data-agpa-extensions-settings": "",
-          "aria-labelledby": "agpa-extensions-settings-title",
+          "data-agpa-flow-settings": "",
+          "aria-label": "Google Flow",
         },
-        node("h3", {
-          id: "agpa-extensions-settings-title",
-          text: "Extensions",
-        }),
         node(
           "div",
           { class: "agpa-native-card" },
@@ -2524,17 +2860,17 @@
                 { class: "agpa-native-row-copy" },
                 node("span", {
                   class: "agpa-native-row-title",
-                  text: "Google Flow image generation (Nano Banana)",
+                  text: "Enable Google Flow integration",
                 }),
                 node("p", {
                   class: "agpa-app-icon-description",
-                  text: "Route Agent image generation through an independent webview sharing your signed-in Gemini session (persist:agpa-gemini) via local MCP + Skill, using Google Flow quota instead of Antigravity quota.",
+                  text: "Connect local Google Flow MCP + Skill routing via the isolated built-in Gemini session (not shared with external browsers) to use Google Flow quota instead of Antigravity quota.",
                 }),
               ),
               node("input", {
                 type: "checkbox",
                 "data-agpa-flow-image-enabled": "",
-                "aria-label": "Google Flow image generation (Nano Banana)",
+                "aria-label": "Enable Google Flow integration",
               }),
             ),
             node(
@@ -2567,6 +2903,119 @@
       extensionsSection
         .querySelector("[data-agpa-flow-open]")
         .addEventListener("click", () => choose("openFlowWindow", true));
+
+      flowCapabilitiesSection = node(
+        "section",
+        {
+          class: "agpa-app-icon-section",
+          "data-agpa-flow-capabilities": "",
+          "data-agpa-flow-settings": "",
+          "aria-labelledby": "agpa-flow-capabilities-title",
+        },
+        node("h3", {
+          id: "agpa-flow-capabilities-title",
+          text: "Generation capabilities",
+        }),
+        node(
+          "div",
+          { class: "agpa-native-card" },
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "label",
+              { class: "agpa-autostart-row" },
+              node(
+                "div",
+                { class: "agpa-native-row-copy" },
+                node("span", {
+                  class: "agpa-native-row-title",
+                  text: "Image generation (Nano Banana / Imagen)",
+                }),
+                node("p", {
+                  class: "agpa-app-icon-description",
+                  text: "Allow the Agent to generate and extract high-resolution images through Google Flow.",
+                }),
+              ),
+              node("input", {
+                type: "checkbox",
+                "data-agpa-flow-feature-image": "",
+                "aria-label": "Image generation (Nano Banana / Imagen)",
+              }),
+            ),
+          ),
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "label",
+              { class: "agpa-autostart-row" },
+              node(
+                "div",
+                { class: "agpa-native-row-copy" },
+                node("span", {
+                  class: "agpa-native-row-title",
+                  text: "Video generation (Veo)",
+                }),
+                node("p", {
+                  class: "agpa-app-icon-description",
+                  text: "Allow the Agent to generate videos via Google Flow with pre-run confirmation and passthrough/rewrite prompt choices.",
+                }),
+              ),
+              node("input", {
+                type: "checkbox",
+                "data-agpa-flow-feature-video": "",
+                "aria-label": "Video generation (Veo)",
+              }),
+            ),
+          ),
+          node(
+            "div",
+            { class: "agpa-native-row" },
+            node(
+              "label",
+              { class: "agpa-autostart-row" },
+              node(
+                "div",
+                { class: "agpa-native-row-copy" },
+                node("span", {
+                  class: "agpa-native-row-title",
+                  text: "Audio & music generation",
+                }),
+                node("p", {
+                  class: "agpa-app-icon-description",
+                  text: "Allow the Agent to compose music and audio clips via Google Flow with live top-bar status and standalone window preview.",
+                }),
+              ),
+              node("input", {
+                type: "checkbox",
+                "data-agpa-flow-feature-audio": "",
+                "aria-label": "Audio & music generation",
+              }),
+            ),
+          ),
+        ),
+        node("p", {
+          class: "agpa-app-icon-status",
+          role: "status",
+          "aria-live": "polite",
+        }),
+      );
+      flowCapabilitiesSection
+        .querySelector("[data-agpa-flow-feature-image]")
+        .addEventListener("change", (e) =>
+          choose("setFlowImageFeatureEnabled", e.target.checked),
+        );
+      flowCapabilitiesSection
+        .querySelector("[data-agpa-flow-feature-video]")
+        .addEventListener("change", (e) =>
+          choose("setFlowVideoFeatureEnabled", e.target.checked),
+        );
+      flowCapabilitiesSection
+        .querySelector("[data-agpa-flow-feature-audio]")
+        .addEventListener("change", (e) =>
+          choose("setFlowAudioFeatureEnabled", e.target.checked),
+        );
     }
     if (petPage && !petStatusSection) {
       petPageSubtitle = node("p", {
@@ -2660,7 +3109,16 @@
       );
       petStyleSelect = iconSelect(
         "data-agpa-pet-style",
-        ["prism", "gemini", "ferro", "mobius"],
+        [
+          "prism",
+          "gemini",
+          "ferro",
+          "mobius",
+          "gemini_chan",
+          "neko_chan",
+          "shiba_chan",
+          "ghost_chan",
+        ],
         "Pet character",
         "setDesktopPetStyle",
       );
@@ -2696,7 +3154,8 @@
               }),
               node("p", {
                 class: "agpa-app-icon-description",
-                text: "Switch anytime between Prism, Ferro, Mobius, and Gemini Spark glazed-gummy 3D forms.",
+                "data-agpa-pet-style-desc": "",
+                text: "Switch anytime between 4 glazed-gummy 3D forms with live expression and subagent orbit animations.",
               }),
             ),
             petStyleSelect,
@@ -2717,6 +3176,31 @@
               }),
             ),
             petPowerSelect,
+          ),
+          node(
+            "div",
+            {
+              class: "agpa-native-row",
+              "data-agpa-pet-custom-row": "",
+              hidden: "",
+            },
+            node(
+              "div",
+              { class: "agpa-native-row-copy" },
+              node("span", {
+                class: "agpa-native-row-title",
+                text: "Custom 2D sprite packs",
+              }),
+              node("p", {
+                class: "agpa-app-icon-description",
+                text: "Drop a transparent 4×2 sprite sheet (or 1:1 portrait PNG) to override any 2D character locally:",
+              }),
+              node("code", {
+                class: "agpa-pet-custom-path",
+                "data-agpa-pet-custom-path": "",
+                text: "pet-custom/<petId>/atlas.png",
+              }),
+            ),
           ),
         ),
       );
@@ -3085,6 +3569,23 @@
         ? section
         : appearance.children[0]
       )?.after(languageSection);
+    if (languageSection && appearance) {
+      syncNativeLanguageSectionHint(appearance);
+    }
+    if (themePackSection) {
+      if (appearance && state.devMode === true) {
+        if (themePackSection.parentElement !== appearance) {
+          (languageSection?.parentElement === appearance
+            ? languageSection
+            : section?.parentElement === appearance
+              ? section
+              : appearance.children[0]
+          )?.after(themePackSection);
+        }
+      } else if (themePackSection.isConnected) {
+        themePackSection.remove();
+      }
+    }
     if (appearance) {
       ensureAppearanceAdvancedExpanded(appearance);
     }
@@ -3159,7 +3660,6 @@
     if (
       pluginHost &&
       geminiSection &&
-      extensionsSection &&
       batteryPowerSection &&
       compatibilitySection
     ) {
@@ -3174,11 +3674,8 @@
         } else if (geminiSection.parentElement !== pluginPage) {
           pluginPage.append(geminiSection);
         }
-        if (geminiSection.nextElementSibling !== extensionsSection) {
-          geminiSection.after(extensionsSection);
-        }
-        if (extensionsSection.nextElementSibling !== batteryPowerSection) {
-          extensionsSection.after(batteryPowerSection);
+        if (geminiSection.nextElementSibling !== batteryPowerSection) {
+          geminiSection.after(batteryPowerSection);
         }
         if (batteryPowerSection.nextElementSibling !== compatibilitySection) {
           batteryPowerSection.after(compatibilitySection);
@@ -3195,15 +3692,46 @@
         } else if (geminiSection.parentElement !== application) {
           application.append(geminiSection);
         }
-        if (geminiSection.nextElementSibling !== extensionsSection) {
-          geminiSection.after(extensionsSection);
-        }
-        if (extensionsSection.nextElementSibling !== batteryPowerSection) {
-          extensionsSection.after(batteryPowerSection);
+        if (geminiSection.nextElementSibling !== batteryPowerSection) {
+          geminiSection.after(batteryPowerSection);
         }
         if (batteryPowerSection.nextElementSibling !== compatibilitySection) {
           batteryPowerSection.after(compatibilitySection);
         }
+      }
+    }
+
+    if (
+      flowPage &&
+      flowPageSubtitle &&
+      extensionsSection &&
+      flowCapabilitiesSection
+    ) {
+      const flowTitle = flowPage.querySelector(".agpa-settings-page-title");
+      if (flowTitle) {
+        if (flowTitle.nextElementSibling !== flowPageSubtitle) {
+          flowTitle.after(flowPageSubtitle);
+        }
+      } else if (flowPageSubtitle.parentElement !== flowPage) {
+        flowPage.prepend(flowPageSubtitle);
+      }
+      if (flowPageSubtitle.nextElementSibling !== extensionsSection) {
+        flowPageSubtitle.after(extensionsSection);
+      }
+      if (extensionsSection.nextElementSibling !== flowCapabilitiesSection) {
+        extensionsSection.after(flowCapabilitiesSection);
+      }
+    } else if (
+      !flowPage &&
+      pluginHost &&
+      extensionsSection &&
+      flowCapabilitiesSection &&
+      batteryPowerSection
+    ) {
+      if (
+        batteryPowerSection.previousElementSibling !== flowCapabilitiesSection
+      ) {
+        batteryPowerSection.before(extensionsSection, flowCapabilitiesSection);
       }
     }
 
@@ -3357,6 +3885,7 @@
     reportLanguage,
     setState(next) {
       state = next;
+      globalThis.__AGSettingsNavigation?.setDevMode?.(Boolean(state.devMode));
       paint();
       schedule();
     },
@@ -3411,13 +3940,16 @@
       pending.clear();
       section?.remove();
       languageSection?.remove();
+      themePackSection?.remove();
       batteryPowerSection?.remove();
       contextOverrideRow?.remove();
       homeUsageRow?.remove();
       homeUsageFallbackSection?.remove();
       startupSection?.remove();
       geminiSection?.remove();
+      flowPageSubtitle?.remove();
       extensionsSection?.remove();
+      flowCapabilitiesSection?.remove();
       petStyleSelect?.close?.();
       petPowerSelect?.close?.();
       petPageSubtitle?.remove();

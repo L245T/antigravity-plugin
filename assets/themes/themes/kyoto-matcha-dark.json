@@ -1,0 +1,53 @@
+{
+  "id": "kyoto-matcha-dark",
+  "label": "Kyoto Matcha",
+  "mode": "dark",
+  "seeds": {
+    "background": "#121a14",
+    "foreground": "#ecf3ea",
+    "primary": "#8fd478",
+    "primaryForeground": "#0d1c09",
+    "codeForeground": "#b3e5a1",
+    "sidebar": "#0e1510",
+    "card": "#1a251d",
+    "homeGlow": "#8fd47832",
+    "border": "#cde5c522",
+    "cardBorder": "#cde5c532",
+    "link": "#9ed98a",
+    "success": "#72d68a",
+    "warning": "#ebd071",
+    "error": "#f27d7d"
+  },
+  "syntax": {
+    "comment": "#869c88",
+    "punctuation": "#a4b8a6",
+    "property": "#7ed2cc",
+    "deleted": "#f27d7d",
+    "inserted": "#72d68a",
+    "tag": "#f094a2",
+    "constant": "#ebd071",
+    "number": "#ebd071",
+    "string": "#9ed98a",
+    "attrName": "#a6c6f5",
+    "builtin": "#7ed2cc",
+    "operator": "#b5c9b7",
+    "variable": "#ecf3ea",
+    "attrValue": "#9ed98a",
+    "keyword": "#cca8f0",
+    "function": "#8fd478",
+    "className": "#f2da88",
+    "regex": "#f0a078"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/kyoto-matcha-dark-home.svg",
+      "rendering": "auto",
+      "opacity": 0.92
+    },
+    "chat": {
+      "src": "assets/kyoto-matcha-dark-chat.svg",
+      "rendering": "auto",
+      "opacity": 0.52
+    }
+  }
+}

@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-2.0.0-2563eb?style=flat-square" alt="Version 2.0.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-2.1.0-2563eb?style=flat-square" alt="Version 2.1.0" /></a>
   <a href="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml"><img src="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-0BSD-16a34a?style=flat-square" alt="License 0BSD" /></a>
   <a href="NOTICE.md"><img src="https://img.shields.io/badge/unofficial-Google%20Antigravity-64748b?style=flat-square" alt="Unofficial" /></a>
@@ -161,7 +161,7 @@ Lorsque l'ordinateur portable passe sur batterie, l'option **Réglages → Plugi
 
 ### Contrôle de l'ordinateur, navigateur externe, bibliothèque et correctifs officiels
 
-- **Contrôle de l'ordinateur (Computer Use)** : téléchargement en un clic depuis **Réglages → Contrôle de l'ordinateur** de Cua Driver `0.77.0` vérifié par SHA-256, avec portée au choix entre « Bureau complet » et « Liste blanche d'applications ». Voir [docs/fr/COMPUTER_USE.md](docs/fr/COMPUTER_USE.md).
+- **Contrôle de l'ordinateur (Computer Use)** : téléchargement en un clic depuis **Réglages → Contrôle de l'ordinateur** de Cua Driver `0.85.0` vérifié par SHA-256, avec portée au choix entre « Bureau complet » et « Liste blanche d'applications ». Voir [docs/fr/COMPUTER_USE.md](docs/fr/COMPUTER_USE.md).
 - **Navigateur externe** : prend en charge l'extension Playwright (groupes d'onglets colorés par tâche) et le débogage distant (CDP) pour réutiliser directement votre navigateur déjà connecté. Voir [docs/fr/BROWSER_USE.md](docs/fr/BROWSER_USE.md).
 - **Bibliothèque hors ligne (Library)** : regroupe dans la barre latérale les fichiers générés ou envoyés en conversation, avec aperçu local hors ligne pour images, PDF, documents Office, Markdown, audio/vidéo et modèles 3D courants. Voir [docs/fr/LIBRARY.md](docs/fr/LIBRARY.md).
 - **Correctifs temporaires pour l'application officielle** : interrupteurs réversibles dans **Réglages → Plugin → Compatibilité et correctifs** pour corriger le blocage de la barre d'aperçu macOS, les menus contextuels non traduits, le masquage accidentel de la neige au survol ou l'affichage prématuré de la barre d'action avant la fin des tâches en arrière-plan. Chaque correctif suit une politique de retrait : 3 versions d'observation après correction officielle, suppression à la 4e. Voir [docs/fr/NATIVE_WORKAROUNDS.md](docs/fr/NATIVE_WORKAROUNDS.md).
@@ -189,7 +189,7 @@ Lorsque l'ordinateur portable passe sur batterie, l'option **Réglages → Plugi
 | Windows 11 (x64 / ARM64) | [windows/README.fr.md](windows/README.fr.md) | Ensemble des scripts `.ps1`, lanceurs double architecture et compagnon natif signés par Certum Open Source Code Signing ; recueil continu de retours terrain sur les fonctions bureau avancées |
 | Linux (x86-64 / ARM64) | [linux/README.fr.md](linux/README.fr.md) | Fonctionnalités partagées et compagnon natif double architecture prêts, validés par tests automatisés et CI |
 
-> Version stable actuelle : `v2.0.0`. Pour exécuter la suite complète de tests unitaires localement : `node --test tests/*.test.cjs`.
+> Version stable actuelle : `v2.1.0`. Pour exécuter la suite complète de tests unitaires localement : `node --test tests/*.test.cjs`.
 
 ## Documentation
 

@@ -7,17 +7,17 @@ const { rendererProbe } = require("../common/renderer-state.cjs");
 
 const origin = "https://127.0.0.1:8888";
 const httpOrigin = "http://127.0.0.1:8888";
-function probe(url, child = false, guest = null) {
+function probe(url, child = false, guest = null, { freezeBridge = true } = {}) {
+  const bridge = { executeJavaScriptInIsolatedWorld() {} };
   const scope = {
     location: { origin: url },
-    electronNative: { executeJavaScriptInIsolatedWorld() {} },
+    electronNative: freezeBridge ? Object.freeze(bridge) : bridge,
   };
   scope.top = child ? {} : scope;
-  if (guest)
-    scope.document = {
-      querySelector: (s) => (s.includes("webview") ? guest : null),
-      getElementById: () => null,
-    };
+  scope.document = {
+    querySelector: (s) => (guest && s.includes("webview") ? guest : null),
+    getElementById: () => null,
+  };
   return vm.runInNewContext(rendererProbe, scope);
 }
 
@@ -42,6 +42,11 @@ test("renderer probe rejects guest and child documents before reading UI hooks",
   const localTab = { location: { origin: httpOrigin } };
   localTab.top = localTab;
   assert.equal(vm.runInNewContext(rendererProbe, localTab), null);
+  assert.equal(
+    probe(httpOrigin, false, null, { freezeBridge: false }),
+    null,
+    "unfrozen spoofed electronNative without host anchors must be rejected",
+  );
 });
 
 test("probe tolerates a mounting Gemini guest and reports its id when ready", () => {

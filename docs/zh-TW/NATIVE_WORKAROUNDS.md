@@ -4,7 +4,7 @@
 
 # 原版已知介面與功能問題追蹤及退場策略
 
-本外掛於 **設定 → 外掛 → 原版相容與修復** 提供兩個獨立開關，在不更動官方執行檔的前提下，暫時修補部分 Antigravity 原版已知缺陷：
+本外掛程式於 **設定 → 外掛程式 → 原版相容與修復** 提供兩個獨立開關，在不更動官方執行檔的前提下，暫時修補部分 Antigravity 原版已知缺陷：
 
 - **修復原版已知介面問題**（`nativeWorkarounds`，對應 [common/native-workarounds.js](../../common/native-workarounds.js)）
 - **修復原版已知功能問題**（`nativeFunctionalWorkarounds`，對應 [common/native-workarounds.js](../../common/native-workarounds.js)）
@@ -13,9 +13,9 @@
 
 ## 生命週期與 3+1 版本退場策略
 
-為避免隨官方持續迭代而殘留過時補丁，甚至覆蓋原版新增的原生能力，所有針對原版缺陷的修補統一遵循 **「Antigravity 原版 3 個版本判定性相容，第 4 個 Antigravity 版本直接移除」** 的退場規則（計數以 **Antigravity 官方版本迭代** 為準，不以外掛自身補丁發版次數計算）：
+為避免隨官方持續迭代而殘留過時補丁，甚至覆蓋原版新增的原生能力，所有針對原版缺陷的修補統一遵循 **「Antigravity 原版 3 個版本判定性相容，第 4 個 Antigravity 版本直接移除」** 的退場規則（計數以 **Antigravity 官方版本迭代** 為準，不以外掛程式自身補丁發版次數計算）：
 
-| 階段 | 觸發條件 | 外掛行為 | 持續週期 |
+| 階段 | 觸發條件 | 外掛程式行為 | 持續週期 |
 | --- | --- | --- | --- |
 | **1. 活躍修復（Active）** | 最新核查的 Antigravity 原版仍存在該缺陷 | 預設啟用修補，使用者可於設定開關關閉 | 持續至原版確認修復 |
 | **2. 判定性相容（Conditional）** | 某版官方 Antigravity（記為原版第 1 版）確認已修復或提供等價原生能力 | 改為 **執行階段特徵判定（Feature Detection）**：偵測到新版已具備原版修復／原生能力時 **自動讓位（no-op）**，僅於舊版用戶端缺乏該能力時觸發保底 | 連續 **3 個 Antigravity 官方版本**（含首次修復版在內的第 1、2、3 個原版版本） |
@@ -47,45 +47,45 @@
 
 - **問題表現**：於 macOS 桌面版開啟圖片／影片預覽視窗（`[data-testid="media-modal"]`）時，頂部操作區（複製、下載、關閉按鈕）落入 Electron 透明標題列拖曳區，導致點擊按鈕變成拖曳視窗。
 - **版本核查（`2.38.0`）**：**仍存在**。`desktopWindow.enableDrag` 在 macOS Electron 下預設為 `true`；設定視窗等處已明確加入 `WebkitAppRegion: "no-drag"`，但 `media-modal`、`media-modal-header` 及外層彈窗殼仍未設定 `no-drag`。
-- **外掛修復方式**：對 `[data-testid="media-modal"]` 及其內部按鈕注入 `-webkit-app-region: no-drag !important`。
+- **外掛程式修復方式**：對 `[data-testid="media-modal"]` 及其內部按鈕注入 `-webkit-app-region: no-drag !important`。
 - **進入判定性相容條件**：當官方 `media-modal` 或其外層彈窗明確宣告 `-webkit-app-region: no-drag` 時，切換為偵測計算樣式後自動讓位，並啟動 3+1 退場計時。
 
 ### `UI-02`：內嵌確認／提問卡片收合後對話視口偶發空白
 
 - **問題表現**：對話底部內嵌權限確認卡或提問卡送出／摺疊卸載後，虛擬清單捲動高度驟降，偶發視口停留於空白區域或未正確貼底。
-- **版本核查（`2.38.0`）**：**已明顯緩解，但作為低開銷保底持續觀察**。`2.38.0` 虛擬清單已加入 `anchorTo === "end"` 與 `pendingScrollAnchor` 補償邏輯；外掛自身的 `recoverScroll` 僅於點擊確認按鈕後，且實際偵測到「視口內已無可見訊息」或「貼底高度驟降」時才會介入，正常情況下不執行捲動改寫。
+- **版本核查（`2.38.0`）**：**已明顯緩解，但作為低開銷保底持續觀察**。`2.38.0` 虛擬清單已加入 `anchorTo === "end"` 與 `pendingScrollAnchor` 補償邏輯；外掛程式自身的 `recoverScroll` 僅於點擊確認按鈕後，且實際偵測到「視口內已無可見訊息」或「貼底高度驟降」時才會介入，正常情況下不執行捲動改寫。
 - **進入退場條件**：確認 `2.38.0` 及後續版本中此類空白視口現象已完全消失後，啟動 3 個版本倒數並於第 4 個版本移除。
 
 ### `UI-03`：側邊欄對話列與專案標頭右鍵改觸發可在地化 DOM 三點選單
 
-- **問題表現**：早期版本側邊欄對話列（`[data-testid="conversation-row-sidebar"]`）與專案標頭（`[data-testid="project-header"]`）不支援右鍵選單；`2.38.0` 雖透過 `window.electronNative.showContextMenu` 接入右鍵選單，但其彈出的是 Electron 主處理程序算繪的 **macOS／系統原生英文選單（AppKit NSMenu）**，不在 DOM 內且 `window.electronNative` 受 `contextBridge` 凍結，導致外掛無法在地化選單項目，右鍵專案時也看不到外掛注入於 DOM 三點選單中的「編輯專案圖示／色彩」入口。
-- **版本核查（`2.38.0`）**：**維持活躍修復**。開啟「修復原版已知介面問題」時，外掛攔截側邊欄對話列、專案標頭與頂部飄雪脊（`[data-testid="holiday-snow-ridge-hit"]`）的右鍵事件，統一開啟可完整在地化且保留專案外觀編輯入口的 DOM 三點選單（或中文「隱藏飄雪」）；關閉開關即立即恢復 2.38.0 原版系統選單。
+- **問題表現**：早期版本側邊欄對話列（`[data-testid="conversation-row-sidebar"]`）與專案標頭（`[data-testid="project-header"]`）不支援右鍵選單；`2.38.0` 雖透過 `window.electronNative.showContextMenu` 接入右鍵選單，但其彈出的是 Electron 主處理程序算繪的 **macOS／系統原生英文選單（AppKit NSMenu）**，不在 DOM 內且 `window.electronNative` 受 `contextBridge` 凍結，導致外掛程式無法在地化選單項目，右鍵專案時也看不到外掛程式注入於 DOM 三點選單中的「編輯專案圖示／色彩」入口。
+- **版本核查（`2.38.0`）**：**維持活躍修復**。開啟「修復原版已知介面問題」時，外掛程式攔截側邊欄對話列、專案標頭與頂部飄雪脊（`[data-testid="holiday-snow-ridge-hit"]`）的右鍵事件，統一開啟可完整在地化且保留專案外觀編輯入口的 DOM 三點選單（或中文「隱藏飄雪」）；關閉開關即立即恢復 2.38.0 原版系統選單。
 - **進入退場條件**：待官方原生支援多語系／在地化右鍵選單或開放可自訂 DOM 右鍵選單後，再啟動 3+1 原版版本退場流程。
 
 ### `UI-04`：隱藏游標懸停出現的「隱藏飄雪（Hide snow）」浮動按鈕
 
 - **問題表現**：開啟節慶點綴後，游標移近輸入框頂部即自動浮出「隱藏飄雪（Hide snow）」按鈕，容易誤觸或遮擋視線。
-- **版本核查（`2.39.0`）**：**仍存在**。`2.39.0` 懸停浮動按鈕（`[data-testid="holiday-frost-dismiss-button"]`）內嵌 Material 圖示（`textContent` 拼接為 `"hide snowclose"`，`aria-label="Hide Seasonal Touches"`），且新增 `[data-testid="holiday-frost-overlay"]` 霜凍畫布。外掛現已直接依 `data-testid` 並過濾圖示文字辨識按鈕，同時對雪花與霜凍雙畫布套用電池／背景省電限幀。
-- **外掛修復方式**：預設隱藏懸停浮動按鈕，僅於右鍵點擊輸入框頂部飄雪區時顯示。
+- **版本核查（`2.39.0`）**：**仍存在**。`2.39.0` 懸停浮動按鈕（`[data-testid="holiday-frost-dismiss-button"]`）內嵌 Material 圖示（`textContent` 拼接為 `"hide snowclose"`，`aria-label="Hide Seasonal Touches"`），且新增 `[data-testid="holiday-frost-overlay"]` 霜凍畫布。外掛程式現已直接依 `data-testid` 並過濾圖示文字辨識按鈕，同時對雪花與霜凍雙畫布套用電池／背景省電限幀。
+- **外掛程式修復方式**：預設隱藏懸停浮動按鈕，僅於右鍵點擊輸入框頂部飄雪區時顯示。
 - **進入退場條件**：若官方移除懸停浮動按鈕（僅保留右鍵選單或設定開關），則進入 3+1 退場流程。
 
 ### `FN-01`：排隊模式下模型提問期間送出訊息誤取消提問並插隊
 
 - **問題表現**：當「排隊訊息（Queued messages）」設為 **排隊（Queue / `WHEN_IDLE`）**，且模型正透過 `ask_question` 等待使用者選擇時，使用者於輸入框送出新訊息，原版會直接取消目前提問（導致問題未選）並強制立即送出新訊息（即便前方已有排隊訊息也會插隊）。
 - **版本核查（`2.38.0`）**：**仍存在**。`2.38.0` 的送出函式 `U6c` 中仍寫死：只要 `cancelActiveQuestionBeforeSend` 存在，便無條件呼叫取消提問並將 `deliveryStrategy` 覆寫為 `NEXT_INVOCATION`。
-- **外掛修復方式**：於送出前為輸入框相依物件的 `cancelActiveQuestionBeforeSend` 安裝可逆動態守衛：當使用者處於排隊模式且未使用 `Alt+Enter` 或排隊卡片內「立即送出」時，回傳 `undefined` 以保留活躍提問並依原版佇列順序排入。
+- **外掛程式修復方式**：於送出前為輸入框相依物件的 `cancelActiveQuestionBeforeSend` 安裝可逆動態守衛：當使用者處於排隊模式且未使用 `Alt+Enter` 或排隊卡片內「立即送出」時，回傳 `undefined` 以保留活躍提問並依原版佇列順序排入。
 - **進入判定性相容條件**：當官方於 `U6c` 中開始尊重 `WHEN_IDLE` 排隊策略時，切換為執行階段行為判定（偵測到原版不再強制覆寫時自動讓位），並啟動 3+1 退場流程。
 
 ---
 
 ## 發版前核查清單
 
-每次隨 Antigravity 新版本發布外掛更新前，依下列步驟更新本文件與程式碼：
+每次隨 Antigravity 新版本發布外掛程式更新前，依下列步驟更新本文件與程式碼：
 
 1. 檢查目前最新官方 Antigravity 前端套件中上述項目的狀態，記錄新的核查版本號與日期。
 2. 若有項目原版已修復：
    - 將其改為執行階段特徵判定（新版自動讓位、舊版保底），並將該項狀態更新為 **判定性相容**、開始記錄 3 個版本視窗。
-3. 僅當 **Antigravity 官方發布新版本** 且確認無回歸時，才推進處於 **判定性相容** 階段項目的原版版本計數（`1/3` → `2/3` → `3/3`）；外掛自身的小版本／熱修發版不消耗計數。
+3. 僅當 **Antigravity 官方發布新版本** 且確認無回歸時，才推進處於 **判定性相容** 階段項目的原版版本計數（`1/3` → `2/3` → `3/3`）；外掛程式自身的小版本／熱修發版不消耗計數。
 4. 當某項目於 **第 4 個 Antigravity 官方版本** 核查仍無回歸時：
    - 從 `common/native-workarounds.js` 刪除該項修復邏輯；
    - 同步精簡 `common/app-settings.js` 與 `common/locales.json`（全 8 種語系）中的對應條目；

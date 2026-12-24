@@ -8,7 +8,11 @@ const os = require('node:os');
 const {
   extractConversationId,
   parseTranscriptContent,
-  readTranscriptStats
+  readRoutedModelsForConversation,
+  readTranscriptStats,
+  findActiveBrowserCallConversation,
+  findActiveBrowserCallConversationAsync,
+  clearConsumedBrowserCalls,
 } = require('../common/transcript-reader.cjs');
 
 test('extractConversationId parses uuid from various url and key formats', () => {
@@ -758,4 +762,246 @@ test('readTranscriptStats falls back to compact transcript.jsonl when transcript
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
+});
+
+test('findActiveBrowserCallConversation pinpoints the exact conversation executing a browser MCP call even when another conversation is active', (t) => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agpa-tr-browser-'));
+  t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+  const brainDir = path.join(tmpRoot, 'brain');
+  const convA = '11111111-2222-3333-4444-555555555555';
+  const convB = '66666666-7777-8888-9999-aaaaaaaaaaaa';
+  const now = Date.now();
+
+  const dirA = path.join(brainDir, convA, '.system_generated', 'logs');
+  const dirB = path.join(brainDir, convB, '.system_generated', 'logs');
+  fs.mkdirSync(dirA, { recursive: true });
+  fs.mkdirSync(dirB, { recursive: true });
+
+  // Conv A has a pending call_mcp_tool to antigravity-plugin-browser/browser_click
+  const linesA = [
+    {
+      step_index: 10,
+      type: 'PLANNER_RESPONSE',
+      created_at: new Date(now - 2000).toISOString(),
+      tool_calls: [
+        {
+          name: 'call_mcp_tool',
+          args: {
+            ServerName: '"antigravity-plugin-browser"',
+            ToolName: '"browser_click"',
+            Arguments: JSON.stringify({ element: 'Approve button', ref: 'e42' }),
+          },
+        },
+      ],
+    },
+  ].map(JSON.stringify).join('\n');
+  fs.writeFileSync(path.join(dirA, 'transcript.jsonl'), linesA, 'utf8');
+
+  // Conv B is newer on disk, but is only running a non-browser read_file call
+  const linesB = [
+    {
+      step_index: 3,
+      type: 'PLANNER_RESPONSE',
+      created_at: new Date(now - 500).toISOString(),
+      tool_calls: [
+        {
+          name: 'read_file',
+          args: { Path: '/tmp/foo.txt' },
+        },
+      ],
+    },
+  ].map(JSON.stringify).join('\n');
+  fs.writeFileSync(path.join(dirB, 'transcript.jsonl'), linesB, 'utf8');
+
+  const hit = findActiveBrowserCallConversation(
+    { name: 'browser_click', arguments: { element: 'Approve button', ref: 'e42' } },
+    { brainDir, now },
+  );
+  assert.ok(hit);
+  assert.equal(hit.conversationId, convA);
+  assert.equal(hit.pending, true);
+  assert.equal(hit.exactArgsMatch, true);
+
+  // Mismatched arguments should not match Conv A
+  const miss = findActiveBrowserCallConversation(
+    { name: 'browser_click', arguments: { element: 'Delete button', ref: 'e99' } },
+    { brainDir, now },
+  );
+  assert.equal(miss, null);
+});
+
+test('findActiveBrowserCallConversation handles concurrent no-arg ambiguity, dedupe, double-quoted direct args, large tails (>64KB), and async scanning', async (t) => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agpa-tr-browser-edge-'));
+  t.after(() => {
+    clearConsumedBrowserCalls();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+  const brainDir = path.join(tmpRoot, 'brain');
+  const convA = 'aaaa1111-2222-3333-4444-555555555555';
+  const convB = 'bbbb6666-7777-8888-9999-aaaaaaaaaaaa';
+  const now = Date.now();
+  const dirA = path.join(brainDir, convA, '.system_generated', 'logs');
+  const dirB = path.join(brainDir, convB, '.system_generated', 'logs');
+  fs.mkdirSync(dirA, { recursive: true });
+  fs.mkdirSync(dirB, { recursive: true });
+
+  // 1. Two conversations simultaneously have a pending no-arg browser_snapshot -> MUST be ambiguous & non-authoritative
+  const snapRecord = (offsetMs) =>
+    JSON.stringify({
+      step: 5,
+      type: 'PLANNER_RESPONSE',
+      created_at: new Date(now - offsetMs).toISOString(),
+      tool_calls: [
+        {
+          name: 'call_mcp_tool',
+          args: {
+            ServerName: '"antigravity-plugin-browser"',
+            ToolName: '"browser_snapshot"',
+            Arguments: '{}',
+          },
+        },
+      ],
+    });
+  fs.writeFileSync(path.join(dirA, 'transcript.jsonl'), snapRecord(1500), 'utf8');
+  fs.writeFileSync(path.join(dirB, 'transcript.jsonl'), snapRecord(1200), 'utf8');
+
+  clearConsumedBrowserCalls();
+  const ambig = await findActiveBrowserCallConversationAsync(
+    { name: 'browser_snapshot', arguments: {} },
+    { brainDir, now, useCache: false },
+  );
+  assert.ok(ambig);
+  assert.equal(ambig.ambiguous, true);
+  assert.equal(ambig.authoritative, false);
+  assert.equal(ambig.candidateCount, 2);
+
+  // 2. Direct tool name with double-encoded string & numeric args + >64KB padding after PLANNER_RESPONSE
+  const hugePadding = JSON.stringify({
+    step: 8,
+    type: 'THOUGHT',
+    created_at: new Date(now - 900).toISOString(),
+    content: 'x'.repeat(90 * 1024),
+  });
+  const directCall = JSON.stringify({
+    step: 7,
+    type: 'PLANNER_RESPONSE',
+    created_at: new Date(now - 1000).toISOString(),
+    tool_calls: [
+      {
+        name: 'browser_click',
+        args: {
+          ref: '"e42"',
+          button: '"left"',
+          clickCount: '2',
+        },
+      },
+    ],
+  });
+  fs.writeFileSync(path.join(dirA, 'transcript.jsonl'), `${directCall}\n${hugePadding}\n`, 'utf8');
+  fs.writeFileSync(
+    path.join(dirB, 'transcript.jsonl'),
+    // Completed no-arg call must NEVER match
+    `${snapRecord(800)}\n${JSON.stringify({ type: 'GENERIC', content: 'done' })}\n`,
+    'utf8',
+  );
+
+  clearConsumedBrowserCalls();
+  const directHit = await findActiveBrowserCallConversationAsync(
+    { name: 'browser_click', arguments: { ref: 'e42', button: 'left', clickCount: 2 } },
+    { brainDir, now, useCache: false },
+  );
+  assert.ok(directHit);
+  assert.equal(directHit.conversationId, convA);
+  assert.equal(directHit.exactArgsMatch, true);
+  assert.equal(directHit.authoritative, true);
+
+  // 3. Dedupe table prevents consuming the same pending call twice
+  const secondHit = await findActiveBrowserCallConversationAsync(
+    { name: 'browser_click', arguments: { ref: 'e42', button: 'left', clickCount: 2 } },
+    { brainDir, now, useCache: false },
+  );
+  assert.equal(secondHit, null);
+
+  // 4. Completed no-arg call in Conv B must not match
+  const staleNoArg = await findActiveBrowserCallConversationAsync(
+    { name: 'browser_snapshot', arguments: {} },
+    { brainDir, now, useCache: false },
+  );
+  assert.equal(staleNoArg, null);
+});
+
+test('readRoutedModelsForConversation reads >256MB conversation DBs and updates incrementally on new gen_metadata rows', (t) => {
+  let DatabaseSync;
+  try {
+    ({ DatabaseSync } = require('node:sqlite'));
+  } catch {
+    t.skip('node:sqlite unavailable');
+    return;
+  }
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agpa-tr-bigdb-'));
+  t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+  const convId = '77777777-8888-9999-aaaa-bbbbbbbbbbbb';
+  const dbPath = path.join(tmpRoot, `${convId}.db`);
+
+  const encodeVarint = (n) => {
+    const out = [];
+    let v = n;
+    while (v >= 0x80) {
+      out.push((v & 0x7f) | 0x80);
+      v = Math.floor(v / 128);
+    }
+    out.push(v);
+    return Buffer.from(out);
+  };
+  const fieldVarint = (num, val) => Buffer.concat([encodeVarint((num << 3) | 0), encodeVarint(val)]);
+  const fieldBytes = (num, buf) => Buffer.concat([encodeVarint((num << 3) | 2), encodeVarint(buf.length), buf]);
+  const makeGenMeta = (stepIdx, model, ttftSec, streamSec) => {
+    const chatModel = Buffer.concat([
+      fieldBytes(11, fieldVarint(1, ttftSec)),
+      fieldBytes(12, fieldVarint(1, streamSec)),
+      fieldBytes(19, Buffer.from(model, 'utf8')),
+    ]);
+    return Buffer.concat([fieldBytes(1, chatModel), fieldVarint(2, stepIdx)]);
+  };
+
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)');
+  db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(1, makeGenMeta(10, 'gemini-4-neon', 12, 4));
+  db.close();
+
+  // First read (full scan)
+  const first = readRoutedModelsForConversation(convId, { conversationsDir: tmpRoot });
+  assert.equal(first.map.get(10), 'gemini-4-neon');
+  assert.equal(first.stepMeta.get(10).streamingDurationMs, 4000);
+  assert.equal(first.stepMeta.get(10).ttftMs, 12000);
+
+  // Append a new row & verify incremental update preserves previous entries without mutating old snapshot
+  const db2 = new DatabaseSync(dbPath);
+  db2.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(2, makeGenMeta(11, 'gemini-4-neon-r', 30, 5));
+  db2.close();
+  // Bump mtime explicitly to ensure stamp changes within same millisecond
+  const nowSec = Date.now() / 1000 + 2;
+  fs.utimesSync(dbPath, nowSec, nowSec);
+
+  const second = readRoutedModelsForConversation(convId, { conversationsDir: tmpRoot });
+  assert.equal(second.map.get(10), 'gemini-4-neon');
+  assert.equal(second.map.get(11), 'gemini-4-neon-r');
+  assert.equal(second.stepMeta.get(11).streamingDurationMs, 5000);
+  assert.equal(first.map.has(11), false, 'previous snapshot map must remain immutable');
+
+  // Verify DB larger than the old 256MB threshold is still accepted via stat mock
+  const origStatSync = fs.statSync;
+  const spy = t.mock.method(fs, 'statSync', function (p, ...args) {
+    const s = origStatSync.call(this, p, ...args);
+    if (p === dbPath) {
+      return Object.assign(Object.create(Object.getPrototypeOf(s)), s, {
+        size: 320 * 1024 * 1024,
+        mtimeMs: s.mtimeMs + 5000,
+      });
+    }
+    return s;
+  });
+  const big = readRoutedModelsForConversation(convId, { conversationsDir: tmpRoot });
+  spy.mock.restore();
+  assert.ok(big.stepMeta && big.stepMeta.get(11)?.streamingDurationMs === 5000);
 });

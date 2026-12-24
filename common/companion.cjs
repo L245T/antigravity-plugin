@@ -25,6 +25,23 @@ const SERVER = "antigravity-plugin-browser",
     "red",
   ]),
   MAX_PLAYWRIGHT_SESSIONS = 8,
+  IDEMPOTENT_BROWSER_TOOLS = new Set([
+    // Playwright MCP read-only / idempotent tools
+    "browser_snapshot",
+    "browser_take_screenshot",
+    "browser_console_messages",
+    "browser_network_requests",
+    "browser_network_request",
+    "browser_find",
+    // Chrome DevTools MCP (debugger mode) read-only / idempotent tools
+    "list_pages",
+    "take_snapshot",
+    "take_screenshot",
+    "list_console_messages",
+    "get_console_message",
+    "list_network_requests",
+    "get_network_request",
+  ]),
   RPC = new Set([
     "initialize",
     "ping",
@@ -45,6 +62,16 @@ const RELEASE_TOOL = {
     openWorldHint: false,
   },
 };
+function isIdempotentBrowserCall(method, params) {
+  if (method !== "tools/call") return true;
+  const name = String(params?.name || "");
+  if (IDEMPOTENT_BROWSER_TOOLS.has(name)) return true;
+  if (name === "browser_tabs") {
+    const action = String(params?.arguments?.action || "").toLowerCase();
+    return action === "" || action === "list";
+  }
+  return false;
+}
 function isRecoverableEngineError(error) {
   const message = error?.message || "";
   return (
@@ -61,9 +88,16 @@ async function defaultResolveNpx({
   platform = process.platform,
   env = process.env,
   home = os.homedir(),
+  configDir = getPaths({ platform, home, env }).configDir,
 } = {}) {
   const names = platform === "win32" ? ["npx.cmd", "npx.exe"] : ["npx"];
   const dirs = [];
+  const p = platform === "win32" ? path.win32 : path;
+  if (configDir) {
+    // Also recognize the plugin-managed portable Node.js LTS runtime installed via Environment setup.
+    const managedRoot = p.join(configDir, "runtime", "node");
+    dirs.push(platform === "win32" ? managedRoot : p.join(managedRoot, "bin"));
+  }
   for (const part of (env.PATH || "").split(path.delimiter)) {
     if (part) dirs.push(part);
   }
@@ -93,13 +127,23 @@ async function defaultResolveNpx({
       for (const ver of versions) dirs.push(path.join(nvmBase, ver, "bin"));
     } catch {}
   }
-  const p = platform === "win32" ? path.win32 : path;
   for (const dir of new Set(dirs)) {
+    if (platform === "win32") {
+      // On modern Node.js (Windows), spawning .cmd directly without shell:true throws EINVAL.
+      // Prefer spawning node.exe directly with npm's npx-cli.js (zero shell injection risk!).
+      const nodeExe = p.join(dir, "node.exe");
+      const npxCli = p.join(dir, "node_modules", "npm", "bin", "npx-cli.js");
+      try {
+        if ((await fs.stat(nodeExe)).isFile() && (await fs.stat(npxCli)).isFile()) {
+          return { command: nodeExe, prefixArgs: [npxCli], dir };
+        }
+      } catch {}
+    }
     for (const name of names) {
       const candidate = p.join(dir, name);
       try {
         const stat = await fs.stat(candidate);
-        if (stat.isFile()) return { command: candidate, dir };
+        if (stat.isFile()) return { command: candidate, prefixArgs: [], dir };
       } catch {}
     }
   }
@@ -370,11 +414,19 @@ async function createCompanion({
     lastNpxResolve = 0,
     lastProbe = 0,
     endpoint = false;
-  if (!store.settings.selectedBrowser)
-    await store.configure({
-      selectedBrowser:
-        detected.defaultBrowser || detected.available[0]?.id || null,
-    });
+  const currentSelectedValid = Boolean(
+    store.settings.selectedBrowser &&
+      BROWSERS.some((b) => b.id === store.settings.selectedBrowser),
+  );
+  if (!currentSelectedValid) {
+    const initialBrowser =
+      [detected.defaultBrowser, detected.available[0]?.id].find(
+        (id) => id && BROWSERS.some((b) => b.id === id),
+      ) || null;
+    if (initialBrowser || store.settings.selectedBrowser) {
+      await store.configure({ selectedBrowser: initialBrowser });
+    }
+  }
   function owned(e) {
     if (
       e?.command === runtime &&
@@ -412,7 +464,11 @@ async function createCompanion({
     if (store.settings.playwrightToken) {
       serverEnv.PLAYWRIGHT_MCP_EXTENSION_TOKEN = store.settings.playwrightToken;
     }
+    const prefixArgs = Array.isArray(resolvedNpx?.prefixArgs)
+      ? resolvedNpx.prefixArgs
+      : [];
     const args = [
+      ...prefixArgs,
       "-y",
       "@playwright/mcp@latest",
       "--extension",
@@ -441,7 +497,7 @@ async function createCompanion({
   }
   async function register(enabled) {
     if (enabled && store.settings.connectionMode === "playwright") {
-      npxInfo = await resolveNpx({ platform, env, home });
+      npxInfo = await resolveNpx({ platform, env, home, configDir });
       lastNpxResolve = Date.now();
     }
     for (let i = 0; ; i++)
@@ -548,9 +604,11 @@ async function createCompanion({
   async function resolveSessionContext(params) {
     const meta = params && typeof params === "object" ? params._meta : null;
     if (meta && typeof meta === "object") {
+      // Only treat explicit conversation-level identifiers as authoritative;
+      // connection-level sessionId may be shared across conversations on the same MCP pipe.
       const explicitId = String(
         meta.conversationId ||
-          meta.sessionId ||
+          meta.trajectoryId ||
           meta.threadId ||
           meta.chatId ||
           "",
@@ -559,26 +617,76 @@ async function createCompanion({
         meta.conversationTitle || meta.title || "",
       ).trim();
       if (explicitId) {
-        return { key: explicitId, title: explicitTitle };
+        return {
+          key: explicitId,
+          title: explicitTitle,
+          explicit: true,
+          matchedByTranscript: false,
+          transcriptAuthoritative: false,
+          selectedRunning: null,
+          running: [],
+        };
       }
     }
     try {
       if (typeof getSessionContext === "function") {
-        const ctx = await Promise.resolve(getSessionContext());
+        const ctx = await Promise.resolve(getSessionContext(params));
         if (ctx && typeof ctx === "object") {
           const title = String(ctx.title || "").trim();
           const id = String(ctx.id || "").trim();
           const windowId = String(ctx.windowId || "").trim();
+          const running = Array.isArray(ctx.running)
+            ? ctx.running
+                .map((r) => {
+                  const rId = String(r?.id || "").trim();
+                  const rTitle = String(r?.title || "").trim();
+                  const rKey = rId || rTitle;
+                  if (!rKey) return null;
+                  return {
+                    key: rKey,
+                    title: rTitle,
+                    updatedAt: Number(r?.updatedAt) || 0,
+                  };
+                })
+                .filter(Boolean)
+            : [];
+          const matchedByTranscript = ctx.matchedByTranscript === true;
+          const transcriptAuthoritative =
+            matchedByTranscript && ctx.transcriptAuthoritative !== false;
           return {
             key: id || (windowId ? `win:${windowId}` : "") || title || "default",
             title,
+            explicit: false,
+            matchedByTranscript,
+            transcriptAuthoritative,
+            selectedRunning:
+              typeof ctx.selectedRunning === "boolean"
+                ? ctx.selectedRunning
+                : null,
+            running,
           };
         }
       }
       const label = String(await Promise.resolve(getSessionLabel()) || "").trim();
-      return { key: label || "default", title: label };
+      return {
+        key: label || "default",
+        title: label,
+        explicit: false,
+        matchedByTranscript: false,
+        transcriptAuthoritative: false,
+        selectedRunning: null,
+        running: [],
+      };
     } catch {
-      return { key: "default", title: "" };
+      return {
+        key: "default",
+        title: "",
+        explicit: false,
+        matchedByTranscript: false,
+        transcriptAuthoritative: false,
+        selectedRunning: null,
+        running: [],
+      };
     }
   }
   function reset() {
@@ -691,7 +799,7 @@ async function createCompanion({
       store.settings.connectionMode === "playwright" &&
       (force || Date.now() - lastNpxResolve > 15000)
     ) {
-      npxInfo = await resolveNpx({ platform, env, home });
+      npxInfo = await resolveNpx({ platform, env, home, configDir });
       lastNpxResolve = Date.now();
     }
     if (
@@ -787,39 +895,117 @@ async function createCompanion({
       if (revision !== generation || !store.settings.browserEnabled)
         throw Error("Browser connection changed.");
       let session = null;
-      // 1. If this peer already owns a live session that is currently mid-task, keep it pinned so
-      //    switching Antigravity windows/chats never hijacks an in-flight browser workflow.
-      if (peerId) {
-        const pinnedKey = peerSessionMap.get(peerId);
-        const pinned = pinnedKey ? playwrightSessions.get(pinnedKey) : null;
-        if (pinned && (pinned.pendingRequests > 0 || pinned.key === ctx.key)) {
+      let targetKey = ctx.key;
+      let targetTitle = ctx.title;
+      const pinnedKey = peerId ? peerSessionMap.get(peerId) : "";
+      const pinned = pinnedKey ? playwrightSessions.get(pinnedKey) : null;
+      const runningKeySet = new Set(ctx.running.map((r) => r.key));
+      const baseSessionKey = (k) => String(k || "").split("::")[0];
+      const isConflictWithOtherPeer = (candidate) =>
+        Boolean(
+          candidate &&
+            peerId &&
+            candidate.ownerPeerId &&
+            candidate.ownerPeerId !== peerId &&
+            (livePeerIds.has(candidate.ownerPeerId) ||
+              candidate.pendingRequests > 0 ||
+              !!candidate.engine),
+        );
+      const findBestExistingRunningSession = () => {
+        let best = null;
+        for (const r of ctx.running) {
+          const cand = playwrightSessions.get(r.key);
+          if (!cand || isConflictWithOtherPeer(cand)) continue;
+          if (!best || cand.lastUsedAt > best.lastUsedAt) best = cand;
+        }
+        if (!best && pinned && runningKeySet.has(baseSessionKey(pinned.key))) {
+          best = pinned;
+        }
+        return best;
+      };
+
+      // 0. Authoritative caller identity (explicit conversation _meta or unique strong transcript fingerprint):
+      //    bypass UI selection heuristics so clicking another chat never hijacks or spawns blank tabs.
+      const authoritativeIdentity =
+        ctx.explicit || ctx.transcriptAuthoritative;
+
+      // 1. If this peer already owns a live session that is currently mid-flight, keep it pinned
+      //    (unless an authoritative caller identity explicitly names a different conversation).
+      if (
+        pinned &&
+        !authoritativeIdentity &&
+        (pinned.pendingRequests > 0 || pinned.key === targetKey)
+      ) {
+        session = pinned;
+      }
+
+      // 2. If the UI-selected conversation is explicitly IDLE (user just clicked another project to view it
+      //    while a background conversation is still driving the browser), NEVER spawn a new blank tab/group
+      //    for that idle conversation! Route back to a running session or the live pinned session.
+      if (!session && !authoritativeIdentity && ctx.selectedRunning === false) {
+        if (pinned && runningKeySet.has(baseSessionKey(pinned.key))) {
           session = pinned;
+        } else {
+          const runningExisting = findBestExistingRunningSession();
+          if (runningExisting) {
+            session = runningExisting;
+          } else if (ctx.running.length === 1) {
+            // Only attribute a brand-new session to a background running conversation when it is unambiguous (unique).
+            targetKey = ctx.running[0].key;
+            targetTitle = ctx.running[0].title || targetTitle;
+          } else if (pinned && pinned.engine) {
+            session = pinned;
+          } else {
+            let mostRecentLive = null;
+            const now = Date.now();
+            for (const cand of playwrightSessions.values()) {
+              if (!cand.engine || isConflictWithOtherPeer(cand)) continue;
+              if (now - cand.lastUsedAt > 120000) continue;
+              if (!mostRecentLive || cand.lastUsedAt > mostRecentLive.lastUsedAt) {
+                mostRecentLive = cand;
+              }
+            }
+            if (mostRecentLive) session = mostRecentLive;
+          }
         }
       }
-      // 2. Look up by resolved conversation/window key — but never share a session owned by a
+
+      // 3. Even if the newly clicked conversation B IS running (e.g. user sent a normal coding prompt in chat B
+      //    while chat A is mid-workflow in the browser), if B has never opened a browser session while pinned
+      //    chat A is still actively running, route unverified calls back to pinned A (including navigate/tabs).
+      //    If B genuinely initiates its own browser tool call, transcript matching identifies B authoritatively.
+      if (
+        !session &&
+        !authoritativeIdentity &&
+        ctx.selectedRunning === true &&
+        pinned &&
+        pinned.engine &&
+        baseSessionKey(pinned.key) !== targetKey &&
+        runningKeySet.has(baseSessionKey(pinned.key)) &&
+        !playwrightSessions.has(targetKey)
+      ) {
+        session = pinned;
+      }
+
+      // 4. Look up by resolved conversation/window key — never share a session owned by a
       //    different live peer (or currently busy with another window's task).
+      const pinnedReusedWithoutMatch = Boolean(
+        session && baseSessionKey(session.key) !== targetKey,
+      );
       if (!session) {
-        const existing = playwrightSessions.get(ctx.key);
-        const conflictWithOtherPeer = Boolean(
-          existing &&
-            peerId &&
-            existing.ownerPeerId &&
-            existing.ownerPeerId !== peerId &&
-            (livePeerIds.has(existing.ownerPeerId) ||
-              existing.pendingRequests > 0 ||
-              !!existing.engine),
-        );
+        const existing = playwrightSessions.get(targetKey);
+        const conflictWithOtherPeer = isConflictWithOtherPeer(existing);
         if (existing && !conflictWithOtherPeer) {
           session = existing;
         } else {
           const isolatedKey =
             conflictWithOtherPeer && peerId
-              ? `${ctx.key}::${peerId.slice(0, 8)}`
-              : ctx.key;
+              ? `${targetKey}::${peerId.slice(0, 8)}`
+              : targetKey;
           session = playwrightSessions.get(isolatedKey) || null;
           if (!session) {
             evictOldestPlaywrightSessionIfNeeded();
-            const baseName = formatPlaywrightSessionName(ctx.title);
+            const baseName = formatPlaywrightSessionName(targetTitle);
             session = {
               key: isolatedKey,
               sessionName: allocateUniqueSessionName(baseName),
@@ -842,9 +1028,13 @@ async function createCompanion({
         session.ownerPeerId = peerId;
         peerSessionMap.set(peerId, session.key);
       }
-      if (ctx.title && /^AGY(?:·#\d+)?$/.test(session.sessionName)) {
+      if (
+        !pinnedReusedWithoutMatch &&
+        targetTitle &&
+        /^AGY(?:·#\d+)?$/.test(session.sessionName)
+      ) {
         session.sessionName = allocateUniqueSessionName(
-          formatPlaywrightSessionName(ctx.title),
+          formatPlaywrightSessionName(targetTitle),
           session,
         );
       }
@@ -873,6 +1063,9 @@ async function createCompanion({
             ) {
               if (session.engine === current) session.engine = null;
               current.close();
+              if (!isIdempotentBrowserCall(method, params)) {
+                throw err;
+              }
               await inspect(true);
               if (
                 revision !== generation ||
@@ -946,6 +1139,9 @@ async function createCompanion({
             controlling = false;
           }
           current.close();
+          if (!isIdempotentBrowserCall(method, params)) {
+            throw err;
+          }
           await inspect(true);
           if (
             revision !== generation ||
@@ -1210,6 +1406,10 @@ async function createCompanion({
     },
     async perform(action, value) {
       if (action === "status") return snapshot();
+      if (action === "refresh") {
+        await inspect(true);
+        return snapshot();
+      }
       if (
         ![
           "setupBrowser",

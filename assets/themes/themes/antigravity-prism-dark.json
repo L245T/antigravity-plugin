@@ -1,0 +1,48 @@
+{
+  "id": "antigravity-prism-dark",
+  "label": "Antigravity Prism",
+  "mode": "dark",
+  "seeds": {
+    "background": "#0b101b",
+    "foreground": "#eaf0fb",
+    "primary": "#4f8cff",
+    "primaryForeground": "#061124",
+    "codeForeground": "#8cc8ff",
+    "sidebar": "#090d17",
+    "card": "#121a2b",
+    "homeGlow": "#4f8cff38",
+    "border": "#90b4ff22",
+    "cardBorder": "#90b4ff2c",
+    "link": "#72adff",
+    "success": "#38d39f",
+    "warning": "#f7b955",
+    "error": "#ff6b7a"
+  },
+  "syntax": {
+    "comment": "#7f92b3",
+    "punctuation": "#9fb2cf",
+    "property": "#7cc4ff",
+    "deleted": "#ff7588",
+    "inserted": "#46dfa9",
+    "tag": "#ff86a4",
+    "constant": "#f7bd63",
+    "number": "#f7bd63",
+    "string": "#5eead4",
+    "attrName": "#a7b5ff",
+    "builtin": "#66d9ef",
+    "operator": "#b5c5df",
+    "variable": "#eaf0fb",
+    "attrValue": "#5eead4",
+    "keyword": "#b591ff",
+    "function": "#69a8ff",
+    "className": "#ffd179",
+    "regex": "#ff9b70"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/antigravity-prism-dark-home.svg",
+      "rendering": "auto",
+      "opacity": 0.92
+    }
+  }
+}

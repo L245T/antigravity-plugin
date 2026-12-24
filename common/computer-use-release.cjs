@@ -5,15 +5,29 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const VERSION = '0.77.0';
+const VERSION = '0.85.0';
 const ASSETS = Object.freeze({
+  'linux-x64': ['linux-x86_64-binary.tar.gz', '7fd27976b23f5986e9471a4536b68afa52cce120eb6eb179e5bfd31e5526e1ac'],
+  'linux-arm64': ['linux-arm64-binary.tar.gz', 'ce1f75dcdefedd750b2e4a6d391ae672b32dd9827d36062140ed05841019f609'],
+  'win32-x64': ['windows-x86_64-binary.zip', '6451f99e8b09de726c38bde5b7bf9def1e25d785f370dcdaad3c1452a96bd051'],
+  'win32-arm64': ['windows-arm64-binary.zip', '691e535f2b7ad021df9d8e6cc01f955b8f225cabe2786957bd496658197b5689'],
+  'darwin-arm64': ['darwin-universal-binary.tar.gz', '24fc322ddaf3c195206c008cd1a5366e892be426beba7c09bed685345f1c0671'],
+  'darwin-x64': ['darwin-universal-binary.tar.gz', '24fc322ddaf3c195206c008cd1a5366e892be426beba7c09bed685345f1c0671'],
+});
+const DRIVER_RELEASES = [[VERSION, ASSETS], ['0.82.1', {
+  'linux-x64': ['linux-x86_64-binary.tar.gz', '0e9bdfb6d26342e5585c2fd52888de71440f123105d1356f278589f9b80caefd'],
+  'linux-arm64': ['linux-arm64-binary.tar.gz', 'a078777839b883b2c68b47cd62100d964628effc1f5c56f83dd4e775b1e40aef'],
+  'win32-x64': ['windows-x86_64-binary.zip', '3ce6a9f4efb1c27e9dedda8d80755b294a1d8bcad2e854b58eda574f8c176b82'],
+  'win32-arm64': ['windows-arm64-binary.zip', '8c2498535ebaf6a1ed215fb48db9d1b6017f1b880643a11b0f7b1a3705ce7aa7'],
+  'darwin-arm64': ['darwin-universal-binary.tar.gz', 'f9338e9e0e5899f9b979a8e8df51c1f641ef2fdf0ee73fb7f420821c58713434'],
+  'darwin-x64': ['darwin-universal-binary.tar.gz', 'f9338e9e0e5899f9b979a8e8df51c1f641ef2fdf0ee73fb7f420821c58713434'],
+}], ['0.77.0', {
   'linux-x64': ['linux-x86_64-binary.tar.gz', 'e933536b476c778008f545bdd39e08aa0274fd8d4a6e7ca5dc80bf386949efb9'],
   'linux-arm64': ['linux-arm64-binary.tar.gz', '8bf5f14eea036e9cb035adac3785fcdd43ffdf4a511fd327475c9a815e49817f'],
   'win32-x64': ['windows-x86_64-binary.zip', 'd5fc949acafe8f2d758a243c106eeb41ba437eeb80e5860924a9956cd5657a54'],
   'darwin-arm64': ['darwin-universal-binary.tar.gz', 'b7287e58db2aa112f7479d49e9772b4a930667e1540680ce1ba7c14d5da3e0e7'],
   'darwin-x64': ['darwin-universal-binary.tar.gz', 'b7287e58db2aa112f7479d49e9772b4a930667e1540680ce1ba7c14d5da3e0e7'],
-});
-const DRIVER_RELEASES = [[VERSION, ASSETS], ['0.73.7', {
+}], ['0.73.7', {
   'linux-x64': ['linux-x86_64-binary.tar.gz', 'dd1fe766084961b7b13117b87321d7fc501ace870eb2d50330ef94921ba1081e'],
   'linux-arm64': ['linux-arm64-binary.tar.gz', '78fb9aa5808d9957a5d2fa1f6d65bd490ca1a724806760a71d38c51afd26d680'],
   'win32-x64': ['windows-x86_64-binary.zip', '6c631eabe1504c613d16567a2df245c441a7f37f11ca7818416e5085f9b2d8c3'],

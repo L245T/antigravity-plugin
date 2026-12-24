@@ -23,7 +23,7 @@
 在 **設定 → 外觀 → 進階設定 → 對話版面配置** 中，原生「上下文與配額指示器」下方提供 **接管原生上下文指示器**（預設啟用）：
 
 - **啟用時**：直接讀取 Antigravity 原生 `ContextWindowUsage`、`TrajectoriesContextProvider` 與 Redux `clientModelConfigs` 即時資料，依模型與思考檔位自動校準上限（相容 `Gemini Neon` / `Gemini Helium` / `Carbon` / `Hydrogen` 等新舊命名），並隱藏重複的原版圖示。同時 53 週用量儀表板中的**模型健康時間軸**也會自動跟隨最新可用模型動態更新。
-- **停用時**：立即隱藏外掛圓環，將位置交還原版 `context-usage-indicator`（回覆底列的 `#N` 輪次編號維持保留）。
+- **停用時**：立即隱藏外掛程式圓環，將位置交還原版 `context-usage-indicator`（回覆底列的 `#N` 輪次編號維持保留）。
 - 不修改任何官方灰度開關或帳號設定。
 
 當無法取得原生即時資料時的回退估算說明：
@@ -43,7 +43,7 @@
 - `common/transcript-reader.cjs`：以唯讀、有界方式讀取本機對話轉錄檔（支援 32MB+ 超長對話自動降級解析，避免長工作階段遺失速率），並透過內建 `node:sqlite` 唯讀解析 `~/.gemini/antigravity/conversations/<uuid>.db` 中的 `gen_metadata`（真實路由模型 ID、`time_to_first_token`、`streaming_duration`）；未異動檔案直接命中快取，絕不主動捲動畫面。
 - `common/context-budget.cjs`：維護全域對話統計與雙錨點校準，自動忽略舊版逐輪遙測。
 - `common/context-budget.js`：負責圓環與明細彈窗的算繪，支援 `Esc` 關閉與視口邊界自適應。
-- 外掛停用或忙碌時，背景常駐程式會拒絕轉錄讀取；卸載時完整清理 DOM 與監聽器。
+- 外掛程式停用或忙碌時，背景常駐程式會拒絕轉錄讀取；卸載時完整清理 DOM 與監聽器。
 
 ## 測試覆蓋
 

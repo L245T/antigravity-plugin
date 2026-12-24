@@ -1,0 +1,53 @@
+{
+  "id": "gemini-starlight-dark",
+  "label": "Gemini Starlight",
+  "mode": "dark",
+  "seeds": {
+    "background": "#101226",
+    "foreground": "#eef1ff",
+    "primary": "#8aa4ff",
+    "primaryForeground": "#0b0f26",
+    "codeForeground": "#b5c6ff",
+    "sidebar": "#0c0e1e",
+    "card": "#181c38",
+    "homeGlow": "#8aa4ff38",
+    "border": "#b2c0ff24",
+    "cardBorder": "#b2c0ff34",
+    "link": "#97b4ff",
+    "success": "#4ee0b0",
+    "warning": "#ffd074",
+    "error": "#ff7ea2"
+  },
+  "syntax": {
+    "comment": "#8b94bf",
+    "punctuation": "#abb3d9",
+    "property": "#8cd4ff",
+    "deleted": "#ff7ea2",
+    "inserted": "#4ee0b0",
+    "tag": "#ff99c2",
+    "constant": "#ffd074",
+    "number": "#ffd074",
+    "string": "#7ee8d2",
+    "attrName": "#c6a8ff",
+    "builtin": "#7ed6f6",
+    "operator": "#bac2e6",
+    "variable": "#eef1ff",
+    "attrValue": "#7ee8d2",
+    "keyword": "#d49eff",
+    "function": "#8aa4ff",
+    "className": "#ffe08a",
+    "regex": "#ffa4b8"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/gemini-starlight-dark-home.svg",
+      "rendering": "auto",
+      "opacity": 0.92
+    },
+    "chat": {
+      "src": "assets/gemini-starlight-dark-chat.svg",
+      "rendering": "auto",
+      "opacity": 0.52
+    }
+  }
+}

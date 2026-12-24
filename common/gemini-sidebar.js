@@ -1,7 +1,7 @@
 /* Synced Gemini conversations section mounted in the native left sidebar. */
 (() => {
   "use strict";
-  const VERSION = "1.0.22";
+  const VERSION = "1.0.23";
   const i18n = globalThis.__AGPAI18n;
   const initialLimit = globalThis.__AGPA_GEMINI_SIDEBAR_LIMIT__;
   const initialCache = globalThis.__AGPA_GEMINI_SIDEBAR_CACHE__;
@@ -230,6 +230,28 @@
   let agentHoverTimer = null;
   let pointerDownInList = false;
   let pendingPaint = false;
+  const normalizeConnectionState = (raw) => {
+    if (typeof raw === "string") {
+      return ["connected", "offline", "stale", "recovering"].includes(raw)
+        ? raw
+        : "connected";
+    }
+    if (raw && typeof raw === "object") {
+      if (raw.online === false) return "offline";
+      if (
+        typeof raw.state === "string" &&
+        ["connected", "offline", "stale", "recovering"].includes(raw.state)
+      ) {
+        return raw.state;
+      }
+      if (raw.needsRecovery) return "stale";
+    }
+    return "connected";
+  };
+  let connectionState = normalizeConnectionState(
+    validHandoff?.connectionState ||
+      globalThis.__AGGeminiInline?.status?.()?.connectionState,
+  );
   const listeners = [];
 
   const on = (node, event, fn, opts) => {
@@ -299,8 +321,11 @@
     .agpa-gs-head-actions{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
     .agpa-gs-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:9999px;background:transparent;color:var(--muted-foreground,#71717a);cursor:pointer;transition:background .15s,color .15s,opacity .15s}
     .agpa-gs-icon-btn:hover{background:color-mix(in srgb,var(--foreground,#0a0a0c) 8%,transparent);color:var(--foreground,#0a0a0c)}
-    .agpa-gs-refresh{opacity:0}
-    .agpa-gs-header:is(:hover,:focus-within) .agpa-gs-refresh,.agpa-gs-refresh[data-spinning="true"]{opacity:1}
+    .agpa-gs-refresh{position:relative;opacity:0}
+    .agpa-gs-header:is(:hover,:focus-within) .agpa-gs-refresh,.agpa-gs-refresh[data-spinning="true"],.agpa-gs-refresh[data-conn="offline"],.agpa-gs-refresh[data-conn="stale"],.agpa-gs-refresh[data-conn="recovering"]{opacity:1}
+    .agpa-gs-refresh[data-conn="offline"]::after,.agpa-gs-refresh[data-conn="stale"]::after,.agpa-gs-refresh[data-conn="recovering"]::after{content:"";position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:9999px;box-shadow:0 0 0 1.5px var(--background,#fff);pointer-events:none}
+    .agpa-gs-refresh[data-conn="offline"]::after{background:#ef4444}
+    .agpa-gs-refresh[data-conn="stale"]::after,.agpa-gs-refresh[data-conn="recovering"]::after{background:#f59e0b}
     .agpa-gs-refresh[data-spinning="true"] svg{animation:agpa-gs-spin .75s linear infinite}
     @keyframes agpa-gs-spin{to{transform:rotate(360deg)}}
     .agpa-gs-icon-btn:focus-visible,.agpa-gs-toggle:focus-visible,.agpa-gs-agent:focus-visible,.agpa-gs-row-btn:focus-visible,.agpa-gs-empty:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:1px}
@@ -375,9 +400,41 @@
   refreshBtn.type = "button";
   refreshBtn.className = "agpa-gs-icon-btn agpa-gs-refresh";
   refreshBtn.setAttribute("data-agpa-gs-refresh", "");
-  i18n.set(refreshBtn, "Refresh Gemini chats", {}, "aria-label");
-  i18n.set(refreshBtn, "Refresh Gemini chats", {}, "title");
   refreshBtn.append(makeIcon("refresh", 13));
+
+  function applyConnectionStateUI() {
+    if (connectionState === "offline") {
+      refreshBtn.setAttribute("data-conn", "offline");
+      i18n.set(
+        refreshBtn,
+        "Gemini offline — waiting to reconnect",
+        {},
+        "aria-label",
+      );
+      i18n.set(refreshBtn, "Gemini offline — waiting to reconnect", {}, "title");
+      return;
+    }
+    if (connectionState === "stale" || connectionState === "recovering") {
+      refreshBtn.setAttribute("data-conn", connectionState);
+      i18n.set(
+        refreshBtn,
+        "Gemini connection paused — click to refresh",
+        {},
+        "aria-label",
+      );
+      i18n.set(
+        refreshBtn,
+        "Gemini connection paused — click to refresh",
+        {},
+        "title",
+      );
+      return;
+    }
+    refreshBtn.removeAttribute("data-conn");
+    i18n.set(refreshBtn, "Refresh Gemini chats", {}, "aria-label");
+    i18n.set(refreshBtn, "Refresh Gemini chats", {}, "title");
+  }
+  applyConnectionStateUI();
 
   const newChatBtn = document.createElement("button");
   newChatBtn.type = "button";
@@ -693,6 +750,7 @@
   });
 
   on(newChatBtn, "click", () => {
+    newChatBtn.blur?.();
     globalThis.__AGGeminiInline?.newChat?.();
   });
 
@@ -1023,6 +1081,13 @@
       if (limit === 0) return;
       setSyncing(!!active, opts || {});
     },
+    setConnectionState(next) {
+      if (stopped) return;
+      const normalized = normalizeConnectionState(next);
+      if (normalized === connectionState) return;
+      connectionState = normalized;
+      applyConnectionStateUI();
+    },
     setSnapshot(next) {
       if (!next || typeof next !== "object") return;
       const items = Array.isArray(next.items) ? next.items : [];
@@ -1132,6 +1197,7 @@
         limit,
         collapsed,
         syncing,
+        connectionState,
         hasLiveSync,
         cached: !hasLiveSync && snapshot.items.length > 0,
         count:
@@ -1158,6 +1224,7 @@
           hasLiveSync,
           collapsed,
           savedHeight,
+          connectionState,
         };
       }
       stopped = true;

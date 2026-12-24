@@ -57,7 +57,7 @@ Nach der Installation lässt sich **Antigravity (Customized)** auf einem der fol
 - **Hintergrunddienst und Autostart**: Verwaltet über reguläre Benutzer-LaunchAgents:
   - `~/Library/LaunchAgents/com.antigravity-plugin.helper.plist`
   - `~/Library/LaunchAgents/com.antigravity-plugin.autostart.plist`
-- **Computersteuerung (Computer Use)**: Lädt und prüft automatisch das offizielle macOS-Universal-Archiv `cua-driver-rs-0.77.0-darwin-universal-binary.tar.gz` im Direktmodus. Die Einstellungsseite enthält direkte Sprungtasten für **Bedienungshilfen** und **Bildschirmaufnahme & Systemaudioaufnahme** in den Systemeinstellungen. Details siehe [docs/de/COMPUTER_USE.md](../docs/de/COMPUTER_USE.md).
+- **Computersteuerung (Computer Use)**: Lädt und prüft automatisch das offizielle macOS-Universal-Archiv `cua-driver-rs-0.85.0-darwin-universal-binary.tar.gz` im Direktmodus. Die Einstellungsseite enthält direkte Sprungtasten für **Bedienungshilfen** und **Bildschirmaufnahme & Systemaudioaufnahme** in den Systemeinstellungen. Details siehe [docs/de/COMPUTER_USE.md](../docs/de/COMPUTER_USE.md).
 - **Externer Browser**: Erkennt automatisch Chrome, Brave, Edge, Vivaldi, Opera und Chromium in `/Applications` und `~/Applications` und unterstützt sowohl die Playwright-Erweiterung als auch Remote-Debugging. Details siehe [docs/de/BROWSER_USE.md](../docs/de/BROWSER_USE.md).
 - **Plugin-Updates**: Prüft und installiert `darwin-universal`-Pakete aus `L245T/antigravity-plugin` inklusive sicherem Rollback; Details siehe [docs/de/UPDATES.md](../docs/de/UPDATES.md).
 

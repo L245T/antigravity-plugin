@@ -3,7 +3,7 @@
 # Builds:
 #   - macOS Universal (arm64 + x86_64) via native swiftc + lipo
 #   - Windows x64 & arm64 via llvm-mingw (clang++ cross-compiler on macOS)
-#   - Linux x64 & arm64 via Docker (ubuntu:22.04 multi-arch)
+#   - Linux x64 & arm64 via Docker (ubuntu:20.04 multi-arch + g++-10, GLIBC <= 2.31)
 # Supports --repack-only to re-archive & recompute SHA256SUMS.txt after Certum / Apple signing!
 
 set -euo pipefail
@@ -83,8 +83,13 @@ resolve_mingw_tool() {
 
 repack_archives() {
   echo "==> Repacking platform archives & generating SHA256SUMS.txt ..."
+  # Strip macOS extended attributes and disable AppleDouble (._*) entries in tarballs
+  if command -v xattr >/dev/null 2>&1; then
+    xattr -cr "${UNPACKED}" 2>/dev/null || true
+  fi
   if [[ -f "${UNPACKED}/antigravity-pet-darwin-universal" ]]; then
-    tar -czf "${OUT_DIR}/darwin-universal-binary.tar.gz" -C "${UNPACKED}" antigravity-pet-darwin-universal
+    COPYFILE_DISABLE=1 tar --no-xattrs -czf "${OUT_DIR}/darwin-universal-binary.tar.gz" -C "${UNPACKED}" antigravity-pet-darwin-universal 2>/dev/null \
+      || COPYFILE_DISABLE=1 tar -czf "${OUT_DIR}/darwin-universal-binary.tar.gz" -C "${UNPACKED}" antigravity-pet-darwin-universal
   fi
   if [[ -f "${UNPACKED}/antigravity-pet-win32-x64.exe" ]]; then
     rm -f "${OUT_DIR}/win32-x64-binary.zip"
@@ -95,11 +100,25 @@ repack_archives() {
     (cd "${UNPACKED}" && zip -q -9 "${OUT_DIR}/win32-arm64-binary.zip" antigravity-pet-win32-arm64.exe)
   fi
   if [[ -f "${UNPACKED}/antigravity-pet-linux-x64" ]]; then
-    tar -czf "${OUT_DIR}/linux-x64-binary.tar.gz" -C "${UNPACKED}" antigravity-pet-linux-x64
+    COPYFILE_DISABLE=1 tar --no-xattrs -czf "${OUT_DIR}/linux-x64-binary.tar.gz" -C "${UNPACKED}" antigravity-pet-linux-x64 2>/dev/null \
+      || COPYFILE_DISABLE=1 tar -czf "${OUT_DIR}/linux-x64-binary.tar.gz" -C "${UNPACKED}" antigravity-pet-linux-x64
   fi
   if [[ -f "${UNPACKED}/antigravity-pet-linux-arm64" ]]; then
-    tar -czf "${OUT_DIR}/linux-arm64-binary.tar.gz" -C "${UNPACKED}" antigravity-pet-linux-arm64
+    COPYFILE_DISABLE=1 tar --no-xattrs -czf "${OUT_DIR}/linux-arm64-binary.tar.gz" -C "${UNPACKED}" antigravity-pet-linux-arm64 2>/dev/null \
+      || COPYFILE_DISABLE=1 tar -czf "${OUT_DIR}/linux-arm64-binary.tar.gz" -C "${UNPACKED}" antigravity-pet-linux-arm64
   fi
+
+  # Verify tarballs contain zero AppleDouble (._*) files (avoid pipe + grep -q under set -o pipefail)
+  for tb in darwin-universal-binary.tar.gz linux-x64-binary.tar.gz linux-arm64-binary.tar.gz; do
+    if [[ -f "${OUT_DIR}/${tb}" ]]; then
+      local listing
+      listing="$(tar -tzf "${OUT_DIR}/${tb}")"
+      if printf '%s\n' "${listing}" | grep -E '(^|/)\._' >/dev/null; then
+        echo "ERROR: AppleDouble (._*) entry detected in ${tb}!" >&2
+        exit 1
+      fi
+    fi
+  done
 
   (
     cd "${OUT_DIR}"
@@ -200,7 +219,7 @@ else
 fi
 
 if [[ "${SKIP_LINUX}" -eq 0 && ( "${ONLY}" == "all" || "${ONLY}" == "linux" ) ]]; then
-  echo "==> [4/4] Building Linux x64 & arm64 via Docker (ubuntu:22.04) ..."
+  echo "==> [4/4] Building Linux x64 & arm64 via Docker (ubuntu:20.04 + g++-10, GLIBC <= 2.31) ..."
   if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
     echo "ERROR: Docker is not running. Start Docker Desktop / OrbStack first, or pass --only macos|windows." >&2
     exit 1
@@ -213,14 +232,24 @@ if [[ "${SKIP_LINUX}" -eq 0 && ( "${ONLY}" == "all" || "${ONLY}" == "linux" ) ]]
     docker run --rm --platform "${plat}" \
       -v "${REPO_ROOT}/native/pet:/src:ro" \
       -v "${UNPACKED}:/out" \
-      ubuntu:22.04 bash -lc "
+      ubuntu:20.04 bash -lc "
         set -euo pipefail
         export DEBIAN_FRONTEND=noninteractive
         apt-get update -qq >/dev/null
-        apt-get install -y -qq g++ pkg-config libx11-dev libxext-dev libxrandr-dev libegl1-mesa-dev libgles2-mesa-dev libcairo2-dev libpango1.0-dev >/dev/null
-        g++ -std=c++20 -O2 -Wall -Wextra /src/pet-linux/main.cpp -o /out/${out_name} \
+        apt-get install -y --no-install-recommends -qq g++-10 binutils pkg-config libx11-dev libxext-dev libxrandr-dev libegl1-mesa-dev libgles2-mesa-dev libcairo2-dev libpango1.0-dev >/dev/null
+        g++-10 -std=c++20 -O2 -Wall -Wextra -static-libstdc++ -static-libgcc /src/pet-linux/main.cpp -o /out/${out_name} \
           \$(pkg-config --cflags --libs x11 xext xrandr egl glesv2 cairo pangocairo) -lpthread
         strip /out/${out_name}
+        max_glibc=\$(objdump -T /out/${out_name} | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' | sort -Vu | tail -n 1 || true)
+        echo \"     max GLIBC symbol: \${max_glibc:-none}\"
+        if objdump -T /out/${out_name} | grep -E 'GLIBCXX_' >/dev/null; then
+          echo 'ERROR: unexpected dynamic GLIBCXX dependency!' >&2
+          exit 1
+        fi
+        if objdump -T /out/${out_name} | grep -E 'eglGetPlatformDisplay' >/dev/null; then
+          echo 'ERROR: unexpected direct eglGetPlatformDisplay link dependency!' >&2
+          exit 1
+        fi
       "
   done
   ls -lh "${UNPACKED}/antigravity-pet-linux-x64" "${UNPACKED}/antigravity-pet-linux-arm64"

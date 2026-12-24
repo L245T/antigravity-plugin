@@ -44,9 +44,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -A
 ## 主要入口
 
 - **設定 → 外觀**：應用程式與系統匣圖示模式；8 語系介面語言（跟隨系統、English、简体中文、繁體中文、日本語、한국어、Español、Français、Deutsch）、Agent 規劃語言同步（相容 CRLF）與展開思考時抗限流分段翻譯；首頁本機用量卡與原生上下文指示器接管。
-- **設定 → 外掛**：外掛更新、一鍵熱重載與總開關；Gemini 融合（附實驗提示與背景預熱）；介面增強；**省電設定**（未接電源毛玻璃降級、2.2Hz 步進點陣與省略號、輪詢降頻）；原版相容與修復開關。
+- **設定 → 外掛程式**：外掛程式更新、一鍵熱重載與總開關；Gemini 融合（附實驗提示與背景預熱）；介面增強；**省電設定**（未接電源毛玻璃降級、2.2Hz 步進點陣與省略號、輪詢降頻）；原版相容與修復開關。
 - **設定 → 桌面寵物**：獨立 C++20 + D3D11 + DirectComposition 原生桌寵（支援 WARP 軟體回退與高 DPI 自適應），透過下拉選單切換四寵形態與供電模式；預設啟用，未安裝時啟動後彈窗引導。
-- **設定 → 電腦操作**：按需下載經校驗的 Cua Driver `0.77.0` 並設定存取範圍，詳見 [docs/zh-TW/COMPUTER_USE.md](../docs/zh-TW/COMPUTER_USE.md)。
+- **設定 → 電腦操作**：按需下載經校驗的 Cua Driver `0.85.0` 並設定存取範圍，詳見 [docs/zh-TW/COMPUTER_USE.md](../docs/zh-TW/COMPUTER_USE.md)。
 - **設定 → 快速鍵**：自訂檢視切換快速鍵（預設 `Ctrl+Alt+G`），支援重設或停用。
 
 ## 原生視窗與系統匣圖示
@@ -63,7 +63,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -A
 ## 本機檔案路徑
 
 ```text
-%LOCALAPPDATA%\antigravity-plugin\          外掛執行環境與圖示資源
+%LOCALAPPDATA%\antigravity-plugin\          外掛程式執行環境與圖示資源
 %APPDATA%\antigravity-plugin\app.json       應用程式偏好設定
 %APPDATA%\antigravity-plugin\projects.json  專案自訂圖示與色彩
 %APPDATA%\antigravity-plugin\session.json   上次檢視紀錄
@@ -85,7 +85,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\install.ps1 -A
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\antigravity-plugin\windows\disable.ps1"
 ```
 
-此操作會還原原生圖示、移除外掛建立的捷徑與背景助手 Run 機碼並停止助手；正常重開 Antigravity 即可恢復純原版。個人偏好與登入工作階段均保留於本機。
+此操作會還原原生圖示、移除外掛程式建立的捷徑與背景助手 Run 機碼並停止助手；正常重開 Antigravity 即可恢復純原版。個人偏好與登入工作階段均保留於本機。
 
 ## 驗證邊界
 

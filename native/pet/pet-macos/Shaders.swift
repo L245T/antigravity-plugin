@@ -1267,4 +1267,84 @@ fragment float4 fs_orbiter(OrbiterOut in [[stage_in]]) {
     if (outA < 0.004) discard_fragment();
     return float4(min(premul, float3(outA)), outA);
 }
+
+// -----------------------------------------------------------------------------
+// 2D Chibi Anime Sprite Pet Renderer (High-DPI Texture Atlas + Jelly Physics)
+// -----------------------------------------------------------------------------
+struct SpriteUniforms {
+    float4 s0; // (time, aspect, pet_center_ndc_y, alpha_scale)
+    float4 s1; // (cell_col, cell_row, grid_cols, grid_rows)
+    float4 s2; // (scale_x, scale_y, tilt_rad, offset_y_ndc)
+    float4 s3; // (offset_x_ndc, flip_x, dark, glow_intensity)
+    float4 s4; // (tint_r, tint_g, tint_b, tint_mix)
+};
+
+fragment float4 fs_sprite2d(
+    QuadOut in [[stage_in]],
+    constant SpriteUniforms& u [[buffer(0)]],
+    texture2d<float> spriteTex [[texture(0)]]
+) {
+    constexpr sampler linSampler(filter::linear, mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+
+    float time = u.s0.x;
+    float aspect = max(0.2, u.s0.y);
+    float centerY = u.s0.z;
+    float alphaScale = clamp(u.s0.w, 0.0, 1.0);
+    if (alphaScale < 0.004) discard_fragment();
+
+    float2 p = in.uv;
+    // Aspect-corrected local space centered at pet origin
+    float2 q = float2((p.x - u.s3.x) * aspect, p.y - centerY - u.s2.w);
+
+    // Subtle adaptive halo behind sprite so dark outlines/Zzz stay legible on dark wallpapers
+    float dark = u.s3.z;
+    float glowAmt = u.s3.w;
+    float r2 = dot(q * float2(1.15, 1.05), q * float2(1.15, 1.05));
+    float halo = exp(-r2 * 5.2) * (dark * 0.14 + glowAmt * 0.24) * alphaScale;
+    float3 haloCol = mix(float3(0.55, 0.72, 1.0), u.s4.rgb, clamp(u.s4.a * 0.75 + glowAmt * 0.45, 0.0, 1.0));
+
+    // Anchor squash/stretch & tilt around character feet (q.y = -0.56)
+    float anchorY = -0.56;
+    float2 rel = q - float2(0.0, anchorY);
+    float cs = cos(-u.s2.z);
+    float sn = sin(-u.s2.z);
+    rel = float2(rel.x * cs - rel.y * sn, rel.x * sn + rel.y * cs);
+    rel.x /= max(0.15, u.s2.x);
+    rel.y /= max(0.15, u.s2.y);
+    float2 qx = rel + float2(0.0, anchorY);
+
+    // Map sprite quad [-halfExt, +halfExt] to [0, 1] cell UV
+    float halfExt = 0.68;
+    float2 cellUv = qx / (halfExt * 2.0) + 0.5;
+    cellUv.y = 1.0 - cellUv.y; // flip Y for top-left PNG origin
+    if (u.s3.y > 0.5) cellUv.x = 1.0 - cellUv.x;
+
+    float4 texCol = float4(0.0);
+    if (cellUv.x > 0.002 && cellUv.x < 0.998 && cellUv.y > 0.002 && cellUv.y < 0.998) {
+        float cols = max(1.0, u.s1.z);
+        float rows = max(1.0, u.s1.w);
+        // Inset by 1.5 texels inside cell to eliminate any cross-cell atlas bleeding
+        float2 inset = clamp(cellUv, float2(0.008), float2(0.992));
+        float2 atlasUv = float2((u.s1.x + inset.x) / cols, (u.s1.y + inset.y) / rows);
+        texCol = spriteTex.sample(linSampler, atlasUv);
+    }
+
+    float spriteA = clamp(texCol.a * alphaScale, 0.0, 1.0);
+    float3 spriteRgb = texCol.rgb;
+
+    // Gentle active shimmer & state tint blend (never overpowers cute anime palette)
+    if (spriteA > 0.004) {
+        float tintMix = clamp(u.s4.a * 0.22, 0.0, 0.25);
+        spriteRgb = mix(spriteRgb, spriteRgb * 0.72 + u.s4.rgb * 0.42, tintMix);
+        if (glowAmt > 0.3) {
+            float sweep = exp(-pow((cellUv.x + cellUv.y - fract(time * 0.85) * 2.4 + 0.35), 2.0) * 14.0);
+            spriteRgb = clamp(spriteRgb + float3(0.18, 0.20, 0.24) * sweep * glowAmt, 0.0, 1.0);
+        }
+    }
+
+    float outA = clamp(spriteA + halo * (1.0 - spriteA), 0.0, 1.0);
+    if (outA < 0.004) discard_fragment();
+    float3 premul = spriteRgb * spriteA + haloCol * halo * (1.0 - spriteA);
+    return float4(min(premul, float3(outA)), outA);
+}
 """

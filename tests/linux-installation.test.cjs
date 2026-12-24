@@ -103,3 +103,21 @@ test('Linux identifies only a running AppImage profile without the debugging fla
   await fs.writeFile(cmdline, executable + '\0');
   assert.equal(await detect(), null);
 });
+
+test('parseDesktop supports Snap env-wrapped Exec entries and rejects non-absolute commands', () => {
+  const snapParsed = parseDesktop(
+    '[Desktop Entry]\nType=Application\nName=Antigravity\nExec=env BAMF_DESKTOP_FILE_HINT=/var/lib/snapd/desktop/applications/antigravity_antigravity.desktop /snap/bin/antigravity %U\nIcon=antigravity\n',
+  );
+  assert.ok(snapParsed);
+  assert.equal(snapParsed.executable, '/snap/bin/antigravity');
+  assert.equal(
+    parseDesktop('[Desktop Entry]\nType=Application\nName=Antigravity\nExec=env FOO=bar sh -c bad\n'),
+    null,
+  );
+  // Guard: snapExecutable preserves /snap/bin/<app> identity instead of collapsing to /usr/bin/snap
+  const installSrc = require('node:fs').readFileSync(
+    path.resolve(__dirname, '../linux/installation.cjs'),
+    'utf8',
+  );
+  assert.match(installSrc, /resolved === '\/usr\/bin\/snap'/);
+});

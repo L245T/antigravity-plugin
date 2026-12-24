@@ -20,7 +20,9 @@ test("one steady-state probe, selective repairs, and no global queries for strea
   );
   await page.goto(origin + "/");
   await page.evaluate(() => {
-    window.electronNative = { executeJavaScriptInIsolatedWorld() {} };
+    window.electronNative = Object.freeze({
+      executeJavaScriptInIsolatedWorld() {},
+    });
   });
   const client = new Client(
     { webSocketDebuggerUrl: "ws://127.0.0.1:8888/mock" },
@@ -111,7 +113,9 @@ test("visibility events throttle only hidden windows and trigger an immediate ch
   );
   await page.goto(origin + "/");
   await page.evaluate(() => {
-    window.electronNative = { executeJavaScriptInIsolatedWorld() {} };
+    window.electronNative = Object.freeze({
+      executeJavaScriptInIsolatedWorld() {},
+    });
   });
   const session = await page.context().newCDPSession(page);
   let wakes = 0,

@@ -3,24 +3,28 @@
 
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
+#include <X11/Xresource.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/Xrandr.h>
 #include <X11/extensions/shape.h>
 #include <X11/keysym.h>
 
 #include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 
 #include <cairo/cairo.h>
 #include <cairo/cairo-xlib.h>
 #include <pango/pangocairo.h>
 
+#include <csignal>
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
 
 #include "../pet-common/geometry.hpp"
 #include "../pet-common/state.hpp"
+#include "../pet-common/sprite_assets.hpp"
 #include "shaders_gles.hpp"
 
 #include <chrono>
@@ -93,6 +97,12 @@ static bool detect_linux_dark_mode() {
         }
     }
     return false;
+}
+
+static volatile sig_atomic_t g_signal_quit = 0;
+
+static void handle_term_signal(int) {
+    g_signal_quit = 1;
 }
 
 static int x11_nonfatal_error_handler(Display*, XErrorEvent*) {
@@ -177,10 +187,126 @@ struct LinuxPetApp {
     EGLSurface egl_surf = EGL_NO_SURFACE;
 
     PetAppState state;
+    float ui_scale = 1.0f;
     int win_x = 0, win_y = 0;
     int win_w = 118, win_h = 134;
     bool pos_dirty = false;
     bool running = true;
+
+    int scaled_px(int logical) const {
+        return std::max(1, static_cast<int>(std::lround(static_cast<float>(logical) * ui_scale)));
+    }
+
+    static float detect_x11_ui_scale(Display* dpy, int screen) {
+        // 1. Prefer Xft.dpi from X11 RESOURCE_MANAGER (authoritative on Xorg & most XWayland sessions)
+        if (const char* xrm_str = XResourceManagerString(dpy)) {
+            XrmInitialize();
+            if (XrmDatabase db = XrmGetStringDatabase(xrm_str)) {
+                char* type = nullptr;
+                XrmValue val{};
+                if (XrmGetResource(db, "Xft.dpi", "Xft.Dpi", &type, &val) && val.addr) {
+                    float dpi = std::strtof(val.addr, nullptr);
+                    XrmDestroyDatabase(db);
+                    if (dpi >= 96.0f && dpi <= 480.0f) {
+                        return std::clamp(dpi / 96.0f, 1.0f, 3.0f);
+                    }
+                } else {
+                    XrmDestroyDatabase(db);
+                }
+            }
+        }
+        // 2. Explicit toolkit scale env vars
+        for (const char* env : {"GDK_SCALE", "QT_SCALE_FACTOR", "ELM_SCALE"}) {
+            if (const char* v = std::getenv(env)) {
+                float s = std::strtof(v, nullptr);
+                if (s >= 1.0f && s <= 3.0f) return s;
+            }
+        }
+        // 3. Per-monitor physical DPI via XRandR (avoids misclassifying dual-1080p 3840px virtual screens as 2x)
+        int nmon = 0;
+        if (XRRMonitorInfo* mons = XRRGetMonitors(dpy, RootWindow(dpy, screen), True, &nmon)) {
+            const XRRMonitorInfo* chosen = nullptr;
+            for (int i = 0; i < nmon; ++i) {
+                if (mons[i].primary) { chosen = &mons[i]; break; }
+            }
+            if (!chosen && nmon > 0) chosen = &mons[0];
+            float scale = 1.0f;
+            if (chosen && chosen->width > 0 && chosen->mwidth > 0) {
+                float phys_dpi = (static_cast<float>(chosen->width) * 25.4f) / static_cast<float>(chosen->mwidth);
+                if (phys_dpi >= 132.0f && phys_dpi <= 480.0f) {
+                    scale = std::clamp(phys_dpi / 96.0f, 1.0f, 3.0f);
+                }
+            }
+            XRRFreeMonitors(mons);
+            return scale;
+        }
+        return 1.0f;
+    }
+
+    static EGLDisplay get_x11_egl_display(Display* dpy) {
+        // Explicitly request the X11 EGL platform via dynamic eglGetProcAddress lookup
+        // (avoids hard-linking EGL 1.5 symbols on older libEGL and prevents Mesa from treating Display* as wl_display*).
+        constexpr EGLenum kPlatformX11 = 0x31D5; // EGL_PLATFORM_X11_KHR / EGL_PLATFORM_X11_EXT
+        using GetPlatformDisplayExtFn = EGLDisplay (*)(EGLenum, void*, const EGLint*);
+        if (auto fn = reinterpret_cast<GetPlatformDisplayExtFn>(
+                eglGetProcAddress("eglGetPlatformDisplayEXT"))) {
+            EGLDisplay ed = fn(kPlatformX11, static_cast<void*>(dpy), nullptr);
+            if (ed != EGL_NO_DISPLAY) return ed;
+        }
+        using GetPlatformDisplay15Fn = EGLDisplay (*)(EGLenum, void*, const EGLAttrib*);
+        if (auto fn = reinterpret_cast<GetPlatformDisplay15Fn>(
+                eglGetProcAddress("eglGetPlatformDisplay"))) {
+            EGLDisplay ed = fn(kPlatformX11, static_cast<void*>(dpy), nullptr);
+            if (ed != EGL_NO_DISPLAY) return ed;
+        }
+        return eglGetDisplay(reinterpret_cast<EGLNativeDisplayType>(dpy));
+    }
+
+    static bool choose_argb_egl_config(EGLDisplay ed, VisualID target_vid, EGLConfig& out_cfg) {
+        auto has_alpha8 = [&](EGLConfig c) -> bool {
+            EGLint alpha = 0;
+            return eglGetConfigAttrib(ed, c, EGL_ALPHA_SIZE, &alpha) && alpha >= 8;
+        };
+        auto try_choose = [&](const EGLint* attrs, bool require_exact_vid) -> bool {
+            EGLint total = 0;
+            if (!eglChooseConfig(ed, attrs, nullptr, 0, &total) || total <= 0) return false;
+            std::vector<EGLConfig> cfgs(static_cast<size_t>(total));
+            EGLint got = 0;
+            if (!eglChooseConfig(ed, attrs, cfgs.data(), total, &got) || got <= 0) return false;
+            for (EGLint i = 0; i < got; ++i) {
+                if (!has_alpha8(cfgs[i])) continue;
+                if (!require_exact_vid) {
+                    out_cfg = cfgs[i];
+                    return true;
+                }
+                EGLint vid = 0;
+                if (eglGetConfigAttrib(ed, cfgs[i], EGL_NATIVE_VISUAL_ID, &vid) &&
+                    static_cast<VisualID>(vid) == target_vid) {
+                    out_cfg = cfgs[i];
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        const EGLint msaa_attrs[] = {
+            EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+            EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+            EGL_DEPTH_SIZE, 24, EGL_SAMPLE_BUFFERS, 1, EGL_SAMPLES, 4,
+            EGL_NONE
+        };
+        const EGLint plain_attrs[] = {
+            EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+            EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+            EGL_DEPTH_SIZE, 24, EGL_NONE
+        };
+        if (try_choose(msaa_attrs, true)) return true;
+        if (try_choose(plain_attrs, true)) return true;
+        if (try_choose(msaa_attrs, false)) return true;
+        return try_choose(plain_attrs, false);
+    }
 
     static std::filesystem::path window_state_path() {
         const char* xdg = std::getenv("XDG_CONFIG_HOME");
@@ -240,13 +366,17 @@ struct LinuxPetApp {
     }
 
     GLuint prog_prism = 0, prog_ferro = 0, prog_mobius = 0, prog_gemini = 0;
-    GLuint prog_amb = 0, prog_orb = 0, prog_bub = 0, prog_pix = 0;
+    GLuint prog_amb = 0, prog_orb = 0, prog_bub = 0, prog_pix = 0, prog_sprite = 0;
     PetProgLocs loc_prism{}, loc_ferro{}, loc_mobius{}, loc_gemini{};
     GLint loc_a0 = -1, loc_a1 = -1, loc_a2 = -1;
     GLint loc_q0 = -1, loc_q1 = -1, loc_q2 = -1, loc_q3 = -1;
+    GLint loc_s0 = -1, loc_s1 = -1, loc_s2 = -1, loc_s3 = -1, loc_s4 = -1, loc_sprite_tex = -1;
     GLint loc_bub_rect = -1, loc_bub_tex = -1;
     GLuint dummy_vao = 0, orb_vao = 0, orb_vbo = 0;
     GLuint bub_tex = 0;
+    struct LinuxSpriteEntry { GLuint tex = 0; int cols = 4; int rows = 2; };
+    std::array<LinuxSpriteEntry, 4> sprite_entries{};
+    std::string custom_sprites_dir;
     int bub_w = 0, bub_h = 0;
     std::optional<BubbleSpec> cached_bubble;
     std::map<std::string, GpuMesh> meshes;
@@ -259,6 +389,7 @@ struct LinuxPetApp {
     std::chrono::steady_clock::time_point last_frame = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point last_power_poll = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point last_fs_poll = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point last_hz_poll = std::chrono::steady_clock::now() - std::chrono::seconds(10);
     bool hidden_for_fullscreen = false;
 
     void activate_antigravity_x11() {
@@ -373,6 +504,24 @@ struct LinuxPetApp {
             XFree(wm_hints);
         }
 
+        // Explicit position & fixed-size hints so Mutter / KWin respect initial coordinates & size
+        XSizeHints* size_hints = XAllocSizeHints();
+        if (size_hints) {
+            size_hints->flags = USPosition | PPosition | PSize | PMinSize | PMaxSize;
+            size_hints->x = win_x;
+            size_hints->y = win_y;
+            size_hints->width = size_hints->min_width = size_hints->max_width = win_w;
+            size_hints->height = size_hints->min_height = size_hints->max_height = win_h;
+            XSetWMNormalHints(dpy, win, size_hints);
+            XFree(size_hints);
+        }
+
+        // Mark as floating utility window to avoid GNOME Mutter stack_position assertions
+        Atom wm_type = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE", False);
+        Atom type_utility = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_UTILITY", False);
+        XChangeProperty(dpy, win, wm_type, XA_ATOM, 32, PropModeReplace,
+                        reinterpret_cast<unsigned char*>(&type_utility), 1);
+
         // Borderless via Motif WM hints
         struct { unsigned long flags, functions, decorations; long input_mode; unsigned long status; } hints{2, 0, 0, 0, 0};
         Atom motif = XInternAtom(dpy, "_MOTIF_WM_HINTS", False);
@@ -386,6 +535,22 @@ struct LinuxPetApp {
             XInternAtom(dpy, "_NET_WM_STATE_SKIP_PAGER", False),
         };
         XChangeProperty(dpy, win, wm_state, XA_ATOM, 32, PropModeReplace, reinterpret_cast<unsigned char*>(atoms), 4);
+    }
+
+    void request_ewmh_state_above() {
+        Atom wm_state = XInternAtom(dpy, "_NET_WM_STATE", False);
+        Atom above = XInternAtom(dpy, "_NET_WM_STATE_ABOVE", False);
+        Atom sticky = XInternAtom(dpy, "_NET_WM_STATE_STICKY", False);
+        XEvent ev{};
+        ev.xclient.type = ClientMessage;
+        ev.xclient.window = win;
+        ev.xclient.message_type = wm_state;
+        ev.xclient.format = 32;
+        ev.xclient.data.l[0] = 1; // _NET_WM_STATE_ADD
+        ev.xclient.data.l[1] = static_cast<long>(above);
+        ev.xclient.data.l[2] = static_cast<long>(sticky);
+        ev.xclient.data.l[3] = 1;
+        XSendEvent(dpy, RootWindow(dpy, screen), False, SubstructureRedirectMask | SubstructureNotifyMask, &ev);
     }
 
     void update_input_shape() {
@@ -406,12 +571,45 @@ struct LinuxPetApp {
         XFreePixmap(dpy, mask);
     }
 
-    void refresh_display_hz() {
+    void refresh_display_hz(bool force = false) {
+        auto now = std::chrono::steady_clock::now();
+        if (!force && std::chrono::duration_cast<std::chrono::milliseconds>(now - last_hz_poll).count() < 1500) {
+            return;
+        }
+        last_hz_poll = now;
         XRRScreenConfiguration* cfg = XRRGetScreenInfo(dpy, RootWindow(dpy, screen));
         if (cfg) {
             short rate = XRRConfigCurrentRate(cfg);
             if (rate >= 48 && rate <= 360) state.display_hz = rate;
             XRRFreeScreenConfigInfo(cfg);
+        }
+    }
+
+    void cleanup() {
+        if (egl_dpy != EGL_NO_DISPLAY) {
+            eglMakeCurrent(egl_dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            if (egl_surf != EGL_NO_SURFACE) {
+                eglDestroySurface(egl_dpy, egl_surf);
+                egl_surf = EGL_NO_SURFACE;
+            }
+            if (egl_ctx != EGL_NO_CONTEXT) {
+                eglDestroyContext(egl_dpy, egl_ctx);
+                egl_ctx = EGL_NO_CONTEXT;
+            }
+            eglTerminate(egl_dpy);
+            egl_dpy = EGL_NO_DISPLAY;
+        }
+        if (dpy) {
+            if (win) {
+                XDestroyWindow(dpy, win);
+                win = 0;
+            }
+            if (argb_cmap) {
+                XFreeColormap(dpy, argb_cmap);
+                argb_cmap = 0;
+            }
+            XCloseDisplay(dpy);
+            dpy = nullptr;
         }
     }
 
@@ -424,6 +622,21 @@ struct LinuxPetApp {
             return false;
         }
         screen = DefaultScreen(dpy);
+        // Verify a compositing manager owns _NET_WM_CM_S<screen> (Wayland/XWayland always composites)
+        {
+            const char* wayland_dpy = std::getenv("WAYLAND_DISPLAY");
+            bool is_wayland = (wayland_dpy && wayland_dpy[0] != '\0');
+            if (!is_wayland) {
+                char cm_atom_name[32]{};
+                std::snprintf(cm_atom_name, sizeof(cm_atom_name), "_NET_WM_CM_S%d", screen);
+                Atom cm_atom = XInternAtom(dpy, cm_atom_name, False);
+                if (cm_atom != None && XGetSelectionOwner(dpy, cm_atom) == None) {
+                    std::printf("{\"event\":\"fallback_recommended\",\"reason\":\"no_compositor\"}\n");
+                    std::fflush(stdout);
+                    return false;
+                }
+            }
+        }
         if (!XMatchVisualInfo(dpy, screen, 32, TrueColor, &argb_vinfo)) {
             std::printf("{\"event\":\"fallback_recommended\",\"reason\":\"no_argb_visual\"}\n");
             std::fflush(stdout);
@@ -439,13 +652,32 @@ struct LinuxPetApp {
                          EnterWindowMask | LeaveWindowMask | KeyPressMask | StructureNotifyMask;
 
         int sw = DisplayWidth(dpy, screen), sh = DisplayHeight(dpy, screen);
+        int def_x = 0, def_y = 0, def_w = sw, def_h = sh;
+        {
+            int nmon = 0;
+            if (XRRMonitorInfo* mons = XRRGetMonitors(dpy, RootWindow(dpy, screen), True, &nmon)) {
+                const XRRMonitorInfo* chosen = nullptr;
+                for (int i = 0; i < nmon; ++i) {
+                    if (mons[i].primary) { chosen = &mons[i]; break; }
+                }
+                if (!chosen && nmon > 0) chosen = &mons[0];
+                if (chosen && chosen->width > 0 && chosen->height > 0) {
+                    def_x = chosen->x;
+                    def_y = chosen->y;
+                    def_w = chosen->width;
+                    def_h = chosen->height;
+                }
+                XRRFreeMonitors(mons);
+            }
+        }
+        ui_scale = detect_x11_ui_scale(dpy, screen);
         int saved_x = 0, saved_y = 0, saved_size = 1;
         bool has_saved = load_window_state(saved_x, saved_y, saved_size);
         state.size_idx = has_saved ? saved_size : 1;
-        win_w = SIZE_PRESETS[state.size_idx].w;
-        win_h = SIZE_PRESETS[state.size_idx].h;
-        win_x = has_saved ? std::clamp(saved_x, 0, std::max(0, sw - win_w)) : (sw - win_w - 24);
-        win_y = has_saved ? std::clamp(saved_y, 0, std::max(0, sh - win_h)) : (sh - win_h - 48);
+        win_w = scaled_px(SIZE_PRESETS[state.size_idx].w);
+        win_h = scaled_px(SIZE_PRESETS[state.size_idx].h);
+        win_x = has_saved ? std::clamp(saved_x, 0, std::max(0, sw - win_w)) : (def_x + def_w - win_w - scaled_px(24));
+        win_y = has_saved ? std::clamp(saved_y, 0, std::max(0, sh - win_h)) : (def_y + def_h - win_h - scaled_px(48));
         win = XCreateWindow(
             dpy, RootWindow(dpy, screen), win_x, win_y, win_w, win_h, 0,
             argb_vinfo.depth, InputOutput, argb_vinfo.visual,
@@ -453,35 +685,23 @@ struct LinuxPetApp {
         XStoreName(dpy, win, "Antigravity Pet");
         set_window_atoms();
         XMapWindow(dpy, win);
+        XMoveWindow(dpy, win, win_x, win_y);
+        request_ewmh_state_above();
+        XFlush(dpy);
 
-        egl_dpy = eglGetDisplay(reinterpret_cast<EGLNativeDisplayType>(dpy));
-        if (!eglInitialize(egl_dpy, nullptr, nullptr)) {
+        egl_dpy = get_x11_egl_display(dpy);
+        if (egl_dpy == EGL_NO_DISPLAY || !eglInitialize(egl_dpy, nullptr, nullptr)) {
             std::printf("{\"event\":\"fallback_recommended\",\"reason\":\"egl_init_failed\"}\n");
             std::fflush(stdout);
             return false;
         }
         eglBindAPI(EGL_OPENGL_ES_API);
 
-        const EGLint cfg_attrs[] = {
-            EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
-            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
-            EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
-            EGL_DEPTH_SIZE, 24, EGL_SAMPLE_BUFFERS, 1, EGL_SAMPLES, 4,
-            EGL_NONE
-        };
-        EGLConfig cfg{}; EGLint ncfg = 0;
-        if (!eglChooseConfig(egl_dpy, cfg_attrs, &cfg, 1, &ncfg) || ncfg < 1) {
-            // Fallback without 4x MSAA if driver lacks MSAA on ARGB visual
-            const EGLint fb_attrs[] = {
-                EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
-                EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
-                EGL_DEPTH_SIZE, 24, EGL_NONE
-            };
-            if (!eglChooseConfig(egl_dpy, fb_attrs, &cfg, 1, &ncfg) || ncfg < 1) {
-                std::printf("{\"event\":\"fallback_recommended\",\"reason\":\"no_egl_config\"}\n");
-                std::fflush(stdout);
-                return false;
-            }
+        EGLConfig cfg{};
+        if (!choose_argb_egl_config(egl_dpy, argb_vinfo.visualid, cfg)) {
+            std::printf("{\"event\":\"fallback_recommended\",\"reason\":\"no_egl_config\"}\n");
+            std::fflush(stdout);
+            return false;
         }
 
         const EGLint ctx_attrs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
@@ -503,8 +723,9 @@ struct LinuxPetApp {
         prog_orb = link_program(GLES_VS_ORBITER, GLES_FS_ORBITER);
         prog_bub = link_program(GLES_VS_BUBBLE, GLES_FS_BUBBLE);
         prog_pix = link_program(GLES_VS_FULLSCREEN, GLES_FS_PIXEL2D);
+        prog_sprite = link_program(GLES_VS_FULLSCREEN, GLES_FS_SPRITE2D);
         if (!prog_prism || !prog_ferro || !prog_mobius || !prog_gemini ||
-            !prog_amb || !prog_orb || !prog_bub || !prog_pix) {
+            !prog_amb || !prog_orb || !prog_bub || !prog_pix || !prog_sprite) {
             std::printf("{\"event\":\"fallback_recommended\",\"reason\":\"gl_shader_failed\"}\n");
             std::fflush(stdout);
             return false;
@@ -520,6 +741,12 @@ struct LinuxPetApp {
         loc_q1 = glGetUniformLocation(prog_pix, "uQ1");
         loc_q2 = glGetUniformLocation(prog_pix, "uQ2");
         loc_q3 = glGetUniformLocation(prog_pix, "uQ3");
+        loc_s0 = glGetUniformLocation(prog_sprite, "s0");
+        loc_s1 = glGetUniformLocation(prog_sprite, "s1");
+        loc_s2 = glGetUniformLocation(prog_sprite, "s2");
+        loc_s3 = glGetUniformLocation(prog_sprite, "s3");
+        loc_s4 = glGetUniformLocation(prog_sprite, "s4");
+        loc_sprite_tex = glGetUniformLocation(prog_sprite, "uSpriteTex");
         loc_bub_rect = glGetUniformLocation(prog_bub, "uRect");
         loc_bub_tex = glGetUniformLocation(prog_bub, "uTex");
 
@@ -536,7 +763,7 @@ struct LinuxPetApp {
         }
         glBindVertexArray(0);
 
-        refresh_display_hz();
+        refresh_display_hz(true);
         state.sync_pixel_morph_immediate();
         update_input_shape();
         return true;
@@ -581,12 +808,14 @@ struct LinuxPetApp {
         cached_bubble = spec;
 
         // Measure CJK text with Pango + render crisp rounded pill with Cairo (ONLY on text/theme change!)
-        int pad_x = 9, pad_y = 4, margin = 3;
-        int max_text_w = std::max(24, win_w - (pad_x + margin) * 2);
+        int pad_x = scaled_px(9), pad_y = scaled_px(4), margin = scaled_px(3);
+        int max_text_w = std::max(scaled_px(24), win_w - (pad_x + margin) * 2);
         cairo_surface_t* tmp = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
         cairo_t* tc = cairo_create(tmp);
         PangoLayout* lay = pango_cairo_create_layout(tc);
-        PangoFontDescription* fd = pango_font_description_from_string("Sans SemiBold 9");
+        char font_buf[64]{};
+        std::snprintf(font_buf, sizeof(font_buf), "Sans SemiBold %.1f", 9.0f * ui_scale);
+        PangoFontDescription* fd = pango_font_description_from_string(font_buf);
         pango_layout_set_font_description(lay, fd);
         pango_layout_set_ellipsize(lay, PANGO_ELLIPSIZE_END);
         pango_layout_set_width(lay, max_text_w * PANGO_SCALE);
@@ -595,8 +824,8 @@ struct LinuxPetApp {
         pango_layout_get_pixel_size(lay, &tw, &th);
         g_object_unref(lay); cairo_destroy(tc); cairo_surface_destroy(tmp);
 
-        bub_w = std::min(win_w, std::max(28, std::min(tw, max_text_w) + (pad_x + margin) * 2));
-        bub_h = std::max(18, th + (pad_y + margin) * 2);
+        bub_w = std::min(win_w, std::max(scaled_px(28), std::min(tw, max_text_w) + (pad_x + margin) * 2));
+        bub_h = std::max(scaled_px(18), th + (pad_y + margin) * 2);
 
         cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, bub_w, bub_h);
         cairo_t* cr = cairo_create(surf);
@@ -616,7 +845,7 @@ struct LinuxPetApp {
         else if (spec->tone == BubbleTone::Celebrate) cairo_set_source_rgba(cr, spec->dark ? 0.20 : 0.05, spec->dark ? 0.83 : 0.65, spec->dark ? 0.60 : 0.42, 0.92);
         else if (spec->tone == BubbleTone::Error) cairo_set_source_rgba(cr, spec->dark ? 0.97 : 0.86, spec->dark ? 0.44 : 0.15, spec->dark ? 0.44 : 0.15, 0.92);
         else cairo_set_source_rgba(cr, spec->dark ? 0.27 : 0.82, spec->dark ? 0.32 : 0.86, spec->dark ? 0.42 : 0.92, 0.95);
-        cairo_set_line_width(cr, spec->tone == BubbleTone::Normal ? 1.0 : 1.4);
+        cairo_set_line_width(cr, (spec->tone == BubbleTone::Normal ? 1.0 : 1.4) * ui_scale);
         cairo_stroke(cr);
 
         PangoLayout* dl = pango_cairo_create_layout(cr);
@@ -676,15 +905,124 @@ struct LinuxPetApp {
         float dx = static_cast<float>(root_x) - cx;
         float dy = cy - static_cast<float>(root_y); // Y-up for 3D gaze
         float dist = std::hypot(dx, dy);
-        constexpr float radius = 120.0f;
+        float radius = 120.0f * ui_scale;
         if (dist < radius) {
             float edge_fade = smoothstep(radius, radius * 0.42f, dist);
-            float nx = clampf(dx / 72.0f, -1.0f, 1.0f) * edge_fade;
-            float ny = clampf(dy / 72.0f, -1.0f, 1.0f) * edge_fade;
+            float norm_span = std::max(1.0f, 72.0f * ui_scale);
+            float nx = clampf(dx / norm_span, -1.0f, 1.0f) * edge_fade;
+            float ny = clampf(dy / norm_span, -1.0f, 1.0f) * edge_fade;
             state.update_cursor_gaze(nx, ny, true);
         } else {
             state.update_cursor_gaze(0.0f, 0.0f, false);
         }
+    }
+
+    bool decode_png_bytes_to_gl(const unsigned char* bytes, size_t len, LinuxSpriteEntry& out) {
+        if (!bytes || len == 0) return false;
+        struct MemReader { const unsigned char* ptr; size_t rem; };
+        MemReader mr{bytes, len};
+        auto read_cb = [](void* closure, unsigned char* dst, unsigned int length) -> cairo_status_t {
+            auto* r = static_cast<MemReader*>(closure);
+            if (length > r->rem) return CAIRO_STATUS_READ_ERROR;
+            std::memcpy(dst, r->ptr, length);
+            r->ptr += length;
+            r->rem -= length;
+            return CAIRO_STATUS_SUCCESS;
+        };
+        cairo_surface_t* surf = cairo_image_surface_create_from_png_stream(read_cb, &mr);
+        if (!surf || cairo_surface_status(surf) != CAIRO_STATUS_SUCCESS) {
+            if (surf) cairo_surface_destroy(surf);
+            return false;
+        }
+        int w = cairo_image_surface_get_width(surf);
+        int h = cairo_image_surface_get_height(surf);
+        if (w <= 0 || h <= 0 || w > 4096 || h > 4096) {
+            cairo_surface_destroy(surf);
+            return false;
+        }
+        cairo_surface_t* argb = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+        cairo_t* cr = cairo_create(argb);
+        cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+        cairo_set_source_surface(cr, surf, 0, 0);
+        cairo_paint(cr);
+        cairo_destroy(cr);
+        cairo_surface_destroy(surf);
+        cairo_surface_flush(argb);
+
+        const unsigned char* src = cairo_image_surface_get_data(argb);
+        int stride = cairo_image_surface_get_stride(argb);
+        std::vector<unsigned char> rgba(static_cast<size_t>(w) * h * 4);
+        for (int y = 0; y < h; ++y) {
+            const uint32_t* row_p = reinterpret_cast<const uint32_t*>(src + y * stride);
+            unsigned char* dst = rgba.data() + static_cast<size_t>(y) * w * 4;
+            for (int x = 0; x < w; ++x) {
+                uint32_t px = row_p[x];
+                unsigned int a = (px >> 24) & 0xFFu;
+                unsigned int r = (px >> 16) & 0xFFu;
+                unsigned int g = (px >> 8)  & 0xFFu;
+                unsigned int b = px & 0xFFu;
+                // Un-premultiply Cairo ARGB32 into straight RGBA for clean shader filtering/tinting
+                if (a > 0 && a < 255) {
+                    r = std::min(255u, (r * 255u + a / 2) / a);
+                    g = std::min(255u, (g * 255u + a / 2) / a);
+                    b = std::min(255u, (b * 255u + a / 2) / a);
+                }
+                dst[x * 4 + 0] = static_cast<unsigned char>(r);
+                dst[x * 4 + 1] = static_cast<unsigned char>(g);
+                dst[x * 4 + 2] = static_cast<unsigned char>(b);
+                dst[x * 4 + 3] = static_cast<unsigned char>(a);
+            }
+        }
+        cairo_surface_destroy(argb);
+
+        if (out.tex) glDeleteTextures(1, &out.tex);
+        glGenTextures(1, &out.tex);
+        glBindTexture(GL_TEXTURE_2D, out.tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+
+        double ratio = static_cast<double>(w) / static_cast<double>(h);
+        bool is_atlas = (ratio >= 1.65 && ratio <= 2.35);
+        out.cols = is_atlas ? 4 : 1;
+        out.rows = is_atlas ? 2 : 1;
+        return true;
+    }
+
+    LinuxSpriteEntry* get_sprite_entry(PetId p) {
+        int idx = sprite_pet_index(p);
+        if (idx < 0 || idx >= 4) return nullptr;
+        if (state.custom_sprite_dirty) {
+            for (auto& e : sprite_entries) {
+                if (e.tex) { glDeleteTextures(1, &e.tex); e.tex = 0; }
+            }
+            state.custom_sprite_dirty = false;
+        }
+        if (sprite_entries[idx].tex) return &sprite_entries[idx];
+
+        std::vector<std::string> candidates;
+        if (!state.custom_sprite_paths[idx].empty()) candidates.push_back(state.custom_sprite_paths[idx]);
+        if (!custom_sprites_dir.empty()) {
+            std::string pid = pet_id_str(p);
+            candidates.push_back(custom_sprites_dir + "/" + pid + "/atlas.png");
+            candidates.push_back(custom_sprites_dir + "/" + pid + ".png");
+        }
+        for (const auto& cand : candidates) {
+            std::ifstream in(cand, std::ios::binary);
+            if (!in) continue;
+            std::vector<unsigned char> buf((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (!buf.empty() && decode_png_bytes_to_gl(buf.data(), buf.size(), sprite_entries[idx])) {
+                return &sprite_entries[idx];
+            }
+        }
+        auto emb = embedded_sprite_png(pet_id_str(p));
+        if (emb.data && emb.len > 0 && decode_png_bytes_to_gl(emb.data, emb.len, sprite_entries[idx])) {
+            return &sprite_entries[idx];
+        }
+        return nullptr;
     }
 
     void render_frame() {
@@ -732,6 +1070,26 @@ struct LinuxPetApp {
         // Pass 2: Back orbiters
         draw_orbiters(back_insts);
 
+        // Pass 3: Render either High-DPI 2D Chibi Sprite Pet OR 3D/2D Geometric Pet
+        if (is_sprite_pet(plan.draw_pet) && !plan.show_orb_only) {
+            if (auto* sp = get_sprite_entry(plan.draw_pet); sp && sp->tex && prog_sprite) {
+                SpriteUniforms sp_u{};
+                state.build_sprite_uniforms(aspect, PET_CENTER_NDC_Y, sp->cols, sp->rows, sp_u);
+                glDisable(GL_DEPTH_TEST);
+                glDisable(GL_CULL_FACE);
+                glUseProgram(prog_sprite);
+                glUniform4fv(loc_s0, 1, sp_u.s0);
+                glUniform4fv(loc_s1, 1, sp_u.s1);
+                glUniform4fv(loc_s2, 1, sp_u.s2);
+                glUniform4fv(loc_s3, 1, sp_u.s3);
+                glUniform4fv(loc_s4, 1, sp_u.s4);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, sp->tex);
+                glUniform1i(loc_sprite_tex, 0);
+                glBindVertexArray(dummy_vao);
+                glDrawArrays(GL_TRIANGLES, 0, 6);
+            }
+        } else {
         // Pass 3a: Active 3D Pet (mutually exclusive with transition orb — zero depth fighting!)
         if (morph < 0.999f) {
             bool hi = (state.power_tier == PowerTier::Ac || morph < 0.999f);
@@ -771,6 +1129,7 @@ struct LinuxPetApp {
             glUniform4fv(loc_q3, 1, pix_u.q3);
             glBindVertexArray(dummy_vao);
             glDrawArrays(GL_TRIANGLES, 0, 6);
+        }
         }
 
         // Pass 4: Front orbiters
@@ -820,9 +1179,11 @@ struct LinuxPetApp {
 
     void apply_size(int idx) {
         state.size_idx = std::clamp(idx, 0, static_cast<int>(SIZE_PRESETS.size()) - 1);
-        win_w = SIZE_PRESETS[state.size_idx].w;
-        win_h = SIZE_PRESETS[state.size_idx].h;
+        win_w = scaled_px(SIZE_PRESETS[state.size_idx].w);
+        win_h = scaled_px(SIZE_PRESETS[state.size_idx].h);
+        set_window_atoms();
         XResizeWindow(dpy, win, win_w, win_h);
+        cached_bubble.reset();
         state.show_temp_bubble(size_label(state.size_idx, state.locale), 1.3f);
         update_input_shape();
         save_window_state();
@@ -832,6 +1193,7 @@ struct LinuxPetApp {
         enum MenuId {
             M_NONE = 0, M_SEP,
             M_PET_PRISM, M_PET_GEMINI, M_PET_FERRO, M_PET_MOBIUS,
+            M_PET_GEMINICHAN, M_PET_NEKOCHAN, M_PET_SHIBACHAN, M_PET_GHOSTCHAN,
             M_SZ_0, M_SZ_1, M_SZ_2,
             M_PWR_AUTO, M_PWR_3D, M_PWR_2D,
             M_FLIP_ANGLE, M_OPEN_HOST, M_QUIT
@@ -855,6 +1217,13 @@ struct LinuxPetApp {
         items.push_back({M_PET_GEMINI, pet_display_name(PetId::Gemini, loc), state.pet == PetId::Gemini});
         items.push_back({M_PET_FERRO,  pet_display_name(PetId::Ferro, loc),  state.pet == PetId::Ferro});
         items.push_back({M_PET_MOBIUS, pet_display_name(PetId::Mobius, loc), state.pet == PetId::Mobius});
+        if (state.dev_mode) {
+            items.push_back({M_SEP, "", false});
+            items.push_back({M_PET_GEMINICHAN, pet_display_name(PetId::GeminiChan, loc), state.pet == PetId::GeminiChan});
+            items.push_back({M_PET_NEKOCHAN,   pet_display_name(PetId::NekoChan, loc),   state.pet == PetId::NekoChan});
+            items.push_back({M_PET_SHIBACHAN,  pet_display_name(PetId::ShibaChan, loc),  state.pet == PetId::ShibaChan});
+            items.push_back({M_PET_GHOSTCHAN,  pet_display_name(PetId::GhostChan, loc),  state.pet == PetId::GhostChan});
+        }
         items.push_back({M_SEP, "", false});
         items.push_back({M_SZ_0, size_label(0, loc), state.size_idx == 0});
         items.push_back({M_SZ_1, size_label(1, loc), state.size_idx == 1});
@@ -863,7 +1232,7 @@ struct LinuxPetApp {
         items.push_back({M_PWR_AUTO, auto_lbl, !state.power_manual});
         items.push_back({M_PWR_3D, ac_lbl, state.power_manual && state.power_tier == PowerTier::Ac});
         items.push_back({M_PWR_2D, bat_lbl, state.power_manual && state.power_tier == PowerTier::Battery});
-        if (state.pet == PetId::Prism) {
+        if (state.pet == PetId::Prism && state.power_tier != PowerTier::Battery) {
             items.push_back({M_SEP, "", false});
             items.push_back({M_FLIP_ANGLE,
                 loc == PetLocale::En ? "Side \xE2\x86\x94 Gemini View"
@@ -878,7 +1247,7 @@ struct LinuxPetApp {
             loc == PetLocale::En ? "Quit Pet" : (loc == PetLocale::ZhHant ? "結束桌寵" : "退出桌宠"),
             false});
 
-        const int item_h = 26, sep_h = 9, pad_y = 6, menu_w = 196;
+        const int item_h = scaled_px(26), sep_h = scaled_px(9), pad_y = scaled_px(6), menu_w = scaled_px(196);
         std::vector<int> item_y(items.size(), 0);
         int menu_h = pad_y;
         for (size_t i = 0; i < items.size(); ++i) {
@@ -906,7 +1275,9 @@ struct LinuxPetApp {
         XFlush(dpy);
 
         cairo_surface_t* csurf = cairo_xlib_surface_create(dpy, menu_win, argb_vinfo.visual, menu_w, menu_h);
-        PangoFontDescription* fd = pango_font_description_from_string("Sans 9.5");
+        char menu_font_buf[64]{};
+        std::snprintf(menu_font_buf, sizeof(menu_font_buf), "Sans %.1f", 9.5f * ui_scale);
+        PangoFontDescription* fd = pango_font_description_from_string(menu_font_buf);
 
         auto draw_menu = [&](int hover_idx) {
             cairo_t* cr = cairo_create(csurf);
@@ -916,7 +1287,8 @@ struct LinuxPetApp {
             cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 
             const bool dk = state.dark;
-            double r = 9.0, x0 = 1.0, y0 = 1.0, w0 = menu_w - 2.0, h0 = menu_h - 2.0;
+            double sc = static_cast<double>(ui_scale);
+            double r = 9.0 * sc, x0 = 1.0 * sc, y0 = 1.0 * sc, w0 = menu_w - 2.0 * sc, h0 = menu_h - 2.0 * sc;
             cairo_new_sub_path(cr);
             cairo_arc(cr, x0 + w0 - r, y0 + r, r, -M_PI * 0.5, 0.0);
             cairo_arc(cr, x0 + w0 - r, y0 + h0 - r, r, 0.0, M_PI * 0.5);
@@ -926,7 +1298,7 @@ struct LinuxPetApp {
             cairo_set_source_rgba(cr, dk ? 0.11 : 0.99, dk ? 0.13 : 0.99, dk ? 0.17 : 1.0, 0.97);
             cairo_fill_preserve(cr);
             cairo_set_source_rgba(cr, dk ? 0.28 : 0.80, dk ? 0.33 : 0.84, dk ? 0.42 : 0.90, 0.95);
-            cairo_set_line_width(cr, 1.0);
+            cairo_set_line_width(cr, 1.0 * sc);
             cairo_stroke(cr);
 
             PangoLayout* lay = pango_cairo_create_layout(cr);
@@ -935,14 +1307,14 @@ struct LinuxPetApp {
                 int iy = item_y[i];
                 if (items[i].id == M_SEP) {
                     cairo_set_source_rgba(cr, dk ? 0.25 : 0.86, dk ? 0.29 : 0.89, dk ? 0.36 : 0.93, 0.85);
-                    cairo_set_line_width(cr, 1.0);
-                    cairo_move_to(cr, 10.0, iy + sep_h * 0.5);
-                    cairo_line_to(cr, menu_w - 10.0, iy + sep_h * 0.5);
+                    cairo_set_line_width(cr, 1.0 * sc);
+                    cairo_move_to(cr, 10.0 * sc, iy + sep_h * 0.5);
+                    cairo_line_to(cr, menu_w - 10.0 * sc, iy + sep_h * 0.5);
                     cairo_stroke(cr);
                     continue;
                 }
                 if (static_cast<int>(i) == hover_idx) {
-                    double hx = 5.0, hy = iy + 1.0, hw = menu_w - 10.0, hh = item_h - 2.0, hr = 5.0;
+                    double hx = 5.0 * sc, hy = iy + 1.0 * sc, hw = menu_w - 10.0 * sc, hh = item_h - 2.0 * sc, hr = 5.0 * sc;
                     cairo_new_sub_path(cr);
                     cairo_arc(cr, hx + hw - hr, hy + hr, hr, -M_PI * 0.5, 0.0);
                     cairo_arc(cr, hx + hw - hr, hy + hh - hr, hr, 0.0, M_PI * 0.5);
@@ -957,7 +1329,7 @@ struct LinuxPetApp {
                     pango_layout_set_text(lay, "\xE2\x9C\x93", -1);
                     int cw = 0, ch = 0;
                     pango_layout_get_pixel_size(lay, &cw, &ch);
-                    cairo_move_to(cr, 11.0, iy + (item_h - ch) * 0.5);
+                    cairo_move_to(cr, 11.0 * sc, iy + (item_h - ch) * 0.5);
                     pango_cairo_show_layout(cr, lay);
                 }
                 if (items[i].id == M_QUIT) {
@@ -968,7 +1340,7 @@ struct LinuxPetApp {
                 pango_layout_set_text(lay, items[i].label.c_str(), -1);
                 int tw = 0, th = 0;
                 pango_layout_get_pixel_size(lay, &tw, &th);
-                cairo_move_to(cr, 28.0, iy + (item_h - th) * 0.5);
+                cairo_move_to(cr, 28.0 * sc, iy + (item_h - th) * 0.5);
                 pango_cairo_show_layout(cr, lay);
             }
             g_object_unref(lay);
@@ -1051,6 +1423,30 @@ struct LinuxPetApp {
                 std::printf("{\"event\":\"pet_changed\",\"pet\":\"mobius\"}\n");
                 std::fflush(stdout);
                 break;
+            case M_PET_GEMINICHAN:
+                state.switch_to_pet(PetId::GeminiChan, false);
+                state.show_temp_bubble(pet_display_name(PetId::GeminiChan, state.locale), 1.4f);
+                std::printf("{\"event\":\"pet_changed\",\"pet\":\"gemini_chan\"}\n");
+                std::fflush(stdout);
+                break;
+            case M_PET_NEKOCHAN:
+                state.switch_to_pet(PetId::NekoChan, false);
+                state.show_temp_bubble(pet_display_name(PetId::NekoChan, state.locale), 1.4f);
+                std::printf("{\"event\":\"pet_changed\",\"pet\":\"neko_chan\"}\n");
+                std::fflush(stdout);
+                break;
+            case M_PET_SHIBACHAN:
+                state.switch_to_pet(PetId::ShibaChan, false);
+                state.show_temp_bubble(pet_display_name(PetId::ShibaChan, state.locale), 1.4f);
+                std::printf("{\"event\":\"pet_changed\",\"pet\":\"shiba_chan\"}\n");
+                std::fflush(stdout);
+                break;
+            case M_PET_GHOSTCHAN:
+                state.switch_to_pet(PetId::GhostChan, false);
+                state.show_temp_bubble(pet_display_name(PetId::GhostChan, state.locale), 1.4f);
+                std::printf("{\"event\":\"pet_changed\",\"pet\":\"ghost_chan\"}\n");
+                std::fflush(stdout);
+                break;
             case M_SZ_0: apply_size(0); break;
             case M_SZ_1: apply_size(1); break;
             case M_SZ_2: apply_size(2); break;
@@ -1077,6 +1473,7 @@ struct LinuxPetApp {
                 std::fflush(stdout);
                 break;
             case M_FLIP_ANGLE:
+                if (state.pet != PetId::Prism || state.power_tier == PowerTier::Battery) break;
                 state.set_angle_preset(state.angle_preset == AnglePreset::Gemini ? AnglePreset::Paws : AnglePreset::Gemini);
                 state.show_temp_bubble(angle_bubble(state.angle_preset, state.locale), 1.6f);
                 break;
@@ -1096,14 +1493,19 @@ struct LinuxPetApp {
         last_frame = std::chrono::steady_clock::now();
     }
 
-    void handle_x_events() {
+    bool handle_x_events() {
+        bool interactive_redraw = false;
         while (XPending(dpy) > 0) {
             XEvent ev{};
             XNextEvent(dpy, &ev);
             switch (ev.type) {
                 case ConfigureNotify: {
-                    win_w = std::max(1, ev.xconfigure.width);
-                    win_h = std::max(1, ev.xconfigure.height);
+                    interactive_redraw = true;
+                    int next_w = std::max(1, ev.xconfigure.width);
+                    int next_h = std::max(1, ev.xconfigure.height);
+                    bool resized = (next_w != win_w || next_h != win_h);
+                    win_w = next_w;
+                    win_h = next_h;
                     int rx = 0, ry = 0;
                     Window child = None;
                     if (XTranslateCoordinates(dpy, win, RootWindow(dpy, screen), 0, 0, &rx, &ry, &child)) {
@@ -1121,7 +1523,8 @@ struct LinuxPetApp {
                         }
                         has_last_win_pos = true;
                     }
-                    refresh_display_hz();
+                    if (resized) refresh_display_hz(true);
+                    else refresh_display_hz(false);
                     break;
                 }
                 case EnterNotify:
@@ -1129,6 +1532,7 @@ struct LinuxPetApp {
                     sample_cursor_gaze();
                     break;
                 case ButtonPress:
+                    interactive_redraw = true;
                     down_x = last_x = ev.xbutton.x;
                     down_y = last_y = ev.xbutton.y;
                     if (ev.xbutton.button == Button1) {
@@ -1147,10 +1551,10 @@ struct LinuxPetApp {
                         state.rot_y = state.target_rot_y;
                         state.rot_x = state.target_rot_x;
                         last_x = ev.xmotion.x; last_y = ev.xmotion.y;
-                    } else if (left_down && std::hypot(ev.xmotion.x - down_x, ev.xmotion.y - down_y) > 4.0) {
+                    } else if (left_down && std::hypot(ev.xmotion.x - down_x, ev.xmotion.y - down_y) > 4.0 * ui_scale) {
                         left_down = false;
                         start_wm_move(ev.xmotion.x_root, ev.xmotion.y_root);
-                    } else if (right_down && !right_dragged && std::hypot(ev.xmotion.x - down_x, ev.xmotion.y - down_y) > 4.0) {
+                    } else if (right_down && !right_dragged && std::hypot(ev.xmotion.x - down_x, ev.xmotion.y - down_y) > 4.0 * ui_scale) {
                         right_dragged = true;
                         state.dragging_orbit = true;
                         last_x = ev.xmotion.x; last_y = ev.xmotion.y;
@@ -1159,6 +1563,7 @@ struct LinuxPetApp {
                     }
                     break;
                 case ButtonRelease:
+                    interactive_redraw = true;
                     if (ev.xbutton.button == Button1) {
                         if (state.dragging_orbit) {
                             state.dragging_orbit = false;
@@ -1200,9 +1605,10 @@ struct LinuxPetApp {
                     }
                     break;
                 case KeyPress: {
+                    interactive_redraw = true;
                     KeySym ks = XLookupKeysym(&ev.xkey, 0);
                     if (ks == XK_Tab) {
-                        PetId np = next_pet(state.pet);
+                        PetId np = next_pet(state.pet, state.dev_mode);
                         state.switch_to_pet(np, false);
                         state.show_temp_bubble(pet_display_name(np, state.locale), 1.4f);
                         std::printf("{\"event\":\"pet_changed\",\"pet\":\"%s\"}\n", pet_id_str(np));
@@ -1227,9 +1633,31 @@ struct LinuxPetApp {
                         state.show_temp_bubble(pet_display_name(PetId::Mobius, state.locale), 1.4f);
                         std::printf("{\"event\":\"pet_changed\",\"pet\":\"mobius\"}\n");
                         std::fflush(stdout);
+                    } else if (ks == XK_5 && state.dev_mode) {
+                        state.switch_to_pet(PetId::GeminiChan, false);
+                        state.show_temp_bubble(pet_display_name(PetId::GeminiChan, state.locale), 1.4f);
+                        std::printf("{\"event\":\"pet_changed\",\"pet\":\"gemini_chan\"}\n");
+                        std::fflush(stdout);
+                    } else if (ks == XK_6 && state.dev_mode) {
+                        state.switch_to_pet(PetId::NekoChan, false);
+                        state.show_temp_bubble(pet_display_name(PetId::NekoChan, state.locale), 1.4f);
+                        std::printf("{\"event\":\"pet_changed\",\"pet\":\"neko_chan\"}\n");
+                        std::fflush(stdout);
+                    } else if (ks == XK_7 && state.dev_mode) {
+                        state.switch_to_pet(PetId::ShibaChan, false);
+                        state.show_temp_bubble(pet_display_name(PetId::ShibaChan, state.locale), 1.4f);
+                        std::printf("{\"event\":\"pet_changed\",\"pet\":\"shiba_chan\"}\n");
+                        std::fflush(stdout);
+                    } else if (ks == XK_8 && state.dev_mode) {
+                        state.switch_to_pet(PetId::GhostChan, false);
+                        state.show_temp_bubble(pet_display_name(PetId::GhostChan, state.locale), 1.4f);
+                        std::printf("{\"event\":\"pet_changed\",\"pet\":\"ghost_chan\"}\n");
+                        std::fflush(stdout);
                     } else if (ks == XK_g || ks == XK_G) {
-                        state.set_angle_preset(state.angle_preset == AnglePreset::Gemini ? AnglePreset::Paws : AnglePreset::Gemini);
-                        state.show_temp_bubble(angle_bubble(state.angle_preset, state.locale), 1.6f);
+                        if (state.pet == PetId::Prism && state.power_tier != PowerTier::Battery) {
+                            state.set_angle_preset(state.angle_preset == AnglePreset::Gemini ? AnglePreset::Paws : AnglePreset::Gemini);
+                            state.show_temp_bubble(angle_bubble(state.angle_preset, state.locale), 1.6f);
+                        }
                     } else if (ks == XK_p || ks == XK_P) {
                         state.power_manual = true;
                         state.power_tier = (state.power_tier == PowerTier::Ac) ? PowerTier::Battery : PowerTier::Ac;
@@ -1244,6 +1672,7 @@ struct LinuxPetApp {
                 }
             }
         }
+        return interactive_redraw;
     }
 
     void run() {
@@ -1263,8 +1692,12 @@ struct LinuxPetApp {
         state.show_temp_bubble(power_hint_bubble(state.power_tier, state.locale), 2.0f);
 
         bool slept = false;
-        while (running) {
-            handle_x_events();
+        bool force_redraw = true;
+        auto next_frame_deadline = std::chrono::steady_clock::now();
+        while (running && !g_signal_quit) {
+            if (XPending(dpy) > 0 && handle_x_events()) {
+                force_redraw = true;
+            }
 
             // Check /sys/class/power_supply lazily every 15s (zero subprocess forks)
             auto now = std::chrono::steady_clock::now();
@@ -1276,8 +1709,12 @@ struct LinuxPetApp {
                     state.show_temp_bubble(power_hint_bubble(next, state.locale), 1.8f);
                     std::printf("{\"event\":\"power_changed\",\"tier\":\"%s\"}\n", next == PowerTier::Ac ? "ac" : "battery");
                     std::fflush(stdout);
-                    slept = false;
-                    last_frame = now;
+                    if (slept) {
+                        slept = false;
+                        last_frame = now;
+                    }
+                    next_frame_deadline = now;
+                    force_redraw = true;
                 }
             }
 
@@ -1295,25 +1732,60 @@ struct LinuxPetApp {
                         set_window_atoms();
                         XMapWindow(dpy, win);
                         XMoveWindow(dpy, win, win_x, win_y);
+                        request_ewmh_state_above();
                         XFlush(dpy);
                         slept = false;
                         last_frame = now;
+                        next_frame_deadline = now;
+                        force_redraw = true;
                     }
                 }
             }
 
             bool want_sleep = hidden_for_fullscreen || state.can_zero_draw_sleep();
+            int target_fps = std::max(8, state.target_fps());
+            auto frame_period = std::chrono::microseconds(1000000 / target_fps);
+
             if (!hidden_for_fullscreen && (!want_sleep || !slept)) {
-                render_frame();
-                slept = want_sleep;
+                if (force_redraw || now >= next_frame_deadline || (want_sleep && !slept)) {
+                    auto render_start = now;
+                    render_frame();
+                    force_redraw = false;
+                    slept = want_sleep;
+                    auto after_render = std::chrono::steady_clock::now();
+                    // Advance absolute frame deadline from render_start so vsync blocking in eglSwapBuffers
+                    // is counted toward the frame period (prevents halving 60Hz down to 30fps!).
+                    auto ideal_next = render_start + frame_period;
+                    next_frame_deadline = (ideal_next > after_render) ? ideal_next : after_render;
+                    now = after_render;
+                }
             }
 
-            // Single-syscall poll() on X11 + stdin: blocks cleanly when sleeping or hidden for fullscreen
-            int timeout_ms = hidden_for_fullscreen ? 1000 : (want_sleep ? 1500 : std::max(1, 1000 / std::max(8, state.target_fps())));
+            // Single-syscall poll() on X11 + stdin:
+            // - Never reset last_frame on active-loop POLLIN (XWayland DRI3 Present events would starve dt!)
+            // - Only reset last_frame when waking from zero-draw sleep, and pace poll timeout to next_frame_deadline.
+            int timeout_ms;
+            if (XPending(dpy) > 0) {
+                timeout_ms = 0;
+            } else if (hidden_for_fullscreen) {
+                timeout_ms = 1000;
+            } else if (want_sleep && slept) {
+                timeout_ms = 1500;
+            } else {
+                auto rem_us = std::chrono::duration_cast<std::chrono::microseconds>(next_frame_deadline - now).count();
+                timeout_ms = rem_us <= 0 ? 0 : static_cast<int>((rem_us + 999) / 1000);
+            }
             struct pollfd pfds[2] = {{xfd, POLLIN, 0}, {STDIN_FILENO, POLLIN, 0}};
             int pr = poll(pfds, 2, timeout_ms);
             if (pr > 0) {
-                if (pfds[0].revents & POLLIN) { slept = false; last_frame = std::chrono::steady_clock::now(); }
+                if (pfds[0].revents & POLLIN) {
+                    if (slept) {
+                        slept = false;
+                        last_frame = std::chrono::steady_clock::now();
+                        next_frame_deadline = last_frame;
+                        force_redraw = true;
+                    }
+                }
                 if (pfds[1].revents & (POLLIN | POLLHUP | POLLERR)) {
                     if (pfds[1].revents & POLLIN) {
                         char chunk[1024];
@@ -1325,8 +1797,12 @@ struct LinuxPetApp {
                                 std::string line = stdin_buf.substr(0, nl);
                                 stdin_buf.erase(0, nl + 1);
                                 if (!apply_ipc_line(state, line, detect_linux_power_tier)) running = false;
-                                slept = false;
-                                last_frame = std::chrono::steady_clock::now();
+                                if (slept) {
+                                    slept = false;
+                                    last_frame = std::chrono::steady_clock::now();
+                                }
+                                next_frame_deadline = std::chrono::steady_clock::now();
+                                force_redraw = true;
                             }
                         } else if (n == 0 && stdin_is_pipe) {
                             // Host pipe closed (daemon exited or crashed)
@@ -1340,16 +1816,29 @@ struct LinuxPetApp {
             }
         }
         save_window_state();
+        cleanup();
     }
 };
 
 int main(int argc, char** argv) {
+    std::signal(SIGTERM, handle_term_signal);
+    std::signal(SIGINT, handle_term_signal);
+    // Force X11 EGL platform early before any Mesa/EGL loader touches EGL_PLATFORM=wayland
+    setenv("EGL_PLATFORM", "x11", 1);
     LinuxPetApp app;
+    if (const char* cs_env = std::getenv("AGPET_CUSTOM_SPRITES_DIR"); cs_env && cs_env[0]) {
+        app.custom_sprites_dir = cs_env;
+    }
     app.state.locale = detect_linux_locale();
     app.state.dark = detect_linux_dark_mode();
     app.state.power_tier = detect_linux_power_tier();
-    for (int i = 1; i + 1 < argc; ++i) {
+    for (int i = 1; i < argc; ++i) {
         std::string flag(argv[i]);
+        if (flag == "--dev-mode") {
+            app.state.dev_mode = true;
+            continue;
+        }
+        if (i + 1 >= argc) break;
         std::string val(argv[i + 1]);
         if (flag == "--pet") {
             if (auto pid = parse_pet_id(val)) app.state.switch_to_pet(*pid, true);
@@ -1368,10 +1857,19 @@ int main(int argc, char** argv) {
         } else if (flag == "--locale") {
             app.state.locale = parse_locale(val);
             ++i;
+        } else if (flag == "--custom-sprites-dir") {
+            app.custom_sprites_dir = val;
+            ++i;
         }
     }
+    if (!app.state.dev_mode && is_dev_pet(app.state.pet)) {
+        app.state.switch_to_pet(PetId::Prism, true);
+    }
     app.state.sync_pixel_morph_immediate();
-    if (!app.init()) return 1;
+    if (!app.init()) {
+        app.cleanup();
+        return 1;
+    }
     app.run();
     return 0;
 }

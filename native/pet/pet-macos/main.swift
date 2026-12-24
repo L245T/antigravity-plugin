@@ -384,9 +384,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case "--locale" where i + 1 < args.count:
                 petView.state.locale = PetLocale.parse(args[i + 1])
                 i += 2
+            case "--custom-sprites-dir" where i + 1 < args.count:
+                petView.customSpritesDir = args[i + 1]
+                i += 2
+            case "--dev-mode":
+                petView.state.devMode = true
+                i += 1
             default:
                 i += 1
             }
+        }
+        if !petView.state.devMode && petView.state.pet.isDevPet {
+            petView.state.switchToPet(.prism, immediate: true)
         }
     }
 
@@ -414,10 +423,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func handleIpc(cmd: String, obj: [String: Any]) {
         switch cmd {
+        case "set_dev_mode":
+            if let enabled = obj["enabled"] as? Bool {
+                petView.state.devMode = enabled
+                if !enabled && petView.state.pet.isDevPet {
+                    petView.state.switchToPet(.prism, immediate: false)
+                    petView.state.showTempBubble(PetId.prism.displayName(petView.state.locale), duration: 1.4)
+                    petView.wake()
+                }
+            }
         case "set_pet":
-            if let raw = obj["pet"] as? String, let p = PetId(rawValue: raw) {
-                if petView.state.pet != p {
-                    petView.selectPet(p)
+            if let raw = obj["pet"] as? String, let parsed = PetId(rawValue: raw) {
+                let target: PetId = (!petView.state.devMode && parsed.isDevPet) ? .prism : parsed
+                if petView.state.pet != target {
+                    petView.state.switchToPet(target, immediate: false)
+                    petView.state.showTempBubble(target.displayName(petView.state.locale), duration: 1.4)
+                    petView.wake()
                 }
             }
         case "set_state":
@@ -455,12 +476,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     petView.wake()
                 }
             }
+        case "set_custom_sprite":
+            if let raw = obj["pet"] as? String, let p = PetId(rawValue: raw) {
+                petView.setCustomSpritePath(obj["path"] as? String, for: p)
+            }
         case "set_view":
             if let gem = obj["gemini"] as? Bool {
-                let targetPreset: AnglePreset = gem ? .gemini : .paws
-                // On celebrate / waiting states, keep Prism on the canonical 3/4 four-paw arch angle
-                let lockPaws = (petView.state.state == .celebrate || petView.state.state == .idle || petView.state.state == .attention)
-                let resolved: AnglePreset = lockPaws ? .paws : targetPreset
+                petView.state.geminiView = gem
+                guard petView.state.pet == .prism && petView.state.powerTier != .battery else { break }
+                let resolved: AnglePreset = gem ? .gemini : .paws
                 if resolved != petView.state.anglePreset {
                     petView.state.setAnglePreset(resolved)
                     if !petView.state.state.isPersistentBubble {

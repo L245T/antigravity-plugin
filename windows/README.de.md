@@ -46,7 +46,7 @@ Starte Antigravity nach der Installation über `Antigravity (customized)`. Der S
 - **Einstellungen → Darstellung**: App- und Infoleistensymbol-Modus; 8 Oberflächensprachen (System, English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch), Synchronisierung der Agent-Planungssprache (CRLF-kompatibel) und Rate-Limit-geschützte absatzweise Übersetzung aufgeklappter Denkschritte; lokale Nutzungsübersicht auf der Startseite sowie Übernahme des nativen Kontextindikators.
 - **Einstellungen → Plugin**: Plugin-Updates, Ein-Klick-Neuladen und Hauptschalter; Gemini-Integration (mit Experimental-Hinweis und Hintergrund-Vorladen); Oberflächenerweiterungen; **Energiesparen** (Weichzeichner-Reduktion im Akkubetrieb, 2,2-Hz-Schrittraster und Auslassungspunkte, reduzierte Abfragefrequenz); Schalter für native Kompatibilität und Korrekturen.
 - **Einstellungen → Desktop-Haustier**: Eigenständiges natives Desktop-Haustier auf Basis von C++20 + D3D11 + DirectComposition (inklusive WARP-Software-Fallback und High-DPI-Anpassung) mit Auswahlmenüs für die vier Formen und den Energiemodus. Standardmäßig aktiviert; fehlt die Binärdatei, erscheint beim Start ein Einrichtungsdialog.
-- **Einstellungen → Computersteuerung**: Lädt bei Bedarf den geprüften Cua Driver `0.77.0` und konfiguriert den Zugriffsumfang; Details siehe [docs/de/COMPUTER_USE.md](../docs/de/COMPUTER_USE.md).
+- **Einstellungen → Computersteuerung**: Lädt bei Bedarf den geprüften Cua Driver `0.85.0` und konfiguriert den Zugriffsumfang; Details siehe [docs/de/COMPUTER_USE.md](../docs/de/COMPUTER_USE.md).
 - **Einstellungen → Tastenkürzel**: Eigene Tastenkombination für den Ansichtswechsel (Standard `Ctrl+Alt+G`), zurücksetzbar oder deaktivierbar.
 
 ## Native Fenster- und Infoleistensymbole

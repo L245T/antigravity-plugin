@@ -663,3 +663,338 @@ test("debugger mode serializes concurrent tools/call requests so tasks never int
   assert.equal(maxActive, 1);
   assert.deepEqual(order, ["start:A", "end:A", "start:B", "end:B"]);
 });
+
+test("clicking an idle conversation between sequential browser tool calls never creates a blank tab group or hijacks the running workflow", async (t) => {
+  const callsBySession = [];
+  let ctxState = {
+    id: "conv-pms",
+    title: "H3C PMS项目表",
+    matchedByTranscript: false,
+    selectedRunning: true,
+    running: [{ id: "conv-pms", title: "H3C PMS项目表", updatedAt: 100 }],
+  };
+  const f = await fixture(t, {
+    getSessionContext: async () => ctxState,
+    playwrightRequest: async (method, params, _timeout, opts) => {
+      if (method === "tools/list")
+        return { tools: [{ name: "browser_navigate" }, { name: "browser_click" }] };
+      if (method === "tools/call") {
+        const name = opts.args[opts.args.indexOf("--session-name") + 1];
+        callsBySession.push({ sessionName: name, tool: params?.name });
+      }
+      return { content: [{ type: "text", text: "ok" }] };
+    },
+  });
+  await f.broker.perform("setupBrowser", true);
+  await f.broker.perform("setConnectionMode", "playwright");
+  await f.broker.perform("setPlaywrightToken", "tok-switch-guard");
+
+  // 1. Project A starts navigating and completes step 1 (pendingRequests drops back to 0)
+  await f.broker.rpc(
+    "tools/call",
+    { name: "browser_navigate", arguments: { url: "https://pms.example.com" } },
+    { peerId: "peer-main" },
+  );
+  assert.equal(f.playwrightSpawns.length, 1);
+
+  // 2. While LLM thinks before step 2, user clicks idle Project B (no conversation running in B)
+  ctxState = {
+    id: "conv-bid",
+    title: "H3C 应标配置单",
+    matchedByTranscript: false,
+    selectedRunning: false,
+    running: [{ id: "conv-pms", title: "H3C PMS项目表", updatedAt: 100 }],
+  };
+
+  // 3. Project A emits step 2 (browser_click) — must stay on Project A's blue group and NEVER spawn Project B!
+  await f.broker.rpc(
+    "tools/call",
+    { name: "browser_click", arguments: { element: "Submit", ref: "e12" } },
+    { peerId: "peer-main" },
+  );
+  assert.equal(f.playwrightSpawns.length, 1);
+  assert.deepEqual(callsBySession, [
+    { sessionName: "AGY·H3C PMS项目表", tool: "browser_navigate" },
+    { sessionName: "AGY·H3C PMS项目表", tool: "browser_click" },
+  ]);
+
+  // 4. Even if user also starts a non-browser coding prompt in Project B (selectedRunning: true),
+  //    Project A's page-continuation call (browser_snapshot) still stays on Project A because B has no browser session.
+  ctxState = {
+    id: "conv-bid",
+    title: "H3C 应标配置单",
+    matchedByTranscript: false,
+    selectedRunning: true,
+    running: [
+      { id: "conv-bid", title: "H3C 应标配置单", updatedAt: 200 },
+      { id: "conv-pms", title: "H3C PMS项目表", updatedAt: 100 },
+    ],
+  };
+  await f.broker.rpc(
+    "tools/call",
+    { name: "browser_snapshot", arguments: {} },
+    { peerId: "peer-main" },
+  );
+  assert.equal(f.playwrightSpawns.length, 1);
+  assert.equal(callsBySession[2].sessionName, "AGY·H3C PMS项目表");
+
+  // 5. Once Project B genuinely invokes browser_navigate (or is confirmed by transcript fingerprint),
+  //    it gets its own separate purple tab group without disturbing Project A.
+  ctxState = {
+    id: "conv-bid",
+    title: "H3C 应标配置单",
+    matchedByTranscript: true,
+    selectedRunning: true,
+    running: [
+      { id: "conv-bid", title: "H3C 应标配置单", updatedAt: 300 },
+      { id: "conv-pms", title: "H3C PMS项目表", updatedAt: 100 },
+    ],
+  };
+  await f.broker.rpc(
+    "tools/call",
+    { name: "browser_navigate", arguments: { url: "https://bid.example.com" } },
+    { peerId: "peer-main" },
+  );
+  assert.equal(f.playwrightSpawns.length, 2);
+  assert.equal(callsBySession[3].sessionName, "AGY·H3C 应标配置单");
+});
+
+test("first browser call from a background running conversation attributes to the running conversation even when UI is parked on an idle chat", async (t) => {
+  const f = await fixture(t, {
+    getSessionContext: async () => ({
+      id: "conv-idle",
+      title: "空闲查看的项目",
+      matchedByTranscript: false,
+      selectedRunning: false,
+      running: [{ id: "conv-bg-runner", title: "后台运行任务", updatedAt: 500 }],
+    }),
+  });
+  await f.broker.perform("setupBrowser", true);
+  await f.broker.perform("setConnectionMode", "playwright");
+  await f.broker.perform("setPlaywrightToken", "tok-bg-first");
+
+  await f.broker.rpc(
+    "tools/call",
+    { name: "browser_navigate", arguments: { url: "https://example.com" } },
+    { peerId: "peer-main" },
+  );
+  assert.equal(f.playwrightSpawns.length, 1);
+  const name = f.playwrightSpawns[0].args[
+    f.playwrightSpawns[0].args.indexOf("--session-name") + 1
+  ];
+  assert.equal(name, "AGY·后台运行任务");
+});
+
+test("createCompanion starts cleanly when Linux detects no Chromium browser and returns null or legacy 'other'", async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "agpa-comp-nobrowser-"));
+  const configDir = path.join(home, ".config/antigravity-plugin");
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  await fs.mkdir(path.join(home, ".gemini/config"), { recursive: true });
+  await fs.writeFile(
+    path.join(home, ".gemini/config/mcp_config.json"),
+    JSON.stringify({ mcpServers: {} }),
+  );
+  const broker = await createCompanion({
+    home,
+    configDir,
+    adapter: {
+      detect: async () => ({ available: [], defaultBrowser: "other" }),
+      openDebug: async () => {},
+      openUrl: async () => {},
+    },
+    resolve: async () => null,
+    resolveNpx: async () => null,
+    probe: async () => false,
+  });
+  t.after(() => broker.close());
+  const snap = await broker.snapshot();
+  assert.equal(snap.browser.selectedBrowser, null);
+  await broker.close();
+  const linuxBrowser = require("../linux/browser.cjs");
+  const det = await linuxBrowser.detect({ env: { PATH: "" }, home });
+  assert.deepEqual(det.available, []);
+  assert.equal(det.defaultBrowser, null);
+
+  // Legacy persisted selectedBrowser: "other" is migrated to null automatically on restart
+  await fs.writeFile(
+    path.join(configDir, "browser-companion.json"),
+    JSON.stringify({
+      version: 1,
+      browserEnabled: false,
+      selectedBrowser: "other",
+      connectionMode: "playwright",
+    }),
+  );
+  const broker2 = await createCompanion({
+    home,
+    configDir,
+    adapter: {
+      detect: async () => ({ available: [], defaultBrowser: null }),
+      openDebug: async () => {},
+      openUrl: async () => {},
+    },
+    resolve: async () => null,
+    resolveNpx: async () => null,
+    probe: async () => false,
+  });
+  t.after(() => broker2.close());
+  assert.equal((await broker2.snapshot()).browser.selectedBrowser, null);
+
+  // Flatpak user export directory is detected on Linux even when PATH is empty
+  const fpBin = path.join(home, ".local/share/flatpak/exports/bin");
+  await fs.mkdir(fpBin, { recursive: true });
+  await fs.writeFile(path.join(fpBin, "com.google.Chrome"), "#!/bin/sh\n", {
+    mode: 0o755,
+  });
+  const detFp = await linuxBrowser.detect({ env: { PATH: "" }, home });
+  assert.equal(detFp.defaultBrowser, "chrome");
+  assert.deepEqual(detFp.available, [{ id: "chrome", label: "Chrome" }]);
+});
+
+test("ambiguous transcript hit, connection-level _meta.sessionId, multi-running idle selection, and non-continuation tools never hijack pinned session", async (t) => {
+  const callsBySession = [];
+  let ctxState = {
+    id: "conv-a",
+    title: "任务A",
+    matchedByTranscript: false,
+    transcriptAuthoritative: false,
+    selectedRunning: true,
+    running: [{ id: "conv-a", title: "任务A", updatedAt: 100 }],
+  };
+  const f = await fixture(t, {
+    getSessionContext: async () => ctxState,
+    playwrightRequest: async (method, params, _timeout, opts) => {
+      if (method === "tools/list")
+        return { tools: [{ name: "browser_navigate" }, { name: "browser_snapshot" }] };
+      if (method === "tools/call") {
+        const name = opts.args[opts.args.indexOf("--session-name") + 1];
+        callsBySession.push({ sessionName: name, tool: params?.name });
+      }
+      return { content: [{ type: "text", text: "ok" }] };
+    },
+  });
+  await f.broker.perform("setupBrowser", true);
+  await f.broker.perform("setConnectionMode", "playwright");
+  await f.broker.perform("setPlaywrightToken", "tok-edge-guard");
+
+  // Start pinned session A
+  await f.broker.rpc(
+    "tools/call",
+    { name: "browser_navigate", arguments: { url: "https://a.example.com" } },
+    { peerId: "peer-main" },
+  );
+  assert.equal(f.playwrightSpawns.length, 1);
+
+  // 1. User switches to running chat B (chatting about code, no browser history), A issues browser_navigate (non-continuation!)
+  ctxState = {
+    id: "conv-b",
+    title: "无关聊天B",
+    matchedByTranscript: false,
+    transcriptAuthoritative: false,
+    selectedRunning: true,
+    running: [
+      { id: "conv-b", title: "无关聊天B", updatedAt: 200 },
+      { id: "conv-a", title: "任务A", updatedAt: 100 },
+    ],
+  };
+  await f.broker.rpc(
+    "tools/call",
+    {
+      name: "browser_navigate",
+      arguments: { url: "https://a.example.com/step2" },
+      // Connection-level _meta.sessionId must NOT be treated as authoritative conversation id
+      _meta: { sessionId: "conn-shared-pipe" },
+    },
+    { peerId: "peer-main" },
+  );
+  assert.equal(f.playwrightSpawns.length, 1);
+  assert.equal(callsBySession[1].sessionName, "AGY·任务A");
+
+  // 2. Non-authoritative/ambiguous transcript hit pointing to conv-b must NOT hijack pinned session A
+  ctxState = {
+    id: "conv-b",
+    title: "无关聊天B",
+    matchedByTranscript: true,
+    transcriptAuthoritative: false,
+    selectedRunning: true,
+    running: [
+      { id: "conv-b", title: "无关聊天B", updatedAt: 250 },
+      { id: "conv-a", title: "任务A", updatedAt: 100 },
+    ],
+  };
+  await f.broker.rpc(
+    "tools/call",
+    { name: "browser_snapshot", arguments: {} },
+    { peerId: "peer-main" },
+  );
+  assert.equal(f.playwrightSpawns.length, 1);
+  assert.equal(callsBySession[2].sessionName, "AGY·任务A");
+
+  // 3. Selected chat is idle while TWO unrelated non-browser chats are running (and A is no longer in running list):
+  //    must reuse existing live pinned session A instead of spawning a blank tab group for running[0]!
+  ctxState = {
+    id: "conv-idle",
+    title: "空闲项目",
+    matchedByTranscript: false,
+    transcriptAuthoritative: false,
+    selectedRunning: false,
+    running: [
+      { id: "conv-code-1", title: "写代码1", updatedAt: 400 },
+      { id: "conv-code-2", title: "写代码2", updatedAt: 350 },
+    ],
+  };
+  await f.broker.rpc(
+    "tools/call",
+    { name: "browser_snapshot", arguments: {} },
+    { peerId: "peer-main" },
+  );
+  assert.equal(f.playwrightSpawns.length, 1);
+  assert.equal(callsBySession[3].sessionName, "AGY·任务A");
+});
+
+test("non-idempotent tools/call (browser_click) is never replayed on transport drop while idempotent browser_snapshot auto-recovers", async (t) => {
+  let clickAttempts = 0;
+  let snapshotAttempts = 0;
+  const f = await fixture(t, {
+    playwrightRequest: async (method, params) => {
+      if (method === "tools/list")
+        return { tools: [{ name: "browser_click" }, { name: "browser_snapshot" }] };
+      if (method === "tools/call" && params?.name === "browser_click") {
+        clickAttempts++;
+        if (clickAttempts === 2) {
+          throw Error("Browser connection closed.");
+        }
+        return { content: [{ type: "text", text: "clicked" }] };
+      }
+      if (method === "tools/call" && params?.name === "browser_snapshot") {
+        snapshotAttempts++;
+        if (snapshotAttempts === 2) {
+          throw Error("Browser connection closed.");
+        }
+        return { content: [{ type: "text", text: "snap-ok" }] };
+      }
+      return { content: [{ type: "text", text: "ok" }] };
+    },
+  });
+  await f.broker.perform("setupBrowser", true);
+  await f.broker.perform("setConnectionMode", "playwright");
+  await f.broker.perform("setPlaywrightToken", "tok-idempotent-guard");
+
+  // Warm up session engine
+  await f.broker.rpc("tools/call", { name: "browser_click", arguments: { ref: "e1" } });
+  // Second browser_click drops mid-flight -> MUST throw without replaying click!
+  await assert.rejects(
+    f.broker.rpc("tools/call", { name: "browser_click", arguments: { ref: "e2" } }),
+    /Browser connection closed/,
+  );
+  assert.equal(clickAttempts, 2);
+
+  // Warm up again, then snapshot drops -> idempotent, MUST auto-recover and succeed!
+  await f.broker.rpc("tools/call", { name: "browser_snapshot", arguments: {} });
+  const recovered = await f.broker.rpc("tools/call", {
+    name: "browser_snapshot",
+    arguments: {},
+  });
+  assert.equal(recovered.content[0].text, "snap-ok");
+  assert.equal(snapshotAttempts, 3);
+});

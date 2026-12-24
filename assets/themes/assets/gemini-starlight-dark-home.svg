@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="g1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#7ea2ff" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#7ea2ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#c084fc" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#c084fc" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g3" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f9a8d4" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#f9a8d4" stop-opacity="0"/>
+    </radialGradient>
+    <style>
+      .twinkle { animation: agpaTwinkle 6.5s ease-in-out infinite alternate; }
+      .t1 { animation-delay: -2.1s; }
+      .t2 { animation-delay: -4.2s; }
+      @keyframes agpaTwinkle {
+        0% { opacity: 0.55; }
+        100% { opacity: 1; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .twinkle { animation: none; }
+      }
+    </style>
+  </defs>
+  <rect width="1600" height="900" fill="#101226"/>
+  <ellipse cx="260" cy="200" rx="440" ry="260" fill="url(#g1)" opacity="0.3"/>
+  <ellipse cx="1340" cy="220" rx="460" ry="280" fill="url(#g2)" opacity="0.3"/>
+  <ellipse cx="800" cy="140" rx="520" ry="220" fill="url(#g3)" opacity="0.216"/>
+  <path class="twinkle t0" d="M 210 144 Q 210 170 236 170 Q 210 170 210 196 Q 210 170 184 170 Q 210 170 210 144 Z" fill="#7ea2ff" opacity="0.44"/>
+    <path class="twinkle t1" d="M 340 276 Q 340 290 354 290 Q 340 290 340 304 Q 340 290 326 290 Q 340 290 340 276 Z" fill="#f9a8d4" opacity="0.44"/>
+    <path class="twinkle t2" d="M 1340 150 Q 1340 180 1370 180 Q 1340 180 1340 210 Q 1340 180 1310 180 Q 1340 180 1340 150 Z" fill="#c084fc" opacity="0.44"/>
+    <path class="twinkle t0" d="M 1210 294 Q 1210 310 1226 310 Q 1210 310 1210 326 Q 1210 310 1194 310 Q 1210 310 1210 294 Z" fill="#7ea2ff" opacity="0.44"/>
+    <path class="twinkle t1" d="M 1460 322 Q 1460 340 1478 340 Q 1460 340 1460 358 Q 1460 340 1442 340 Q 1460 340 1460 322 Z" fill="#f9a8d4" opacity="0.44"/>
+    <path class="twinkle t2" d="M 160 346 Q 160 360 174 360 Q 160 360 160 374 Q 160 360 146 360 Q 160 360 160 346 Z" fill="#c084fc" opacity="0.44"/>
+    <path class="twinkle t0" d="M 780 93 Q 780 115 802 115 Q 780 115 780 137 Q 780 115 758 115 Q 780 115 780 93 Z" fill="#f9a8d4" opacity="0.44"/>
+    <path class="twinkle t1" d="M 960 183 Q 960 195 972 195 Q 960 195 960 207 Q 960 195 948 195 Q 960 195 960 183 Z" fill="#7ea2ff" opacity="0.44"/>
+</svg>

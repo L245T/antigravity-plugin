@@ -1,7 +1,7 @@
 /* Local usage analytics: minimalist home overview card and full usage dashboard. */
 (() => {
   "use strict";
-  const VERSION = "1.0.13";
+  const VERSION = "1.0.21";
   if (globalThis.__AGUsageDashboard?.version === VERSION) return;
   globalThis.__AGUsageDashboard?.destroy();
 
@@ -40,6 +40,7 @@
     providerStatusLoading = false,
     providerStatusFetchedAt = 0,
     quotaGroups = null,
+    quotaBankedResets = [],
     quotaLoading = false,
     availableModels = null,
     availableModelsLoading = false,
@@ -146,12 +147,19 @@
     return map;
   }
 
+  let analyticsInFlight = null;
+  let analyticsBackoffUntil = 0;
   function requestAnalytics(force = false) {
     if (stopped) return Promise.resolve(analyticsData);
+    if (analyticsInFlight) return analyticsInFlight;
+    const now = Date.now();
+    if (!force && now < analyticsBackoffUntil) {
+      return Promise.resolve(analyticsData);
+    }
     if (
       !force &&
       analyticsData &&
-      Date.now() - analyticsFetchedAt < 15000 &&
+      now - analyticsFetchedAt < 15000 &&
       !analyticsLoading
     ) {
       return Promise.resolve(analyticsData);
@@ -162,16 +170,20 @@
     analyticsLoading = true;
     const requestId =
       "usage-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
-    return new Promise((resolve) => {
+    analyticsInFlight = new Promise((resolve) => {
       const timer = setTimeout(() => {
         pendingRequests.delete(requestId);
         analyticsLoading = false;
+        analyticsInFlight = null;
+        analyticsBackoffUntil = Date.now() + 10000;
         resolve(analyticsData);
-      }, 6000);
+      }, 15000);
       pendingRequests.set(requestId, {
         resolve: (data) => {
           clearTimeout(timer);
           analyticsLoading = false;
+          analyticsInFlight = null;
+          analyticsBackoffUntil = 0;
           if (data) {
             analyticsData = data;
             analyticsFetchedAt = Date.now();
@@ -192,9 +204,12 @@
         clearTimeout(timer);
         pendingRequests.delete(requestId);
         analyticsLoading = false;
+        analyticsInFlight = null;
+        analyticsBackoffUntil = Date.now() + 10000;
         resolve(analyticsData);
       }
     });
+    return analyticsInFlight;
   }
 
   function refreshAvailableModels(force = false) {
@@ -229,17 +244,47 @@
       });
   }
 
+  function isHiddenHealthModel(entry) {
+    const candidates = [
+      entry?.label,
+      entry?.name,
+      entry?.baseId,
+      entry?.displayName,
+      ...(Array.isArray(entry?.ids) ? entry.ids : []),
+      ...(Array.isArray(entry?.baseIds) ? entry.baseIds : []),
+    ];
+    for (const raw of candidates) {
+      const norm = String(raw || "")
+        .toLowerCase()
+        .replace(/^models\//, "")
+        .replace(/[_-]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (
+        norm === "gemini 3.5 flash lite" ||
+        norm === "gemini 3 flash" ||
+        norm === "gemini 3.1 flash lite"
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function buildDynamicModelHealth(rawHealthList) {
     const source = Array.isArray(rawHealthList) ? rawHealthList : [];
     const catalog = Array.isArray(availableModels) && availableModels.length
       ? availableModels
       : null;
     if (!catalog) {
-      return source.map((h) => ({
-        ...h,
-        label: formatModelName(h.name),
-      }));
+      return source
+        .map((h) => ({
+          ...h,
+          label: formatModelName(h.name),
+        }))
+        .filter((h) => !isHiddenHealthModel(h));
     }
+    const visibleCatalog = catalog.filter((entry) => !isHiddenHealthModel(entry));
     const stripVariant = (raw) =>
       String(raw || "")
         .toLowerCase()
@@ -249,7 +294,7 @@
           "",
         )
         .trim();
-    const buckets = catalog.map((entry) => ({
+    const buckets = visibleCatalog.map((entry) => ({
       entry,
       name: entry.baseId || entry.displayName,
       label: entry.displayName,
@@ -258,10 +303,19 @@
       errors: 0,
       recent: [],
     }));
+    const normalizeFamily = (raw) =>
+      String(raw || "")
+        .toLowerCase()
+        .replace(/^models\//, "")
+        .replace(/^gemini-\d+(?:\.\d+)?-/, "gemini-")
+        .replace(/[_-]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
     const findBucket = (rawName) => {
       const lower = String(rawName || "").toLowerCase().replace(/^models\//, "");
       const stripped = stripVariant(lower);
       const formatted = formatModelName(rawName).toLowerCase();
+      const normStripped = normalizeFamily(stripped);
       return (
         buckets.find((b) => (b.entry.ids || []).includes(lower)) ||
         buckets.find(
@@ -271,6 +325,12 @@
         ) ||
         buckets.find(
           (b) => String(b.label || "").toLowerCase() === formatted,
+        ) ||
+        buckets.find(
+          (b) =>
+            (b.entry.baseIds || []).some(
+              (id) => normalizeFamily(id) === normStripped,
+            ) || normalizeFamily(b.label) === normStripped,
         ) ||
         null
       );
@@ -376,6 +436,30 @@
     return t("Unavailable");
   }
 
+  function formatUptimePct(pct) {
+    if (!Number.isFinite(pct)) return "—";
+    if (pct >= 100) return "100%";
+    return `${pct.toFixed(1)}%`;
+  }
+
+  function buildFallbackProviderTimeline(state, days = 30) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const baseMs = today.getTime();
+    const out = [];
+    const fillState = state && state !== "unknown" ? "operational" : "unknown";
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(baseMs - i * 86400000);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      out.push({
+        date: key,
+        state: i === 0 ? state || "unknown" : fillState,
+        incidents: [],
+      });
+    }
+    return out;
+  }
+
   function buildProviderStatusStrip() {
     const providers = Array.isArray(providerStatusData?.providers)
       ? providerStatusData.providers
@@ -388,9 +472,9 @@
     });
     const headRow = el(
       "div",
-      { class: "agpa-status-head" },
-      el("span", {
-        class: "agpa-status-label",
+      { class: "agpa-dash-section-head agpa-status-head" },
+      el("h2", {
+        class: "agpa-dash-section-title",
         text: t("Official service status"),
       }),
     );
@@ -406,7 +490,25 @@
       return wrap;
     }
 
-    const pills = el("div", { class: "agpa-status-pills" });
+    const validUptimes = providers
+      .map((p) => p?.uptimePct)
+      .filter((v) => Number.isFinite(v));
+    let summaryText = t("Last 30 days");
+    if (validUptimes.length) {
+      const allPerfect = validUptimes.every((v) => v >= 100);
+      const avg = validUptimes.reduce((s, v) => s + v, 0) / validUptimes.length;
+      const avgLabel = allPerfect ? "100%" : formatUptimePct(avg);
+      summaryText = `${t("Last 30 days")} · ${avgLabel}`;
+    }
+    headRow.append(
+      el("span", {
+        class: "agpa-status-summary",
+        text: summaryText,
+      }),
+    );
+    wrap.append(headRow);
+
+    const list = el("div", { class: "agpa-status-tl-list" });
     const alerts = [];
     for (const p of providers) {
       const state = p.state || "unknown";
@@ -416,25 +518,101 @@
         `${p.name}: ${p.summary || stateText}`,
         t("Open official status page"),
       ];
-      const pill = el(
+
+      const providerBtn = el(
         "button",
         {
           type: "button",
-          class: "agpa-status-pill",
+          class: "agpa-status-provider-btn",
           "data-provider": p.id || "",
           "data-state": state,
           title: tipParts.join(" — "),
         },
         el("span", { class: "agpa-status-dot", "aria-hidden": "true" }),
-        el("span", { class: "agpa-status-name", text: p.name }),
-        el("span", { class: "agpa-status-state", text: stateText }),
+        el("span", { class: "agpa-status-provider-name", text: p.name }),
       );
-      pill.onclick = (e) => {
+      providerBtn.onclick = (e) => {
         e.preventDefault();
         e.stopPropagation();
         openExternalUrl(targetUrl);
       };
-      pills.append(pill);
+
+      const timeline =
+        Array.isArray(p.timeline) && p.timeline.length
+          ? p.timeline.slice(-30)
+          : buildFallbackProviderTimeline(state, 30);
+      const bars = el("div", {
+        class: "agpa-status-bars",
+        style: { gridTemplateColumns: `repeat(${timeline.length}, minmax(0, 1fr))` },
+      });
+
+      for (const day of timeline) {
+        const dayState = day?.state || "unknown";
+        const dayIncidents = Array.isArray(day?.incidents) ? day.incidents : [];
+        const hasIssue =
+          dayIncidents.length > 0 ||
+          dayState === "degraded" ||
+          dayState === "outage";
+        const tipLines = [
+          day?.date
+            ? `${day.date} · ${statusStateLabel(dayState)}`
+            : statusStateLabel(dayState),
+        ];
+        for (const inc of dayIncidents.slice(0, 3)) {
+          if (inc?.title) tipLines.push(`• ${inc.title}`);
+        }
+        if (hasIssue) {
+          tipLines.push(t("Open official status page"));
+        }
+        const tip = tipLines.join("\n");
+
+        if (hasIssue) {
+          const barBtn = el("button", {
+            type: "button",
+            class: "agpa-status-bar agpa-status-bar-link",
+            "data-state": dayState,
+            "data-date": day?.date || "",
+            "aria-label": tipLines[0],
+            title: tip,
+          });
+          const incUrl = dayIncidents[0]?.url || p.pageUrl;
+          barBtn.onclick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openExternalUrl(incUrl);
+          };
+          bars.append(barBtn);
+        } else {
+          bars.append(
+            el("span", {
+              class: "agpa-status-bar",
+              "data-state": dayState,
+              "data-date": day?.date || "",
+              title: tip,
+            }),
+          );
+        }
+      }
+
+      const uptimeEl = el("span", {
+        class: "agpa-status-uptime",
+        "data-state": state,
+        text: formatUptimePct(p.uptimePct),
+      });
+
+      list.append(
+        el(
+          "div",
+          {
+            class: "agpa-status-tl-row",
+            "data-provider": p.id || "",
+            "data-state": state,
+          },
+          providerBtn,
+          bars,
+          uptimeEl,
+        ),
+      );
 
       if (
         (state === "degraded" || state === "outage") &&
@@ -451,8 +629,51 @@
         }
       }
     }
-    headRow.append(pills);
-    wrap.append(headRow);
+    wrap.append(list);
+
+    const legend = el(
+      "div",
+      { class: "agpa-status-legend" },
+      el(
+        "span",
+        { class: "agpa-status-legend-item" },
+        el("span", {
+          class: "agpa-status-legend-dot",
+          "data-state": "operational",
+          "aria-hidden": "true",
+        }),
+        el("span", { text: t("Operational") }),
+      ),
+      el(
+        "span",
+        { class: "agpa-status-legend-item" },
+        el("span", {
+          class: "agpa-status-legend-dot",
+          "data-state": "degraded",
+          "aria-hidden": "true",
+        }),
+        el("span", { text: t("Degraded") }),
+      ),
+      el(
+        "span",
+        { class: "agpa-status-legend-item" },
+        el("span", {
+          class: "agpa-status-legend-dot",
+          "data-state": "outage",
+          "aria-hidden": "true",
+        }),
+        el("span", { text: t("Outage") }),
+      ),
+    );
+    wrap.append(
+      el(
+        "div",
+        { class: "agpa-status-axis" },
+        el("span", { text: t("30 days ago") }),
+        legend,
+        el("span", { text: t("Today") }),
+      ),
+    );
 
     if (alerts.length) {
       const alertBox = el("div", { class: "agpa-status-alerts" });
@@ -489,6 +710,8 @@
     try {
       const next = await getter(force);
       if (next) quotaGroups = next;
+      const banked = globalThis.__AGModelUI?.getBankedResets?.();
+      if (Array.isArray(banked)) quotaBankedResets = banked;
     } catch {}
     quotaLoading = false;
     renderAll();
@@ -860,6 +1083,46 @@
       return;
     }
     const modelUI = globalThis.__AGModelUI;
+    const bankedTotal = Array.isArray(quotaBankedResets)
+      ? quotaBankedResets.reduce(
+          (sum, item) => sum + (Number(item?.remainingCount) || 0),
+          0,
+        )
+      : 0;
+    if (bankedTotal > 0) {
+      const firstLabel = quotaBankedResets.find((item) => item?.displayLabel)
+        ?.displayLabel;
+      const countLabel =
+        bankedTotal === 1
+          ? t("{count} banked reset available", { count: bankedTotal })
+          : t("{count} banked resets available", { count: bankedTotal });
+      const banner = el(
+        "div",
+        {
+          class: "agpa-banked-banner",
+          "data-agpa-banked-resets": String(bankedTotal),
+        },
+        el(
+          "div",
+          { class: "agpa-banked-banner-copy" },
+          el("strong", { text: countLabel }),
+          firstLabel ? el("small", { text: firstLabel }) : null,
+        ),
+      );
+      if (typeof modelUI?.openModelsSettings === "function") {
+        const manageBtn = el("button", {
+          type: "button",
+          class: "agpa-banked-banner-btn",
+          text: t("Manage in Settings"),
+        });
+        manageBtn.onclick = () => {
+          if (dashboardOpen) closeDashboard();
+          modelUI.openModelsSettings();
+        };
+        banner.append(manageBtn);
+      }
+      container.append(banner);
+    }
     const grid = el("div", {
       class: compact ? "agpa-quota-grid-compact" : "agpa-quota-grid",
     });
@@ -1843,92 +2106,19 @@
       heatCard.append(heatHead, buildHeatmap(agg.daily, 53, dashHeatMetric));
       inner.append(heatCard);
 
-      // Model Health Timeline Card (auto-follows live available models catalog when available,
-      // merging effort/tiered variants and keeping exact full-period rates + last 40 chronological outcomes)
-      const healthEntries = buildDynamicModelHealth(agg.modelHealth || []);
-      const healthCard = el("div", {
-        class: "agpa-dash-card agpa-dash-section",
-      });
-      const overallTotal = healthEntries.reduce(
-        (sum, h) => sum + (h.total || 0),
-        0,
-      );
-      const overallOk = healthEntries.reduce((sum, h) => sum + (h.ok || 0), 0);
-      const overallRate = overallTotal
-        ? Math.round((overallOk / overallTotal) * 100)
-        : null;
-      healthCard.append(
-        el(
-          "div",
-          { class: "agpa-dash-section-head" },
-          el("h2", {
-            class: "agpa-dash-section-title",
-            text: t("Model health timeline"),
-          }),
-          el("span", {
-            class: "agpa-dash-scope-note",
-            text:
-              overallRate === null ? "—" : `${overallRate}% ${t("succeeded")}`,
-          }),
-        ),
-      );
+      // Official API Service Status Card (local per-model health timeline disabled pending REQ-031 cloud health)
       const statusStrip = buildProviderStatusStrip();
-      if (statusStrip) healthCard.append(statusStrip);
-      if (!healthEntries.length) {
-        healthCard.append(
-          el("p", {
-            class: "agpa-usage-empty",
-            text: t("No local usage yet."),
-          }),
+      if (statusStrip) {
+        const statusCard = el(
+          "div",
+          {
+            class: "agpa-dash-card agpa-dash-section agpa-status-card",
+            "data-agpa-official-status-card": "",
+          },
+          statusStrip,
         );
-      } else {
-        const list = el("div", { class: "agpa-health-list" });
-        for (const h of healthEntries) {
-          const bars = el("div", { class: "agpa-health-bars" });
-          const recentList = Array.isArray(h.recent) ? h.recent : [];
-          const padded = [
-            ...Array(Math.max(0, 40 - recentList.length)).fill(null),
-            ...recentList,
-          ];
-          for (const item of padded) {
-            const code = item === null ? -1 : item.o;
-            const barTitle =
-              item === null
-                ? undefined
-                : `${item.t ? formatShortTime(new Date(item.t).toISOString()) + " · " : ""}${code === 1 ? t("succeeded") : t("errors")}`;
-            bars.append(
-              el("span", {
-                class: "agpa-health-bar",
-                "data-state": code === 1 ? "ok" : code === 0 ? "err" : "empty",
-                title: barTitle,
-              }),
-            );
-          }
-          const displayLabel = h.label || formatModelName(h.name);
-          const hasRequests = (h.total || 0) > 0;
-          list.append(
-            el(
-              "div",
-              { class: "agpa-health-row" },
-              el("span", {
-                class: "agpa-health-model",
-                title: displayLabel,
-                text: displayLabel,
-              }),
-              bars,
-              el("span", {
-                class: "agpa-health-rate",
-                title: hasRequests
-                  ? `${formatNumber(h.ok)} / ${formatNumber(h.total)}`
-                  : t("No local requests yet"),
-                text: hasRequests ? `${h.rate}%` : "—",
-              }),
-            ),
-          );
-        }
-        healthCard.append(list);
+        inner.append(statusCard);
       }
-      inner.append(healthCard);
 
       // Model Breakdown table
       const modelCard = el("div", {
@@ -2068,6 +2258,7 @@
     refreshQuota(false);
     refreshAvailableModels(false);
     renderAll();
+    globalThis.__AGGeminiSwitch?.syncOverlay?.();
   }
 
   function closeDashboard() {
@@ -2075,6 +2266,7 @@
     dashboardOpen = false;
     dashboardOpenedUrl = "";
     renderAll();
+    globalThis.__AGGeminiSwitch?.syncOverlay?.();
   }
 
   function toggleDashboard() {
@@ -2147,6 +2339,7 @@
   .agpa-heat-tip{position:absolute;top:-26px;right:0;padding:2px 8px;border-radius:6px;background:var(--card,var(--background,#fff));border:1px solid var(--border,rgba(10,10,12,.12));font-size:11px;color:var(--foreground,#0a0a0c);box-shadow:0 4px 12px rgba(0,0,0,.08);pointer-events:none;white-space:nowrap}
   .agpa-usage-dashboard{position:absolute;inset:0;z-index:50;overflow:auto;background:var(--background,#fff);color:var(--foreground,#0a0a0c);font-family:inherit;font-size:12.5px;line-height:1.45;font-variant-numeric:tabular-nums;-webkit-app-region:no-drag}
   .agpa-usage-dashboard button,.agpa-usage-dashboard select,.agpa-usage-dashboard a{-webkit-app-region:no-drag}
+  .agpa-usage-dashboard :is(button,input,select,textarea){font-family:inherit}
   .agpa-dash-inner{max-width:960px;margin:0 auto;padding:18px 28px 40px;display:flex;flex-direction:column;gap:14px}
   .agpa-dash-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
   .agpa-dash-title{margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em}
@@ -2171,23 +2364,37 @@
   .agpa-health-bar[data-state=ok]{background:#22c55e}
   .agpa-health-bar[data-state=err]{background:#ef4444}
   .agpa-health-rate{text-align:right;font-size:11.5px;color:var(--muted-foreground,#71717a)}
-  .agpa-status-strip{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:9px;border:1px solid var(--border,rgba(10,10,12,.08));background:var(--muted,rgba(10,10,12,.025))}
+  .agpa-status-strip{display:flex;flex-direction:column;gap:10px}
   .agpa-status-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
-  .agpa-status-label{font-size:11px;font-weight:500;color:var(--muted-foreground,#71717a)}
-  .agpa-status-loading{font-size:11px;color:var(--muted-foreground,#71717a)}
-  .agpa-status-pills{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-  .agpa-status-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;border:1px solid var(--border,rgba(10,10,12,.1));background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font-family:inherit;font-size:11px;line-height:1.25;cursor:pointer;transition:background .12s,border-color .12s}
-  .agpa-status-pill:hover{background:var(--secondary,rgba(10,10,12,.06))}
+  .agpa-status-loading,.agpa-status-summary{font-size:11.5px;color:var(--muted-foreground,#71717a)}
+  .agpa-status-tl-list{display:flex;flex-direction:column;gap:8px}
+  .agpa-status-tl-row{display:grid;grid-template-columns:minmax(150px,195px) 1fr 48px;align-items:center;gap:10px}
+  .agpa-status-provider-btn{display:inline-flex;align-items:center;gap:7px;min-width:0;padding:2px 4px 2px 0;border:0;background:transparent;color:var(--foreground,#0a0a0c);font-family:inherit;font-size:12px;text-align:left;cursor:pointer;border-radius:6px;transition:color .12s,opacity .12s}
+  .agpa-status-provider-btn:hover{opacity:.78}
+  .agpa-status-provider-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .agpa-status-dot{width:7px;height:7px;border-radius:999px;flex:0 0 auto;background:#9ca3af}
-  .agpa-status-pill[data-state=operational] .agpa-status-dot{background:#22c55e}
-  .agpa-status-pill[data-state=degraded] .agpa-status-dot{background:#f59e0b}
-  .agpa-status-pill[data-state=outage] .agpa-status-dot{background:#ef4444}
-  .agpa-status-name{font-weight:500}
-  .agpa-status-state{color:var(--muted-foreground,#71717a)}
-  .agpa-status-pill[data-state=degraded] .agpa-status-state{color:#b45309;font-weight:500}
-  .agpa-status-pill[data-state=outage] .agpa-status-state{color:#dc2626;font-weight:500}
-  :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-status-pill[data-state=degraded] .agpa-status-state{color:#fbbf24}
-  :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-status-pill[data-state=outage] .agpa-status-state{color:#f87171}
+  .agpa-status-provider-btn[data-state=operational] .agpa-status-dot{background:#22c55e}
+  .agpa-status-provider-btn[data-state=degraded] .agpa-status-dot{background:#f59e0b}
+  .agpa-status-provider-btn[data-state=outage] .agpa-status-dot{background:#ef4444}
+  .agpa-status-bars{display:grid;grid-template-columns:repeat(30,minmax(0,1fr));gap:3px;align-items:center}
+  .agpa-status-bar{display:block;height:16px;padding:0;border:0;border-radius:3px;background:var(--secondary,rgba(10,10,12,.09));transition:transform .12s,filter .12s}
+  .agpa-status-bar[data-state=operational]{background:#22c55e}
+  .agpa-status-bar[data-state=degraded]{background:#f59e0b}
+  .agpa-status-bar[data-state=outage]{background:#ef4444}
+  .agpa-status-bar:hover{transform:scaleY(1.16);filter:brightness(1.06)}
+  .agpa-status-bar-link{cursor:pointer}
+  .agpa-status-uptime{text-align:right;font-size:11.5px;color:var(--muted-foreground,#71717a);white-space:nowrap}
+  .agpa-status-uptime[data-state=degraded]{color:#b45309;font-weight:500}
+  .agpa-status-uptime[data-state=outage]{color:#dc2626;font-weight:500}
+  :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-status-uptime[data-state=degraded]{color:#fbbf24}
+  :is(:root.dark,:root[data-theme="dark"],body.theme-dark) .agpa-status-uptime[data-state=outage]{color:#f87171}
+  .agpa-status-axis{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;color:var(--muted-foreground,#71717a);padding-top:2px}
+  .agpa-status-legend{display:inline-flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center}
+  .agpa-status-legend-item{display:inline-flex;align-items:center;gap:4px}
+  .agpa-status-legend-dot{width:7px;height:7px;border-radius:2px;display:inline-block;background:#9ca3af}
+  .agpa-status-legend-dot[data-state=operational]{background:#22c55e}
+  .agpa-status-legend-dot[data-state=degraded]{background:#f59e0b}
+  .agpa-status-legend-dot[data-state=outage]{background:#ef4444}
   .agpa-status-alerts{display:flex;flex-direction:column;gap:4px}
   .agpa-status-alert{display:flex;align-items:baseline;gap:6px;width:100%;text-align:left;padding:5px 8px;border-radius:7px;border:1px solid color-mix(in srgb,#f59e0b 32%,transparent);background:color-mix(in srgb,#f59e0b 10%,transparent);color:var(--foreground,#0a0a0c);font-family:inherit;font-size:11.5px;line-height:1.35;cursor:pointer}
   .agpa-status-alert[data-state=outage]{border-color:color-mix(in srgb,#ef4444 35%,transparent);background:color-mix(in srgb,#ef4444 10%,transparent)}
@@ -2218,8 +2425,14 @@
   .agpa-quota-item-meta small{font-size:10.5px;color:var(--muted-foreground,#71717a)}
   .agpa-quota-item-bar{height:4px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.1));overflow:hidden}
   .agpa-quota-item-fill{display:block;height:100%;border-radius:999px}
+  .agpa-banked-banner{margin-bottom:10px;padding:9px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--primary,#2f75c3) 26%,var(--border,rgba(10,10,12,.08)));background:color-mix(in srgb,var(--primary,#2f75c3) 6%,var(--muted,rgba(10,10,12,.025)));display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .agpa-banked-banner-copy{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:12px}
+  .agpa-banked-banner-copy strong{font-weight:600;color:var(--foreground,#0a0a0c)}
+  .agpa-banked-banner-copy small{font-size:11px;color:var(--muted-foreground,#71717a)}
+  .agpa-banked-banner-btn{border:1px solid var(--border,rgba(10,10,12,.12));background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);border-radius:7px;padding:4px 9px;font-family:inherit;font-size:11.5px;font-weight:500;cursor:pointer}
+  .agpa-banked-banner-btn:hover{background:var(--secondary,rgba(10,10,12,.06))}
   .agpa-usage-empty{margin:12px 0;font-size:12px;color:var(--muted-foreground,#71717a);text-align:center}
-  @media(max-width:680px){.agpa-home-kpis,.agpa-dash-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.agpa-health-row{grid-template-columns:110px 1fr 34px}}
+  @media(max-width:680px){.agpa-home-kpis,.agpa-dash-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.agpa-health-row{grid-template-columns:110px 1fr 34px}.agpa-status-tl-row{grid-template-columns:124px 1fr 42px;gap:8px}.agpa-status-bars{gap:2px}}
   @media(max-height:549px){.agpa-home-overview:not([data-collapsed]){display:none!important}}
   @media(max-height:339px){.agpa-home-overview{display:none!important}}
   `;
@@ -2398,6 +2611,7 @@
         renderDashboard();
       }
     },
+    buildDynamicModelHealth,
     status: () => ({
       open: dashboardOpen,
       homeVisible: Boolean(homeCard?.isConnected),

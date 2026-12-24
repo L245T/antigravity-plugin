@@ -10,6 +10,24 @@ const core = require("./plugin-update-core.cjs"),
 const run = promisify(execFile);
 const CHECK_INTERVAL = 24 * 60 * 60 * 1000;
 const CROSS_VERSION_NOTICE_ID = "2.40";
+function sanitizeReleaseNotes(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const zh = typeof raw.zh === "string" ? raw.zh.trim().slice(0, 24000) : "";
+  const zhTW =
+    typeof raw["zh-TW"] === "string"
+      ? raw["zh-TW"].trim().slice(0, 24000)
+      : "";
+  const en = typeof raw.en === "string" ? raw.en.trim().slice(0, 24000) : "";
+  if (!zh && !zhTW && !en) return null;
+  return { zh, "zh-TW": zhTW, en };
+}
+function sanitizeReleaseUrl(raw) {
+  if (typeof raw !== "string") return null;
+  const prefix = "https://github.com/" + core.REPO + "/releases/tag/";
+  return raw.startsWith(prefix) && /^https:\/\/github\.com\/[A-Za-z0-9_./-]+$/.test(raw)
+    ? raw
+    : null;
+}
 function createUpdater({
   paths = getPaths(),
   current = require("./versions.cjs").suite,
@@ -30,12 +48,15 @@ function createUpdater({
     timer;
   let writes = Promise.resolve();
   async function persist() {
-    writes = writes.then(() => core.atomic(preferences, JSON.stringify(prefs)));
-    await writes;
+    const next = writes
+      .catch(() => {})
+      .then(() => core.atomic(preferences, JSON.stringify(prefs)));
+    writes = next.catch(() => {});
+    await next;
   }
   async function load() {
     try {
-      const raw = JSON.parse(await core.plain(preferences, 100000));
+      const raw = JSON.parse(await core.plain(preferences, 200000));
       if (raw.schema === 1) {
         prefs = {
           schema: 1,
@@ -44,6 +65,11 @@ function createUpdater({
           lastAttempt:
             typeof raw.lastAttempt === "string" ? raw.lastAttempt : null,
           latest: typeof raw.latest === "string" ? raw.latest : null,
+          releaseNotes: sanitizeReleaseNotes(raw.releaseNotes),
+          releaseUrl: sanitizeReleaseUrl(raw.releaseUrl),
+          requiresFullRestart: raw.requiresFullRestart === true,
+          publishedAt:
+            typeof raw.publishedAt === "string" ? raw.publishedAt : null,
           acknowledgedNotice:
             typeof raw.acknowledgedNotice === "string"
               ? raw.acknowledgedNotice
@@ -67,6 +93,12 @@ function createUpdater({
       automatic: prefs.automatic,
       lastChecked: prefs.lastChecked,
       latest: candidate?.version || prefs.latest || null,
+      releaseNotes: candidate?.releaseNotes || prefs.releaseNotes || null,
+      releaseUrl: candidate?.releaseUrl || prefs.releaseUrl || null,
+      requiresFullRestart: Boolean(
+        candidate?.requiresFullRestart ?? prefs.requiresFullRestart,
+      ),
+      publishedAt: candidate?.publishedAt || prefs.publishedAt || null,
       available:
         candidate?.available ??
         !!(prefs.latest && core.newer(prefs.latest, current)),
@@ -105,6 +137,13 @@ function createUpdater({
         candidate = await core.latest(current, platform, fetcher);
         prefs.lastChecked = Date.now();
         prefs.latest = candidate.version;
+        prefs.releaseNotes = sanitizeReleaseNotes(candidate.releaseNotes);
+        prefs.releaseUrl = sanitizeReleaseUrl(candidate.releaseUrl);
+        prefs.requiresFullRestart = candidate.requiresFullRestart === true;
+        prefs.publishedAt =
+          typeof candidate.publishedAt === "string"
+            ? candidate.publishedAt
+            : null;
         await persist();
       } catch (e) {
         error = [
@@ -156,84 +195,91 @@ function createUpdater({
       child.unref();
     }
   }
+  let installGate = false;
   async function install(manual = false) {
     if (manual && prefs.acknowledgedNotice !== CROSS_VERSION_NOTICE_ID) {
       prefs.acknowledgedNotice = CROSS_VERSION_NOTICE_ID;
       await persist();
     }
-    if (installing) return status();
-    const before = await status();
-    if (
-      !candidate?.available ||
-      before.paused ||
-      !before.supported ||
-      before.checking
-    )
-      return before;
-    if (!(await canApply(manual))) {
-      if (manual) error = "busy";
-      return status();
-    }
-    installing = true;
-    error = null;
-    const id = crypto.randomUUID();
+    if (installing || installGate) return status();
+    installGate = true;
     try {
-      prefs.lastAttempt = candidate.version;
-      await persist();
-      const data = await core.download(candidate, fetcher);
-      const again = await status();
-      if (again.paused || !(await canApply(manual))) throw Error("busy");
-      await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-      await core.atomic(
-        path.join(directory, id + ".json"),
-        JSON.stringify({
-          schema: 1,
-          current,
-          version: candidate.version,
-          platform,
-          data,
-        }),
-      );
-      prefs.lastAttempt = candidate.version;
-      await persist();
-      await core.atomic(
-        path.join(directory, "result.json"),
-        JSON.stringify({
-          schema: 1,
-          phase: "preparing",
-          version: candidate.version,
-          at: Date.now(),
-        }),
-      );
-      await launch(id);
-    } catch (e) {
-      await fs
-        .rm(path.join(directory, id + ".json"), { force: true })
-        .catch(() => {});
-      installing = false;
-      if (e.message === "busy") {
-        prefs.lastAttempt = null;
-        await persist();
+      const before = await status();
+      if (
+        !candidate?.available ||
+        before.paused ||
+        !before.supported ||
+        before.checking
+      )
+        return before;
+      if (!(await canApply(manual))) {
+        if (manual) error = "busy";
+        return status();
       }
-      error =
-        e.message === "busy" && !manual
-          ? null
-          : ["invalidUpdate", "busy", "localChanges"].includes(e.message)
-            ? e.message
-            : "installFailed";
-      if (error)
+      installing = true;
+      error = null;
+      const id = crypto.randomUUID();
+      try {
+        prefs.lastAttempt = candidate.version;
+        await persist();
+        const data = await core.download(candidate, fetcher);
+        const again = await status();
+        if (again.paused || !(await canApply(manual))) throw Error("busy");
+        await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+        await core.atomic(
+          path.join(directory, id + ".json"),
+          JSON.stringify({
+            schema: 1,
+            current,
+            version: candidate.version,
+            platform,
+            requiresFullRestart: candidate.requiresFullRestart === true,
+            data,
+          }),
+        );
+        prefs.lastAttempt = candidate.version;
+        await persist();
         await core.atomic(
           path.join(directory, "result.json"),
           JSON.stringify({
             schema: 1,
-            phase: "error",
+            phase: "preparing",
             version: candidate.version,
-            error,
             at: Date.now(),
           }),
         );
+        await launch(id);
+      } catch (e) {
+        await fs
+          .rm(path.join(directory, id + ".json"), { force: true })
+          .catch(() => {});
+        installing = false;
+        if (e.message === "busy") {
+          prefs.lastAttempt = null;
+          await persist();
+        }
+        error =
+          e.message === "busy" && !manual
+            ? null
+            : ["invalidUpdate", "busy", "localChanges"].includes(e.message)
+              ? e.message
+              : "installFailed";
+        if (error)
+          await core.atomic(
+            path.join(directory, "result.json"),
+            JSON.stringify({
+              schema: 1,
+              phase: "error",
+              version: candidate.version,
+              error,
+              at: Date.now(),
+            }),
+          );
+      }
+      return status();
+    } finally {
+      installGate = false;
     }
-    return status();
   }
   async function tick() {
     if (!prefs.automatic) return;

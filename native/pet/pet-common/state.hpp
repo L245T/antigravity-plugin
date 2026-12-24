@@ -9,7 +9,19 @@
 
 namespace agpet {
 
-enum class PetId { Prism, Ferro, Mobius, Gemini };
+enum class PetId { Prism, Ferro, Mobius, Gemini, GeminiChan, NekoChan, ShibaChan, GhostChan };
+inline bool is_sprite_pet(PetId p) {
+    return p == PetId::GeminiChan || p == PetId::NekoChan || p == PetId::ShibaChan || p == PetId::GhostChan;
+}
+inline int sprite_pet_index(PetId p) {
+    switch (p) {
+        case PetId::GeminiChan: return 0;
+        case PetId::NekoChan:   return 1;
+        case PetId::ShibaChan:  return 2;
+        case PetId::GhostChan:  return 3;
+        default: return -1;
+    }
+}
 enum class PetLocale { ZhHans, ZhHant, En };
 enum class AgentState { Idle, Thinking, Streaming, Attention, Celebrate, Error, Sleep };
 enum class PowerTier { Battery, Ac };
@@ -44,6 +56,10 @@ inline std::optional<PetId> parse_pet_id(const std::string& raw) {
     if (raw == "ferro") return PetId::Ferro;
     if (raw == "mobius") return PetId::Mobius;
     if (raw == "gemini") return PetId::Gemini;
+    if (raw == "gemini_chan") return PetId::GeminiChan;
+    if (raw == "neko_chan") return PetId::NekoChan;
+    if (raw == "shiba_chan") return PetId::ShibaChan;
+    if (raw == "ghost_chan") return PetId::GhostChan;
     return std::nullopt;
 }
 
@@ -155,12 +171,25 @@ struct alignas(16) PixelUniforms {
 };
 static_assert(sizeof(PixelUniforms) == 64, "PixelUniforms must be 64 bytes");
 
+struct alignas(16) SpriteUniforms {
+    float s0[4]; // (time, aspect, pet_center_ndc_y, alpha_scale)
+    float s1[4]; // (cell_col, cell_row, grid_cols, grid_rows)
+    float s2[4]; // (scale_x, scale_y, tilt_rad, offset_y_ndc)
+    float s3[4]; // (offset_x_ndc, flip_x, dark, glow_intensity)
+    float s4[4]; // (tint_r, tint_g, tint_b, tint_mix)
+};
+static_assert(sizeof(SpriteUniforms) == 80, "SpriteUniforms must be 80 bytes");
+
 inline const char* pet_id_str(PetId p) {
     switch (p) {
-        case PetId::Prism: return "prism";
-        case PetId::Ferro: return "ferro";
-        case PetId::Mobius: return "mobius";
-        case PetId::Gemini: return "gemini";
+        case PetId::Prism:      return "prism";
+        case PetId::Ferro:      return "ferro";
+        case PetId::Mobius:     return "mobius";
+        case PetId::Gemini:     return "gemini";
+        case PetId::GeminiChan: return "gemini_chan";
+        case PetId::NekoChan:   return "neko_chan";
+        case PetId::ShibaChan:  return "shiba_chan";
+        case PetId::GhostChan:  return "ghost_chan";
     }
     return "prism";
 }
@@ -168,27 +197,39 @@ inline const char* pet_id_str(PetId p) {
 inline const char* pet_display_name(PetId p, PetLocale loc = PetLocale::ZhHans) {
     if (loc == PetLocale::En) {
         switch (p) {
-            case PetId::Prism: return "Prism";
-            case PetId::Ferro: return "Ferro";
-            case PetId::Mobius: return "Mobius";
-            case PetId::Gemini: return "Gemini Spark";
+            case PetId::Prism:      return "Prism";
+            case PetId::Ferro:      return "Ferro";
+            case PetId::Mobius:     return "Mobius";
+            case PetId::Gemini:     return "Gemini Spark";
+            case PetId::GeminiChan: return "Gemini-chan";
+            case PetId::NekoChan:   return "Mochi Neko";
+            case PetId::ShibaChan:  return "Shiba Mochi";
+            case PetId::GhostChan:  return "Boo Spirit";
         }
         return "Prism";
     }
     if (loc == PetLocale::ZhHant) {
         switch (p) {
-            case PetId::Prism: return "反重力拱";
-            case PetId::Ferro: return "流光靈珠";
-            case PetId::Mobius: return "莫比烏斯環";
-            case PetId::Gemini: return "雙子星芒";
+            case PetId::Prism:      return "反重力拱";
+            case PetId::Ferro:      return "流光靈珠";
+            case PetId::Mobius:     return "莫比烏斯環";
+            case PetId::Gemini:     return "雙子星芒";
+            case PetId::GeminiChan: return "Gemini娘";
+            case PetId::NekoChan:   return "星糖貓娘";
+            case PetId::ShibaChan:  return "柴犬糰子";
+            case PetId::GhostChan:  return "晴天幽靈";
         }
         return "反重力拱";
     }
     switch (p) {
-        case PetId::Prism: return "反重力拱";
-        case PetId::Ferro: return "流光灵珠";
-        case PetId::Mobius: return "莫比乌斯环";
-        case PetId::Gemini: return "双子星芒";
+        case PetId::Prism:      return "反重力拱";
+        case PetId::Ferro:      return "流光灵珠";
+        case PetId::Mobius:     return "莫比乌斯环";
+        case PetId::Gemini:     return "双子星芒";
+        case PetId::GeminiChan: return "Gemini娘";
+        case PetId::NekoChan:   return "星糖猫娘";
+        case PetId::ShibaChan:  return "柴犬团子";
+        case PetId::GhostChan:  return "晴天幽灵";
     }
     return "反重力拱";
 }
@@ -236,12 +277,29 @@ inline const char* power_mode_bubble(bool is_auto, PowerTier tier, PetLocale loc
     return (loc == PetLocale::ZhHant) ? "2D 像素省電" : "2D 像素省电";
 }
 
-inline PetId next_pet(PetId p) {
+inline bool is_dev_pet(PetId p) {
+    return p == PetId::GeminiChan || p == PetId::NekoChan || p == PetId::ShibaChan || p == PetId::GhostChan;
+}
+
+inline PetId next_pet(PetId p, bool dev_mode = true) {
+    if (!dev_mode) {
+        switch (p) {
+            case PetId::Prism:  return PetId::Gemini;
+            case PetId::Gemini: return PetId::Ferro;
+            case PetId::Ferro:  return PetId::Mobius;
+            case PetId::Mobius: return PetId::Prism;
+            default:            return PetId::Prism;
+        }
+    }
     switch (p) {
-        case PetId::Prism: return PetId::Gemini;
-        case PetId::Gemini: return PetId::Ferro;
-        case PetId::Ferro: return PetId::Mobius;
-        case PetId::Mobius: return PetId::Prism;
+        case PetId::Prism:      return PetId::Gemini;
+        case PetId::Gemini:     return PetId::Ferro;
+        case PetId::Ferro:      return PetId::Mobius;
+        case PetId::Mobius:     return PetId::GeminiChan;
+        case PetId::GeminiChan: return PetId::NekoChan;
+        case PetId::NekoChan:   return PetId::ShibaChan;
+        case PetId::ShibaChan:  return PetId::GhostChan;
+        case PetId::GhostChan:  return PetId::Prism;
     }
     return PetId::Prism;
 }
@@ -362,6 +420,7 @@ inline void step_spring(float& pos, float& vel, float target, float omega, float
 struct PetAppState {
     PetId pet = PetId::Prism;
     PetId rendered_pet = PetId::Prism;
+    bool dev_mode = false;
     bool switch_active = false;
     float switch_t = 1.0f;
     bool switch_swapped = true;
@@ -382,6 +441,7 @@ struct PetAppState {
 
     float growth_stage = 1.0f;
     AnglePreset angle_preset = AnglePreset::Paws;
+    bool gemini_view = false;
     bool auto_orbit = false;
     float target_rot_x = -1.16f;
     float target_rot_y = 0.44f;
@@ -583,7 +643,7 @@ struct PetAppState {
         state_changed_at = time;
 
         if (next == AgentState::Celebrate || next == AgentState::Idle || next == AgentState::Attention) {
-            if (!dragging_orbit) {
+            if (!dragging_orbit && !gemini_view && pet == PetId::Prism && power_tier != PowerTier::Battery) {
                 set_angle_preset(AnglePreset::Paws);
             }
         }
@@ -642,37 +702,61 @@ struct PetAppState {
         whip_vel_y += 1.6f;
         if (!show_bubble) return;
 
-        static const char* PRISM_ZH[3]  = {"四爪稳稳悬停 ✓", "Q弹糖霜果冻！", "双击回到会话"};
-        static const char* FERRO_ZH[3]  = {"流光共振中 ✨", "液态Q弹回弹！", "波纹同步完成"};
-        static const char* MOBIUS_ZH[3] = {"拓扑零损耗", "引力核已充能", "果冻轨道畅通"};
-        static const char* GEMINI_ZH[3] = {"双子星芒Q弹 ✨", "戳我一下会晃哦~", "双击直达状态会话"};
+        static const char* PRISM_ZH[3]      = {"四爪稳稳悬停 ✓", "Q弹糖霜果冻！", "双击回到会话"};
+        static const char* FERRO_ZH[3]      = {"流光共振中 ✨", "液态Q弹回弹！", "波纹同步完成"};
+        static const char* MOBIUS_ZH[3]     = {"拓扑零损耗", "引力核已充能", "果冻轨道畅通"};
+        static const char* GEMINI_ZH[3]     = {"双子星芒Q弹 ✨", "戳我一下会晃哦~", "双击直达状态会话"};
+        static const char* GEMINICHAN_ZH[3] = {"星芒充能中~ ✦", "呜哇~ 别揉双马尾啦", "你的想法超棒的！"};
+        static const char* NEKO_ZH[3]       = {"呼噜呼噜~ 🐾", "小鱼干准备好了吗？", "再摸一下耳朵~"};
+        static const char* SHIBA_ZH[3]      = {"汪！开心摇尾巴~", "肉垫软乎乎的！", "团子随时待命 🐕"};
+        static const char* GHOST_ZH[3]      = {"飘呀飘~ 👻", "灯笼亮着陪你呢", "皇冠要掉啦~"};
 
-        static const char* PRISM_TW[3]  = {"四爪穩穩懸停 ✓", "Q彈糖霜果凍！", "雙擊回到對話"};
-        static const char* FERRO_TW[3]  = {"流光共振中 ✨", "液態Q彈回彈！", "波紋同步完成"};
-        static const char* MOBIUS_TW[3] = {"拓撲零損耗", "引力核已充能", "果凍軌道暢通"};
-        static const char* GEMINI_TW[3] = {"雙子星芒Q彈 ✨", "戳我一下會晃喔~", "雙擊直達狀態對話"};
+        static const char* PRISM_TW[3]      = {"四爪穩穩懸停 ✓", "Q彈糖霜果凍！", "雙擊回到對話"};
+        static const char* FERRO_TW[3]      = {"流光共振中 ✨", "液態Q彈回彈！", "波紋同步完成"};
+        static const char* MOBIUS_TW[3]     = {"拓撲零損耗", "引力核已充能", "果凍軌道暢通"};
+        static const char* GEMINI_TW[3]     = {"雙子星芒Q彈 ✨", "戳我一下會晃喔~", "雙擊直達狀態對話"};
+        static const char* GEMINICHAN_TW[3] = {"星芒充能中~ ✦", "嗚哇~ 別揉雙馬尾啦", "你的想法超棒的！"};
+        static const char* NEKO_TW[3]       = {"呼嚕呼嚕~ 🐾", "小魚乾準備好了嗎？", "再摸一下耳朵~"};
+        static const char* SHIBA_TW[3]      = {"汪！開心搖尾巴~", "肉墊軟乎乎的！", "糰子隨時待命 🐕"};
+        static const char* GHOST_TW[3]      = {"飄呀飄~ 👻", "燈籠亮著陪你呢", "皇冠要掉啦~"};
 
-        static const char* PRISM_EN[3]  = {"Hovering steady ✓", "Bouncy gummy!", "Double-click to open"};
-        static const char* FERRO_EN[3]  = {"Aurora resonating ✨", "Bouncy gummy orb!", "Ripples synced"};
-        static const char* MOBIUS_EN[3] = {"Zero-loss loop", "Core charged", "Pulse orbit clear"};
-        static const char* GEMINI_EN[3] = {"Squishy Gemini Spark ✨", "Boing! Feels soft~", "Double-click to jump"};
+        static const char* PRISM_EN[3]      = {"Hovering steady ✓", "Bouncy gummy!", "Double-click to open"};
+        static const char* FERRO_EN[3]      = {"Aurora resonating ✨", "Bouncy gummy orb!", "Ripples synced"};
+        static const char* MOBIUS_EN[3]     = {"Zero-loss loop", "Core charged", "Pulse orbit clear"};
+        static const char* GEMINI_EN[3]     = {"Squishy Gemini Spark ✨", "Boing! Feels soft~", "Double-click to jump"};
+        static const char* GEMINICHAN_EN[3] = {"Starlight charged~ ✦", "Hey~ mind the twin-tails!", "Great idea!"};
+        static const char* NEKO_EN[3]       = {"Purr purr~ 🐾", "Got any fish treats?", "Scratch my ears more~"};
+        static const char* SHIBA_EN[3]      = {"Woof! Wagging happily~", "Squishy paw pads!", "Shiba ready to go 🐕"};
+        static const char* GHOST_EN[3]      = {"Floating by~ 👻", "Lantern lit for you", "Whoa, my crown!"};
 
         const char** arr = PRISM_ZH;
         if (locale == PetLocale::En) {
             if (pet == PetId::Prism) arr = PRISM_EN;
             else if (pet == PetId::Ferro) arr = FERRO_EN;
             else if (pet == PetId::Mobius) arr = MOBIUS_EN;
-            else arr = GEMINI_EN;
+            else if (pet == PetId::Gemini) arr = GEMINI_EN;
+            else if (pet == PetId::GeminiChan) arr = GEMINICHAN_EN;
+            else if (pet == PetId::NekoChan) arr = NEKO_EN;
+            else if (pet == PetId::ShibaChan) arr = SHIBA_EN;
+            else arr = GHOST_EN;
         } else if (locale == PetLocale::ZhHant) {
             if (pet == PetId::Prism) arr = PRISM_TW;
             else if (pet == PetId::Ferro) arr = FERRO_TW;
             else if (pet == PetId::Mobius) arr = MOBIUS_TW;
-            else arr = GEMINI_TW;
+            else if (pet == PetId::Gemini) arr = GEMINI_TW;
+            else if (pet == PetId::GeminiChan) arr = GEMINICHAN_TW;
+            else if (pet == PetId::NekoChan) arr = NEKO_TW;
+            else if (pet == PetId::ShibaChan) arr = SHIBA_TW;
+            else arr = GHOST_TW;
         } else {
             if (pet == PetId::Prism) arr = PRISM_ZH;
             else if (pet == PetId::Ferro) arr = FERRO_ZH;
             else if (pet == PetId::Mobius) arr = MOBIUS_ZH;
-            else arr = GEMINI_ZH;
+            else if (pet == PetId::Gemini) arr = GEMINI_ZH;
+            else if (pet == PetId::GeminiChan) arr = GEMINICHAN_ZH;
+            else if (pet == PetId::NekoChan) arr = NEKO_ZH;
+            else if (pet == PetId::ShibaChan) arr = SHIBA_ZH;
+            else arr = GHOST_ZH;
         }
         show_temp_bubble(arr[pat_counter % 3], 1.8f);
     }
@@ -1348,6 +1432,7 @@ struct PetAppState {
                 case PetId::Ferro: pet_id_f = 1.0f; break;
                 case PetId::Mobius: pet_id_f = 2.0f; break;
                 case PetId::Gemini: pet_id_f = 3.0f; break;
+                default: pet_id_f = 0.0f; break;
             }
             float state_id_f = 0.0f;
             switch (state) {
@@ -1458,7 +1543,7 @@ struct PetAppState {
             pet_u.p1[2] = 1.0f; pet_u.p1[3] = mobius_pulse_boost;
             pet_u.p2[0] = tint[0]; pet_u.p2[1] = tint[1]; pet_u.p2[2] = tint[2]; pet_u.p2[3] = tint_mix;
             pet_u.p3[0] = time; pet_u.p3[1] = pet_center_y; pet_u.p3[2] = aspect;
-        } else { // PetId::Gemini
+        } else if (draw_pet == PetId::Gemini) {
             float user_off_x = rot_x + 1.16f;
             float user_off_y = rot_y - 0.44f;
             float gaze_pitch = dragging_orbit ? 0.0f : (-gaze_y * 0.34f);
@@ -1491,6 +1576,122 @@ struct PetAppState {
             pet_u.p3[0] = time; pet_u.p3[1] = pet_center_y; pet_u.p3[2] = aspect;
         }
         return {draw_pet, false};
+    }
+
+    std::array<std::string, 4> custom_sprite_paths{};
+    bool custom_sprite_dirty = false;
+
+    void build_sprite_uniforms(float aspect, float pet_center_y, int cols, int rows, SpriteUniforms& u) const {
+        float pat_age = time - pat_time;
+        float tint[3]; float tint_mix = 0.0f;
+        state_tint(tint, tint_mix);
+        auto sw = pet_switch_visuals();
+
+        float col = 0.0f, row = 0.0f;
+        if (cols >= 4 && rows >= 2) {
+            if (pat_age >= 0.0f && pat_age < 1.15f) {
+                col = 1.0f; row = 0.0f;
+            } else {
+                switch (state) {
+                    case AgentState::Idle: {
+                        float bp = std::fmod(time, 3.8f);
+                        col = (bp > 3.64f) ? 1.0f : 0.0f;
+                        row = 0.0f;
+                        break;
+                    }
+                    case AgentState::Thinking:  col = 2.0f; row = 0.0f; break;
+                    case AgentState::Streaming: col = 3.0f; row = 0.0f; break;
+                    case AgentState::Attention: col = 0.0f; row = 1.0f; break;
+                    case AgentState::Celebrate: col = 1.0f; row = 1.0f; break;
+                    case AgentState::Error:     col = 2.0f; row = 1.0f; break;
+                    case AgentState::Sleep:     col = 3.0f; row = 1.0f; break;
+                }
+            }
+        }
+
+        float sx = 1.0f, sy = 1.0f, tilt = 0.0f, off_x = 0.0f, off_y = 0.0f, glow = 0.0f;
+        switch (state) {
+            case AgentState::Idle: {
+                float br = std::sin(time * 2.4f);
+                sy = 1.0f + 0.024f * br;
+                sx = 1.0f - 0.015f * br;
+                off_y = 0.014f * std::sin(time * 2.1f);
+                tilt = gaze_x * 0.08f;
+                break;
+            }
+            case AgentState::Thinking: {
+                float br = std::sin(time * 2.8f);
+                sy = 1.0f + 0.022f * br;
+                sx = 1.0f - 0.014f * br;
+                tilt = std::sin(time * 2.5f) * 0.095f + gaze_x * 0.04f;
+                off_y = 0.012f * std::sin(time * 2.5f);
+                glow = 0.22f;
+                break;
+            }
+            case AgentState::Streaming: {
+                float spd = clampf(smooth_tok_per_sec / 64.0f, 0.8f, 1.5f);
+                float bounce = std::fabs(std::sin(time * 7.2f * spd));
+                off_y = 0.042f * bounce;
+                sy = 0.96f + 0.072f * bounce;
+                sx = 1.04f - 0.048f * bounce;
+                tilt = std::sin(time * 7.2f * spd) * 0.055f;
+                glow = 0.55f;
+                break;
+            }
+            case AgentState::Attention: {
+                float w = std::max(0.0f, std::sin(time * 4.4f));
+                float hop = w * w;
+                off_y = 0.052f * hop;
+                sy = 0.97f + 0.065f * hop;
+                sx = 1.03f - 0.042f * hop;
+                tilt = std::sin(time * 4.4f) * 0.075f;
+                glow = 0.48f;
+                break;
+            }
+            case AgentState::Celebrate: {
+                float bounce = std::fabs(std::sin(time * 6.2f));
+                off_y = 0.082f * bounce;
+                sy = 0.94f + 0.115f * bounce;
+                sx = 1.06f - 0.075f * bounce;
+                tilt = std::sin(time * 6.2f) * 0.11f;
+                glow = 0.72f;
+                break;
+            }
+            case AgentState::Error: {
+                float burst = std::exp(-std::fmod(time, 2.2f) * 2.6f);
+                off_x = std::sin(time * 38.0f) * 0.020f * burst;
+                sy = 0.97f + 0.015f * std::sin(time * 3.0f);
+                sx = 1.02f - 0.010f * std::sin(time * 3.0f);
+                tilt = std::sin(time * 24.0f) * 0.04f * burst;
+                glow = 0.35f;
+                break;
+            }
+            case AgentState::Sleep: {
+                float br = std::sin(time * 1.15f);
+                sy = 1.0f + 0.032f * br;
+                sx = 1.0f - 0.020f * br;
+                off_y = -0.025f;
+                break;
+            }
+        }
+        if (pat_age >= 0.0f && pat_age < 0.75f) {
+            float jelly = std::sin(pat_age * 22.0f) * std::exp(-pat_age * 5.0f);
+            sy *= (1.0f + 0.14f * jelly);
+            sx *= (1.0f - 0.11f * jelly);
+            off_y += std::max(0.0f, std::sin(pat_age * 8.0f)) * std::exp(-pat_age * 4.0f) * 0.065f;
+            glow = std::max(glow, 0.50f * std::exp(-pat_age * 2.5f));
+        }
+
+        float sw_scale = switch_active ? std::max(0.15f, (1.0f - sw.ball_amt * 0.72f) * sw.pet_scale) : 1.0f;
+        float sw_alpha = switch_active ? clampf(1.0f - sw.ball_amt * 0.95f, 0.0f, 1.0f) : 1.0f;
+        sx *= sw_scale;
+        sy *= sw_scale;
+
+        u.s0[0] = time; u.s0[1] = aspect; u.s0[2] = pet_center_y; u.s0[3] = sw_alpha;
+        u.s1[0] = col;  u.s1[1] = row;    u.s1[2] = static_cast<float>(std::max(1, cols)); u.s1[3] = static_cast<float>(std::max(1, rows));
+        u.s2[0] = sx;   u.s2[1] = sy;     u.s2[2] = tilt; u.s2[3] = off_y;
+        u.s3[0] = off_x; u.s3[1] = 0.0f;  u.s3[2] = dark ? 1.0f : 0.0f; u.s3[3] = glow;
+        u.s4[0] = tint[0]; u.s4[1] = tint[1]; u.s4[2] = tint[2]; u.s4[3] = tint_mix;
     }
 };
 
@@ -1660,12 +1861,21 @@ inline bool apply_ipc_line(PetAppState& st, const std::string& line, PowerTier (
     auto cmd = json_extract_string(line, "cmd");
     if (!cmd) return true;
     if (*cmd == "quit") return false;
-    if (*cmd == "set_pet") {
+    if (*cmd == "set_dev_mode") {
+        if (auto en = json_extract_bool(line, "enabled")) {
+            st.dev_mode = *en;
+            if (!st.dev_mode && is_dev_pet(st.pet)) {
+                st.switch_to_pet(PetId::Prism, false);
+                st.show_temp_bubble(pet_display_name(PetId::Prism, st.locale), 1.4f);
+            }
+        }
+    } else if (*cmd == "set_pet") {
         if (auto p = json_extract_string(line, "pet")) {
-            if (auto next = parse_pet_id(*p)) {
-                if (st.pet != *next) {
-                    st.switch_to_pet(*next, false);
-                    st.show_temp_bubble(pet_display_name(*next, st.locale), 1.4f);
+            if (auto parsed = parse_pet_id(*p)) {
+                PetId next = (!st.dev_mode && is_dev_pet(*parsed)) ? PetId::Prism : *parsed;
+                if (st.pet != next) {
+                    st.switch_to_pet(next, false);
+                    st.show_temp_bubble(pet_display_name(next, st.locale), 1.4f);
                 }
             }
         }
@@ -1710,18 +1920,29 @@ inline bool apply_ipc_line(PetAppState& st, const std::string& line, PowerTier (
         }
     } else if (*cmd == "set_view") {
         if (auto g = json_extract_bool(line, "gemini")) {
-            AnglePreset target = *g ? AnglePreset::Gemini : AnglePreset::Paws;
-            bool lock_paws = (st.state == AgentState::Celebrate || st.state == AgentState::Idle || st.state == AgentState::Attention);
-            AnglePreset resolved = lock_paws ? AnglePreset::Paws : target;
-            if (resolved != st.angle_preset) {
-                st.set_angle_preset(resolved);
-                if (!is_persistent_bubble(st.state)) {
-                    st.show_temp_bubble(angle_bubble(resolved, st.locale), 1.6f);
+            st.gemini_view = *g;
+            if (st.pet == PetId::Prism && st.power_tier != PowerTier::Battery) {
+                AnglePreset resolved = *g ? AnglePreset::Gemini : AnglePreset::Paws;
+                if (resolved != st.angle_preset) {
+                    st.set_angle_preset(resolved);
+                    if (!is_persistent_bubble(st.state)) {
+                        st.show_temp_bubble(angle_bubble(resolved, st.locale), 1.6f);
+                    }
                 }
             }
         }
     } else if (*cmd == "set_dark") {
         if (auto d = json_extract_bool(line, "dark")) st.dark = *d;
+    } else if (*cmd == "set_custom_sprite") {
+        if (auto p_raw = json_extract_string(line, "pet")) {
+            if (auto p = parse_pet_id(*p_raw)) {
+                int idx = sprite_pet_index(*p);
+                if (idx >= 0) {
+                    st.custom_sprite_paths[idx] = json_extract_string(line, "path").value_or("");
+                    st.custom_sprite_dirty = true;
+                }
+            }
+        }
     } else if (*cmd == "pat") {
         float nx = static_cast<float>(json_extract_number(line, "nx").value_or(0.0));
         float ny = static_cast<float>(json_extract_number(line, "ny").value_or(0.0));

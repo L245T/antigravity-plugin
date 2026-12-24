@@ -39,7 +39,7 @@ This check never downloads or runs a new version automatically. Setup always ins
 
 After changing the scope, click **Apply access changes** to take effect. The old lease is revoked before restarting under the new scope. Choosing **Full desktop** does not bypass approvals — Antigravity's native tool-approval policies remain in force.
 
-In either mode, the bridge exposes only the vetted GUI tool set (in driver `0.77.0`: 17 tools for **Full desktop**, 14 tools for **Selected apps**), explicitly excluding direct shell execution, arbitrary scripting, filesystem tools, process termination, and browser-profile attachment. Still, operating apps through their GUI can modify files, accounts, or logged-in app state, and visible screen content may be sent to Antigravity's active model. These limits apply only to this driver and do not affect Antigravity's own terminal tools or other processes on your machine.
+In either mode, the bridge exposes only the vetted GUI tool set (in driver `0.85.0`: 17 tools for **Full desktop**, 14 tools for **Selected apps**), explicitly excluding direct shell execution, arbitrary scripting, filesystem tools, process termination, and browser-profile attachment. Still, operating apps through their GUI can modify files, accounts, or logged-in app state, and visible screen content may be sent to Antigravity's active model. These limits apply only to this driver and do not affect Antigravity's own terminal tools or other processes on your machine.
 
 ## Enabling, Disabling & State Transitions
 
@@ -67,7 +67,7 @@ Other MCP servers, conversation history, Antigravity/Gemini data, independent Cu
 
 ## macOS
 
-Setup downloads and verifies the official macOS universal binary (`arm64` Apple Silicon & `x64` Intel) `cua-driver-rs-0.77.0-darwin-universal-binary.tar.gz` and runs the MCP bridge in direct mode (`cua-driver mcp --direct`), with no separate `CuaDriver.app` or desktop extension required.
+Setup downloads and verifies the official macOS universal binary (`arm64` Apple Silicon & `x64` Intel) `cua-driver-rs-0.85.0-darwin-universal-binary.tar.gz` and runs the MCP bridge in direct mode (`cua-driver mcp --direct`), with no separate `CuaDriver.app` or desktop extension required.
 
 Before first use, grant Antigravity two permissions in **System Settings → Privacy & Security**:
 
@@ -92,10 +92,10 @@ Windows is covered by adapter, configuration, archive-layout, and PowerShell syn
 
 ## Installation, Privacy & Compatibility
 
-- **Pinned driver version**: **0.77.0**, strictly verified via official release SHA-256 digests. If both Computer Use and automatic plugin updates are enabled and an older managed driver is present, the helper upgrades it to the pinned version on startup while preserving your access scope.
+- **Pinned driver version**: **0.85.0**, strictly verified via official release SHA-256 digests. If both Computer Use and automatic plugin updates are enabled and an older managed driver is present, the helper upgrades it to the pinned version on startup while preserving your access scope.
 - **No remote install scripts**: The driver is a separate upstream MIT-licensed dependency and is not relicensed under this plugin's 0BSD license. This repository ships neither driver binaries nor private configs. SHA-256 pinning guarantees archive integrity; it is not Sigstore attestation.
 - **Telemetry disabled**: Every driver invocation launched by the plugin sets `CUA_DRIVER_RS_TELEMETRY_ENABLED=0` and `CUA_TELEMETRY_ENABLED=0`, without affecting any independent Cua installation on your machine.
-- **Local storage**: Stored under `computer-use/` in the plugin config directory (`~/Library/Application Support/antigravity-plugin/computer-use/` on macOS), containing `state.json`, `capabilities.json`, and `driver-0.77.0/`. These files may contain local app paths — do not commit or share them.
+- **Local storage**: Stored under `computer-use/` in the plugin config directory (`~/Library/Application Support/antigravity-plugin/computer-use/` on macOS), containing `state.json`, `capabilities.json`, and `driver-0.85.0/`. These files may contain local app paths — do not commit or share them.
 - **MCP & skill merging**: Safely merges `~/.gemini/config/mcp_config.json` and installs the bundled skill into `~/.gemini/config/skills/antigravity-plugin-computer-use/`. Unrelated MCP entries and user-edited skills are preserved. Setup aborts if it encounters invalid JSON, symlinks, naming collisions, or concurrent modifications.
 - **Native MCP refresh**: Uses a restricted native Antigravity state bridge to refresh only this plugin's server, falling back cleanly to manual refresh if the native Redux state layout changes.
 
@@ -110,4 +110,4 @@ Windows is covered by adapter, configuration, archive-layout, and PowerShell syn
 - [Google Antigravity MCP docs](https://antigravity.google/docs/mcp)
 - [Cua with Antigravity / Gemini guide](https://cua.ai/docs/cua-driver/guides/gemini)
 - [Cua permission model](https://cua.ai/docs/cua-driver/guides/permissions)
-- [Cua Driver 0.77.0 release](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.77.0)
+- [Cua Driver 0.85.0 release](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.85.0)

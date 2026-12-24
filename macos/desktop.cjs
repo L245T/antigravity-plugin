@@ -288,6 +288,30 @@ function createController({
       throw Error("Invalid battery power save preference.");
     return save({ batteryPowerSave: value });
   }
+  async function setThemePackEnabled(value) {
+    if (typeof value !== "boolean")
+      throw Error("Invalid theme pack preference.");
+    return save({ themePackEnabled: value });
+  }
+  async function setDevMode(value) {
+    if (typeof value !== "boolean")
+      throw Error("Invalid dev mode preference.");
+    const patch = { devMode: value };
+    if (value) patch.devModeUnlocked = true;
+    else if (
+      ["gemini_chan", "neko_chan", "shiba_chan", "ghost_chan"].includes(
+        state.desktopPet?.pet,
+      )
+    ) {
+      patch.desktopPet = { ...(state.desktopPet || {}), pet: "prism" };
+    }
+    return save(patch);
+  }
+  async function setDevModeUnlocked(value) {
+    if (typeof value !== "boolean")
+      throw Error("Invalid dev mode unlock preference.");
+    return save({ devModeUnlocked: value });
+  }
   async function setContextIndicatorOverride(value) {
     if (typeof value !== "boolean")
       throw Error("Invalid context indicator override preference.");
@@ -369,7 +393,7 @@ function createController({
     const isZhTw = /^zh[-_](?:hant|tw|hk|mo)\b/i.test(prefLang);
     const isZh = !isZhTw && /^zh\b/i.test(prefLang);
     const title = isZhTw
-      ? "Antigravity外掛等待重新開啟"
+      ? "Antigravity外掛程式等待重新開啟"
       : isZh
         ? "Antigravity插件等待重新打开"
         : "Antigravity plugin needs reopen";
@@ -412,6 +436,9 @@ function createController({
     setNativeWorkarounds,
     setNativeFunctionalWorkarounds,
     setBatteryPowerSave,
+    setThemePackEnabled,
+    setDevMode,
+    setDevModeUnlocked,
     setContextIndicatorOverride,
     setDesktopPet,
     setToggleShortcut,

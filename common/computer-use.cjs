@@ -34,10 +34,55 @@ function parse(text) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('invalidConfig');
   return data;
 }
+const LOCK_STALE_MS = 30000;
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code !== 'ESRCH';
+  }
+}
+async function acquireFileLock(lock) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const handle = await fs.open(lock, 'wx', 0o600);
+      try {
+        await handle.writeFile(JSON.stringify({pid: process.pid, at: Date.now()}));
+      } catch {}
+      return handle;
+    } catch (error) {
+      if (error.code !== 'EEXIST' || attempt === 2) throw error;
+      let stale;
+      try {
+        const stat = await fs.lstat(lock);
+        const ageMs = Date.now() - stat.mtimeMs;
+        const raw = await fs.readFile(lock, 'utf8').catch(() => '');
+        if (!raw.trim()) {
+          stale = ageMs > 5000;
+        } else {
+          const parsed = JSON.parse(raw);
+          const pidAlive = isPidAlive(parsed?.pid);
+          const tsAge = Number.isFinite(parsed?.at) ? Date.now() - parsed.at : ageMs;
+          stale = !pidAlive || tsAge > LOCK_STALE_MS;
+        }
+      } catch (inspectErr) {
+        if (inspectErr?.code === 'ENOENT') continue;
+        // Corrupted lock payload: break if older than 5s
+        const stat = await fs.lstat(lock).catch(() => null);
+        stale = !stat || Date.now() - stat.mtimeMs > 5000;
+      }
+      if (!stale) throw error;
+      await fs.rm(lock, {force: true}).catch(() => {});
+    }
+  }
+  throw Object.assign(Error('Lock busy.'), {code: 'EEXIST'});
+}
 async function atomic(file, text, previous) {
   await fs.mkdir(path.dirname(file), {recursive: true, mode: 0o700});
   const lock = file + '.agpa-lock';
-  const handle = await fs.open(lock, 'wx', 0o600);
+  const handle = await acquireFileLock(lock);
   const temporary = file + '.' + crypto.randomUUID() + '.tmp';
   try {
     if (previous !== undefined && await read(file) !== previous) throw Error('configChanged');
@@ -242,7 +287,7 @@ function createManager({platform = process.platform, home = os.homedir(), config
               if (generation !== jobGeneration) throw Error('setupCancelled');
             }
           });
-          await pruneStaleDrivers().catch(() => {});
+          await pruneStaleDriversInternal().catch(() => {});
           protocol = null;
         }
         if (action === 'setup') {
@@ -277,8 +322,7 @@ function createManager({platform = process.platform, home = os.homedir(), config
     if (!['install', 'setup', 'check', 'capture', 'verify', 'uninstall'].includes(action)) await job;
     return status();
   }
-  async function pruneStaleDrivers() {
-    if (operation) return [];
+  async function pruneStaleDriversInternal() {
     const active = await installed();
     if (!active) return [];
     const all = await release.driverDirectories(directory, platform);
@@ -289,6 +333,10 @@ function createManager({platform = process.platform, home = os.homedir(), config
       if (ok) removed.push(item.version);
     }
     return removed;
+  }
+  async function pruneStaleDrivers() {
+    if (operation) return [];
+    return pruneStaleDriversInternal();
   }
   async function alignInstalledDriver() {
     const current = await status();

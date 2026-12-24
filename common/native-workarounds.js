@@ -1,7 +1,7 @@
 /* Optional, reversible workarounds for known upstream Antigravity UI bugs. */
 (() => {
   "use strict";
-  const VERSION = "1.1.14";
+  const VERSION = "1.1.16";
   const initialEnabled = globalThis.__AGPA_NATIVE_WORKAROUNDS__ !== false;
   delete globalThis.__AGPA_NATIVE_WORKAROUNDS__;
   const initialFunctionalEnabled =
@@ -106,6 +106,13 @@
     [data-agpa-local-machine-hidden="true"],
     [data-agpa-local-subtitle-hidden="true"] {
       display: none !important;
+    }
+    /* Sidebar: prevent body-portaled overlay-scrollbar transparent track from stealing hover/clicks from sidebar rows and triggering 35Hz flicker */
+    body > [data-testid="overlay-scrollbar"]:not([data-dragging="true"]) {
+      pointer-events: none !important;
+    }
+    body > [data-testid="overlay-scrollbar"] > [data-testid="overlay-scrollbar-thumb"] {
+      pointer-events: auto !important;
     }
   `;
 
@@ -1975,6 +1982,31 @@
     dismissSnowButton();
   }
 
+  function hasNativeContextMenuHandler(el) {
+    let cur = el;
+    for (let depth = 0; depth < 4 && cur && cur !== document.body; depth++) {
+      if (
+        cur.hasAttribute?.("data-popup-open") ||
+        cur.hasAttribute?.("data-state") ||
+        cur.getAttribute?.("aria-haspopup") === "menu"
+      ) {
+        return true;
+      }
+      try {
+        for (const key of Object.keys(cur)) {
+          if (
+            key.startsWith("__reactProps$") &&
+            typeof cur[key]?.onContextMenu === "function"
+          ) {
+            return true;
+          }
+        }
+      } catch {}
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
   function handleContextMenu(event) {
     if (!enabled || destroyed) return;
     const target =
@@ -2005,11 +2037,25 @@
       return;
     }
 
+    // Let 2.43.0+ holiday hat / card handle its own native context menu ("Hide holiday hat")
+    if (
+      target.closest?.(
+        "[data-testid=holiday-hat-button],[data-testid=holiday-hat-card]",
+      )
+    ) {
+      return;
+    }
+
     // Right-click inside the top snow animation area (or 2.38+ snow ridge hit target)
     // above the composer reveals the localized "Hide snow" button instead of an English NSMenu.
+    // On 2.43.0+, holiday-snow-ridge-hit is wrapped by an official React ContextMenu
+    // ("Hide Seasonal Touches") — yield to it instead of blocking it.
     const snowRidgeHit = target.closest?.(
       "[data-testid=holiday-snow-ridge-hit]",
     );
+    if (snowRidgeHit && hasNativeContextMenuHandler(snowRidgeHit)) {
+      return;
+    }
     if (
       !snowRidgeHit &&
       (target.closest?.(
@@ -2095,6 +2141,67 @@
     }
   }
 
+  const OVERLAY_SCROLLBAR_SEL = '[data-testid="overlay-scrollbar"]';
+  const SIDEBAR_HOVER_SEL = '[data-sidebar-scroll-container],[role="navigation"]';
+  let suppressedSidebarLeaveEl = null;
+  let dispatchingSyntheticLeave = false;
+
+  function handleSidebarOverlayLeave(event) {
+    if (!enabled || destroyed || dispatchingSyntheticLeave) return;
+    const tgt = event.target?.nodeType === 1 ? event.target : null;
+    if (!tgt) return;
+    const rel =
+      event.relatedTarget?.nodeType === 1 ? event.relatedTarget : null;
+
+    if (
+      tgt.closest?.(SIDEBAR_HOVER_SEL) &&
+      rel?.closest?.(OVERLAY_SCROLLBAR_SEL)
+    ) {
+      const sc =
+        tgt.closest?.("[data-sidebar-scroll-container]") ||
+        tgt.closest?.('[role="navigation"]');
+      if (sc) suppressedSidebarLeaveEl = sc;
+      event.stopImmediatePropagation();
+      return;
+    }
+
+    if (
+      (event.type === "mouseout" || event.type === "pointerout") &&
+      suppressedSidebarLeaveEl &&
+      tgt.closest?.(OVERLAY_SCROLLBAR_SEL) &&
+      !rel?.closest?.(OVERLAY_SCROLLBAR_SEL) &&
+      !rel?.closest?.(SIDEBAR_HOVER_SEL)
+    ) {
+      const targetEl = suppressedSidebarLeaveEl;
+      suppressedSidebarLeaveEl = null;
+      if (targetEl.isConnected) {
+        dispatchingSyntheticLeave = true;
+        try {
+          targetEl.dispatchEvent(
+            new MouseEvent("mouseout", {
+              bubbles: true,
+              cancelable: true,
+              relatedTarget: rel,
+            }),
+          );
+          if (typeof PointerEvent === "function") {
+            targetEl.dispatchEvent(
+              new PointerEvent("pointerleave", {
+                bubbles: false,
+                cancelable: false,
+                relatedTarget: rel,
+              }),
+            );
+          }
+        } catch {
+          // Ignore synthetic event dispatch errors
+        } finally {
+          dispatchingSyntheticLeave = false;
+        }
+      }
+    }
+  }
+
   function setEnabled(next) {
     const flag = next !== false;
     if (flag === enabled) return;
@@ -2103,6 +2210,7 @@
       mountStyle();
       mountSnowObserver();
     } else {
+      suppressedSidebarLeaveEl = null;
       stopRecovery();
       clearSnowWorkaround({
         disconnectObserver: !powerSaveEnabled && !functionalEnabled,
@@ -2146,6 +2254,10 @@
   listen(document, "click", handleClick, true);
   listen(document, "keydown", handleKeyDown, true);
   listen(document, "contextmenu", handleContextMenu, true);
+  listen(document, "mouseout", handleSidebarOverlayLeave, true);
+  listen(document, "pointerout", handleSidebarOverlayLeave, true);
+  listen(document, "mouseleave", handleSidebarOverlayLeave, true);
+  listen(document, "pointerleave", handleSidebarOverlayLeave, true);
   listen(document, "visibilitychange", handleVisibilityChange, false);
   listen(window, "focus", handleWindowFocus, false);
   listen(window, "blur", handleWindowBlur, false);
@@ -2185,6 +2297,7 @@
       enabled = false;
       functionalEnabled = false;
       powerSaveEnabled = false;
+      suppressedSidebarLeaveEl = null;
       stopRecovery();
       restoreComposerQueueGuards();
       clearSnowWorkaround({ disconnectObserver: true });

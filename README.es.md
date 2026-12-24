@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-2.0.0-2563eb?style=flat-square" alt="Version 2.0.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-2.1.0-2563eb?style=flat-square" alt="Version 2.1.0" /></a>
   <a href="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml"><img src="https://github.com/L245T/antigravity-plugin/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-0BSD-16a34a?style=flat-square" alt="License 0BSD" /></a>
   <a href="NOTICE.md"><img src="https://img.shields.io/badge/unofficial-Google%20Antigravity-64748b?style=flat-square" alt="Unofficial" /></a>
@@ -161,7 +161,7 @@ Al desconectar el portátil de la corriente, si **Ajustes → Plugin → Ahorro 
 
 ### Uso del equipo, navegador externo, biblioteca y correcciones nativas
 
-- **Uso del equipo (Computer Use)**: descarga con un clic desde **Ajustes → Uso del equipo** la versión verificada por SHA-256 de Cua Driver `0.77.0`, permitiendo elegir entre «Todo el escritorio» o una lista blanca en «Aplicaciones seleccionadas». Consulta [docs/es/COMPUTER_USE.md](docs/es/COMPUTER_USE.md).
+- **Uso del equipo (Computer Use)**: descarga con un clic desde **Ajustes → Uso del equipo** la versión verificada por SHA-256 de Cua Driver `0.85.0`, permitiendo elegir entre «Todo el escritorio» o una lista blanca en «Aplicaciones seleccionadas». Consulta [docs/es/COMPUTER_USE.md](docs/es/COMPUTER_USE.md).
 - **Navegador externo**: soporta conexión directa mediante Chrome DevTools MCP y depuración remota (CDP), reutilizando tu navegador habitual con sus sesiones ya iniciadas. Consulta [docs/es/BROWSER_USE.md](docs/es/BROWSER_USE.md).
 - **Biblioteca local (Library)**: centraliza en la barra lateral los archivos generados y subidos en las conversaciones con vista previa local sin conexión para imágenes, PDF, documentos Office, Markdown, audio/vídeo y modelos 3D comunes. Consulta [docs/es/LIBRARY.md](docs/es/LIBRARY.md).
 - **Correcciones temporales de fallos nativos**: disponibles con interruptores reversibles en **Ajustes → Plugin → Compatibilidad y correcciones nativas** para mitigar la zona de arrastre sobre la barra superior de vista previa en macOS, menús contextuales sin localización, activación accidental de «Ocultar nieve» al pasar el ratón y aparición prematura de la barra de acciones cuando aún hay tareas en segundo plano. Siguen la regla de retirada de 3 versiones oficiales de observación y eliminación en la 4.ª. Consulta [docs/es/NATIVE_WORKAROUNDS.md](docs/es/NATIVE_WORKAROUNDS.md).
@@ -189,7 +189,7 @@ Al desconectar el portátil de la corriente, si **Ajustes → Plugin → Ahorro 
 | Windows 11 (x64 / ARM64) | [windows/README.es.md](windows/README.es.md) | Todos los scripts `.ps1`, lanzadores para ambas arquitecturas y la mascota nativa cuentan con firma de código de fuente abierta Certum; recopilando comentarios en equipos reales para funciones avanzadas de escritorio |
 | Linux (x86-64 / ARM64) | [linux/README.es.md](linux/README.es.md) | Funciones compartidas y mascota nativa en ambas arquitecturas listas y cubiertas por pruebas automatizadas y CI |
 
-> La versión estable actual es `v2.0.0`. Para ejecutar la batería completa de pruebas unitarias localmente: `node --test tests/*.test.cjs`.
+> La versión estable actual es `v2.1.0`. Para ejecutar la batería completa de pruebas unitarias localmente: `node --test tests/*.test.cjs`.
 
 ## Documentación
 

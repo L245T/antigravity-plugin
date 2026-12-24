@@ -11,11 +11,11 @@ const transcriptCache = new Map();
 const analyticsFileCache = new Map();
 const routedModelDbCache = new Map();
 const MAX_TRANSCRIPT_CACHE = 32;
-const MAX_ANALYTICS_CACHE = 400;
+const MAX_ANALYTICS_CACHE = 2000;
 const MAX_ROUTED_DB_CACHE = 64;
 const MAX_FULL_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
 const MAX_TRANSCRIPT_BYTES = 160 * 1024 * 1024;
-const MAX_CONV_DB_BYTES = 256 * 1024 * 1024;
+const MAX_CONV_DB_BYTES = 2 * 1024 * 1024 * 1024;
 const UUID_DIR_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function lruGet(map, key) {
@@ -39,10 +39,16 @@ function pruneCaches({ idle = false, aggressive = false } = {}) {
     transcriptCache.clear();
     routedModelDbCache.clear();
     analyticsFileCache.clear();
+    browserTailCache.clear();
+    consumedBrowserCalls.clear();
+    browserDirCache = { brainDir: '', scannedAt: 0, files: [] };
     return cacheStats();
   }
   if (idle) {
     routedModelDbCache.clear();
+    browserTailCache.clear();
+    browserDirCache = { brainDir: '', scannedAt: 0, files: [] };
+    pruneConsumedBrowserCalls(Date.now());
     while (transcriptCache.size > 4) {
       transcriptCache.delete(transcriptCache.keys().next().value);
     }
@@ -60,6 +66,10 @@ function pruneCaches({ idle = false, aggressive = false } = {}) {
   while (analyticsFileCache.size > MAX_ANALYTICS_CACHE) {
     analyticsFileCache.delete(analyticsFileCache.keys().next().value);
   }
+  while (browserTailCache.size > MAX_BROWSER_TAIL_CACHE) {
+    browserTailCache.delete(browserTailCache.keys().next().value);
+  }
+  pruneConsumedBrowserCalls(Date.now());
   return cacheStats();
 }
 
@@ -283,7 +293,10 @@ function getConversationDbStamp(dbPath) {
       const wal = fs.statSync(dbPath + '-wal');
       if (wal.isFile()) walPart = `:${wal.mtimeMs}:${wal.size}`;
     } catch {}
-    return `${stat.mtimeMs}:${stat.size}:${stat.ino}${walPart}`;
+    return {
+      stamp: `${stat.mtimeMs}:${stat.size}:${stat.ino}${walPart}`,
+      ino: Number(stat.ino),
+    };
   } catch {
     return null;
   }
@@ -292,34 +305,78 @@ function getConversationDbStamp(dbPath) {
 function readRoutedModelsForConversation(id, options = {}) {
   if (!DatabaseSync || !id || !UUID_DIR_RE.test(id)) return { stamp: '', map: null, stepMeta: null };
   const dbPath = path.join(getConversationsDir(options), `${id}.db`);
-  const stamp = getConversationDbStamp(dbPath);
-  if (!stamp) return { stamp: '', map: null, stepMeta: null };
+  const stampInfo = getConversationDbStamp(dbPath);
+  if (!stampInfo) return { stamp: '', map: null, stepMeta: null };
+  const { stamp, ino } = stampInfo;
   const limit = Number.isInteger(options.genMetaLimit) && options.genMetaLimit > 0 ? options.genMetaLimit : 0;
   const cacheKey = `${dbPath}#${limit}`;
   const cached = lruGet(routedModelDbCache, cacheKey);
   if (cached?.stamp === stamp) return { stamp, map: cached.map, stepMeta: cached.stepMeta };
 
-  const map = new Map();
-  const stepMeta = new Map();
+  let map = null;
+  let stepMeta = null;
+  let maxIdx = -1;
   let db = null;
   try {
     db = new DatabaseSync(dbPath, { readOnly: true });
-    const sql = limit > 0
-      ? 'SELECT data FROM gen_metadata ORDER BY idx DESC LIMIT ?'
-      : 'SELECT data FROM gen_metadata ORDER BY idx DESC';
-    const rows = limit > 0 ? db.prepare(sql).all(limit) : db.prepare(sql).all();
-    for (const row of rows) {
-      if (!row?.data) continue;
-      const decoded = decodeGenMetadataStepInfo(row.data);
-      if (!decoded) continue;
-      for (const stepIdx of decoded.steps) {
-        if (decoded.routedModel && !map.has(stepIdx)) map.set(stepIdx, decoded.routedModel);
-        if (!stepMeta.has(stepIdx)) {
-          stepMeta.set(stepIdx, {
-            routedModel: decoded.routedModel,
-            ttftMs: decoded.ttftMs,
-            streamingDurationMs: decoded.streamingDurationMs,
-          });
+    let didIncremental = false;
+    if (limit === 0 && cached && cached.ino === ino && Number.isInteger(cached.maxIdx) && cached.maxIdx >= 0) {
+      const newRows = db.prepare('SELECT idx, data FROM gen_metadata WHERE idx > ? ORDER BY idx DESC').all(cached.maxIdx);
+      if (newRows.length > 0) {
+        map = new Map(cached.map || []);
+        stepMeta = new Map(cached.stepMeta || []);
+        const seenSteps = new Set();
+        for (const row of newRows) {
+          if (!row?.data) continue;
+          const decoded = decodeGenMetadataStepInfo(row.data);
+          if (!decoded) continue;
+          for (const stepIdx of decoded.steps) {
+            if (seenSteps.has(stepIdx)) continue;
+            seenSteps.add(stepIdx);
+            if (decoded.routedModel) map.set(stepIdx, decoded.routedModel);
+            stepMeta.set(stepIdx, {
+              routedModel: decoded.routedModel,
+              ttftMs: decoded.ttftMs,
+              streamingDurationMs: decoded.streamingDurationMs,
+            });
+          }
+        }
+        maxIdx = Number.isInteger(newRows[0]?.idx) ? newRows[0].idx : cached.maxIdx;
+        didIncremental = true;
+      } else {
+        const latest = db.prepare('SELECT MAX(idx) AS maxIdx FROM gen_metadata').get();
+        const latestIdx = Number.isInteger(latest?.maxIdx) ? latest.maxIdx : -1;
+        if (latestIdx === cached.maxIdx) {
+          map = cached.map;
+          stepMeta = cached.stepMeta;
+          maxIdx = cached.maxIdx;
+          didIncremental = true;
+        }
+      }
+    }
+    if (!didIncremental) {
+      map = new Map();
+      stepMeta = new Map();
+      const sql = limit > 0
+        ? 'SELECT idx, data FROM gen_metadata ORDER BY idx DESC LIMIT ?'
+        : 'SELECT idx, data FROM gen_metadata ORDER BY idx DESC';
+      const rows = limit > 0 ? db.prepare(sql).all(limit) : db.prepare(sql).all();
+      if (rows.length > 0 && Number.isInteger(rows[0]?.idx)) {
+        maxIdx = rows[0].idx;
+      }
+      for (const row of rows) {
+        if (!row?.data) continue;
+        const decoded = decodeGenMetadataStepInfo(row.data);
+        if (!decoded) continue;
+        for (const stepIdx of decoded.steps) {
+          if (decoded.routedModel && !map.has(stepIdx)) map.set(stepIdx, decoded.routedModel);
+          if (!stepMeta.has(stepIdx)) {
+            stepMeta.set(stepIdx, {
+              routedModel: decoded.routedModel,
+              ttftMs: decoded.ttftMs,
+              streamingDurationMs: decoded.streamingDurationMs,
+            });
+          }
         }
       }
     }
@@ -332,9 +389,9 @@ function readRoutedModelsForConversation(id, options = {}) {
       } catch {}
     }
   }
-  const mapOut = map.size > 0 ? map : null;
-  const stepMetaOut = stepMeta.size > 0 ? stepMeta : null;
-  lruSet(routedModelDbCache, cacheKey, { stamp, map: mapOut, stepMeta: stepMetaOut }, MAX_ROUTED_DB_CACHE);
+  const mapOut = map && map.size > 0 ? map : null;
+  const stepMetaOut = stepMeta && stepMeta.size > 0 ? stepMeta : null;
+  lruSet(routedModelDbCache, cacheKey, { stamp, ino, maxIdx, map: mapOut, stepMeta: stepMetaOut }, MAX_ROUTED_DB_CACHE);
   return { stamp, map: mapOut, stepMeta: stepMetaOut };
 }
 
@@ -1149,7 +1206,10 @@ function readUsageAnalytics(options = {}) {
   } catch {
     /* Non-fatal: return whatever could be safely read. */
   }
+  return finalizeUsageAnalytics(sessions, allEvents, allErrors, projectsSet);
+}
 
+function finalizeUsageAnalytics(sessions, allEvents, allErrors, projectsSet) {
   allEvents.sort((a, b) => (b.at || '').localeCompare(a.at || ''));
   allErrors.sort((a, b) => (b.at || '').localeCompare(a.at || ''));
 
@@ -1235,6 +1295,549 @@ function readUsageAnalytics(options = {}) {
   };
 }
 
+async function readUsageAnalyticsAsync(options = {}) {
+  const brainDir = getBrainDir(options);
+  const projectMap = options.projectMap && typeof options.projectMap === 'object' ? options.projectMap : {};
+  const sessions = [];
+  const allEvents = [];
+  const allErrors = [];
+  const projectsSet = new Set();
+  const seenFiles = new Set();
+  const yieldLoop = () => new Promise((resolve) => setImmediate(resolve));
+
+  try {
+    let entries;
+    try {
+      entries = await fs.promises.readdir(brainDir, { withFileTypes: true });
+    } catch {
+      return { generatedAt: Date.now(), projects: [], sessions: [], recentEvents: [], recentErrors: [], modelHealth: {} };
+    }
+    let parsedUncached = 0;
+    for (const ent of entries) {
+      if (!ent.isDirectory() || !UUID_DIR_RE.test(ent.name)) continue;
+      const logsDir = path.join(brainDir, ent.name, '.system_generated', 'logs');
+      const compactFile = path.join(logsDir, 'transcript.jsonl');
+      const fullFile = path.join(logsDir, 'transcript_full.jsonl');
+      let fileToRead = null;
+      let stat = null;
+      for (const cand of [compactFile, fullFile]) {
+        try {
+          const s = await fs.promises.lstat(cand);
+          if (s.isFile() && !s.isSymbolicLink() && s.size <= MAX_TRANSCRIPT_BYTES) {
+            fileToRead = cand;
+            stat = s;
+            break;
+          }
+        } catch {}
+      }
+      if (!fileToRead || !stat) continue;
+      seenFiles.add(fileToRead);
+      const routedInfo = readRoutedModelsForConversation(ent.name, options);
+      const stamp = `${stat.mtimeMs}:${stat.size}:${stat.ino}|${routedInfo.stamp}`;
+      let summary = lruGet(analyticsFileCache, fileToRead);
+      if (!summary || summary.stamp !== stamp) {
+        let parsed = null;
+        try {
+          const content = await fs.promises.readFile(fileToRead, 'utf8');
+          parsed = parseTranscriptContent(content, {
+            routedByStep: routedInfo.map,
+            genMetaByStep: routedInfo.stepMeta,
+          });
+        } catch {
+          continue;
+        }
+        parsedUncached++;
+        if (parsedUncached % 2 === 0) await yieldLoop();
+        if (!parsed) continue;
+        let topModel = '';
+        let topModelTokens = -1;
+        for (const [mName, mStat] of Object.entries(parsed.models)) {
+          if (mStat.totalTokens > topModelTokens) {
+            topModelTokens = mStat.totalTokens;
+            topModel = mName;
+          }
+        }
+        summary = {
+          stamp,
+          id: ent.name,
+          projectHint: parsed.projectHint || '',
+          isSubagent: parsed.isSubagent,
+          firstAt: parsed.firstAt || new Date(stat.birthtimeMs || stat.mtimeMs).toISOString(),
+          lastAt: parsed.lastAt || new Date(stat.mtimeMs).toISOString(),
+          turns: parsed.turns,
+          steps: parsed.steps,
+          messages: parsed.messages,
+          inputTokens: parsed.totalInputTokens,
+          cacheReadTokens: parsed.totalCacheReadTokens,
+          outputTokens: parsed.totalOutputTokens,
+          totalTokens: parsed.totalTokens,
+          costUsd: parsed.estimatedCostUsd,
+          errorCount: parsed.errorCount,
+          topModel: topModel || parsed.latestModel || '',
+          models: parsed.models,
+          modelOutcomes: parsed.modelOutcomes || {},
+          daily: parsed.daily,
+          events: parsed.events.map((e) => ({ ...e, sessionId: ent.name })),
+          errors: parsed.errors.map((e) => ({ ...e, sessionId: ent.name })),
+        };
+        lruSet(analyticsFileCache, fileToRead, summary, MAX_ANALYTICS_CACHE);
+      }
+
+      const project = projectMap[ent.name] || summary.projectHint || '';
+      if (project) projectsSet.add(project);
+      sessions.push({
+        id: summary.id,
+        project,
+        isSubagent: summary.isSubagent,
+        firstAt: summary.firstAt,
+        lastAt: summary.lastAt,
+        turns: summary.turns,
+        steps: summary.steps,
+        messages: summary.messages,
+        inputTokens: summary.inputTokens,
+        cacheReadTokens: summary.cacheReadTokens,
+        outputTokens: summary.outputTokens,
+        totalTokens: summary.totalTokens,
+        costUsd: summary.costUsd,
+        errorCount: summary.errorCount,
+        topModel: summary.topModel,
+        models: summary.models,
+        modelOutcomes: summary.modelOutcomes || {},
+        daily: summary.daily,
+      });
+      for (const ev of summary.events) allEvents.push({ ...ev, project });
+      for (const er of summary.errors) allErrors.push({ ...er, project });
+    }
+    for (const key of analyticsFileCache.keys()) {
+      if (!seenFiles.has(key)) analyticsFileCache.delete(key);
+    }
+  } catch {
+    /* Non-fatal */
+  }
+  return finalizeUsageAnalytics(sessions, allEvents, allErrors, projectsSet);
+}
+
+const BROWSER_CALL_TAIL_BYTES = 262144;
+const BROWSER_CALL_SCAN_LIMIT = 24;
+const BROWSER_CALL_DEDUPE_TTL_MS = 60000;
+const BROWSER_DIR_CACHE_TTL_MS = 400;
+const MAX_BROWSER_TAIL_CACHE = 32;
+
+const consumedBrowserCalls = new Map();
+const browserTailCache = new Map();
+let browserDirCache = { brainDir: '', scannedAt: 0, files: [] };
+
+function clearConsumedBrowserCalls() {
+  consumedBrowserCalls.clear();
+}
+
+function pruneConsumedBrowserCalls(now) {
+  for (const [key, exp] of consumedBrowserCalls) {
+    if (exp <= now) consumedBrowserCalls.delete(key);
+  }
+}
+
+function unquoteJsonValue(raw) {
+  if (typeof raw !== 'string') return raw;
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+    (trimmed.startsWith('[') && trimmed.endsWith(']')) ||
+    trimmed === 'true' ||
+    trimmed === 'false' ||
+    trimmed === 'null' ||
+    /^-?\d+(?:\.\d+)?$/.test(trimmed)
+  ) {
+    try {
+      return JSON.parse(trimmed);
+    } catch {}
+  }
+  return trimmed;
+}
+
+function normalizeComparableValue(val, depth = 0) {
+  if (depth > 3) return val;
+  let cur = val;
+  if (typeof cur === 'string') {
+    const unq = unquoteJsonValue(cur);
+    if (unq !== cur) {
+      return normalizeComparableValue(unq, depth + 1);
+    }
+    return cur;
+  }
+  if (Array.isArray(cur)) {
+    return cur.map((item) => normalizeComparableValue(item, depth + 1));
+  }
+  if (cur && typeof cur === 'object') {
+    const out = {};
+    for (const k of Object.keys(cur).sort()) {
+      out[k] = normalizeComparableValue(cur[k], depth + 1);
+    }
+    return out;
+  }
+  return cur;
+}
+
+function stableComparableString(val) {
+  const norm = normalizeComparableValue(val);
+  if (typeof norm === 'string') return norm.slice(0, 120);
+  if (norm === null || norm === undefined) return '';
+  return JSON.stringify(norm);
+}
+
+function readTailUtf8(filePath, maxBytes = BROWSER_CALL_TAIL_BYTES) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const stat = fs.fstatSync(fd);
+    if (!stat.size) return '';
+    const size = Math.min(stat.size, maxBytes);
+    const start = Math.max(0, stat.size - size);
+    const buf = Buffer.allocUnsafe(size);
+    const bytesRead = fs.readSync(fd, buf, 0, size, start);
+    return buf.subarray(0, bytesRead).toString('utf8');
+  } catch {
+    return '';
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {}
+    }
+  }
+}
+
+async function readTailUtf8Async(filePath, maxBytes = BROWSER_CALL_TAIL_BYTES) {
+  let handle;
+  try {
+    handle = await fs.promises.open(filePath, 'r');
+    const stat = await handle.stat();
+    if (!stat.size) return '';
+    const size = Math.min(stat.size, maxBytes);
+    const start = Math.max(0, stat.size - size);
+    const buf = Buffer.allocUnsafe(size);
+    const { bytesRead } = await handle.read(buf, 0, size, start);
+    return buf.subarray(0, bytesRead).toString('utf8');
+  } catch {
+    return '';
+  } finally {
+    if (handle) {
+      try {
+        await handle.close();
+      } catch {}
+    }
+  }
+}
+
+function parseTailRecords(tail) {
+  if (!tail) return [];
+  const rawLines = tail.split(/\r?\n/);
+  const records = [];
+  for (let li = 0; li < rawLines.length; li++) {
+    const line = rawLines[li].trim();
+    if (!line || line[0] !== '{') continue;
+    try {
+      records.push(JSON.parse(line));
+    } catch {}
+  }
+  return records;
+}
+
+function getEffectiveArgKeys(incomingArgs) {
+  if (!incomingArgs || typeof incomingArgs !== 'object') return [];
+  return Object.keys(incomingArgs).filter(
+    (k) => incomingArgs[k] !== undefined && incomingArgs[k] !== null && incomingArgs[k] !== '',
+  );
+}
+
+function argsMatchScore(loggedArgsRaw, incomingArgs) {
+  const keys = getEffectiveArgKeys(incomingArgs);
+  if (!incomingArgs || typeof incomingArgs !== 'object') {
+    return 0;
+  }
+  const parsed = unquoteJsonValue(loggedArgsRaw);
+  const loggedObj =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed
+      : typeof parsed === 'string'
+        ? unquoteJsonValue(parsed)
+        : null;
+  if (!loggedObj || typeof loggedObj !== 'object' || Array.isArray(loggedObj)) {
+    return keys.length === 0 ? 100 : 0;
+  }
+  if (!keys.length) return 100;
+  let compared = 0;
+  let matched = 0;
+  for (const key of keys) {
+    if (!(key in loggedObj)) continue;
+    compared++;
+    const a = stableComparableString(incomingArgs[key]);
+    const b = stableComparableString(loggedObj[key]);
+    if (a === b) matched++;
+    else return -400;
+  }
+  if (compared > 0 && matched === compared) return 500;
+  return 0;
+}
+
+function matchCandidateRecords(candidate, records, { toolName, serverName, incomingArgs, maxAgeMs, now, dedupe }) {
+  if (!records.length) return null;
+  const hasIncomingArgs = getEffectiveArgKeys(incomingArgs).length > 0;
+  let genericAfter = 0;
+  for (let ri = records.length - 1; ri >= 0; ri--) {
+    const rec = records[ri];
+    if (!rec || typeof rec !== 'object') continue;
+    if (rec.type !== 'PLANNER_RESPONSE') {
+      if (rec.type === 'USER' || rec.type === 'USER_INPUT') break;
+      if (rec.type === 'GENERIC' || rec.type === 'TOOL_RESULT') genericAfter++;
+      continue;
+    }
+    const createdMs = Date.parse(rec.created_at || '');
+    const ageMs = Number.isFinite(createdMs)
+      ? Math.max(0, now - createdMs)
+      : Math.max(0, now - candidate.mtimeMs);
+    if (ageMs > maxAgeMs) break;
+
+    const toolCalls = Array.isArray(rec.tool_calls) ? rec.tool_calls : [];
+    if (!toolCalls.length) break;
+    const pending = genericAfter < toolCalls.length;
+    const stepStamp = rec.step ?? rec.created_at ?? `${candidate.mtimeMs}:${ri}`;
+    let matchedCall = null;
+    let bestCallArgScore = -Infinity;
+    for (let tci = 0; tci < toolCalls.length; tci++) {
+      const tc = toolCalls[tci];
+      if (!tc || typeof tc !== 'object') continue;
+      const tcName = String(tc.name || '').trim();
+      let isBrowserCall = false;
+      let loggedToolName = '';
+      let loggedArgs = null;
+      if (tcName === 'call_mcp_tool') {
+        const srv = String(unquoteJsonValue(tc.args?.ServerName) || '').trim();
+        loggedToolName = String(unquoteJsonValue(tc.args?.ToolName) || '').trim();
+        if (srv === serverName) {
+          isBrowserCall = true;
+          loggedArgs = tc.args?.Arguments;
+        }
+      } else if (toolName && tcName === toolName) {
+        isBrowserCall = true;
+        loggedToolName = tcName;
+        loggedArgs = tc.args;
+      }
+      if (!isBrowserCall) continue;
+      if (toolName && loggedToolName && loggedToolName !== toolName) continue;
+      const callUid = `${candidate.id}|${stepStamp}|${tci}|${loggedToolName}`;
+      if (dedupe && consumedBrowserCalls.has(callUid)) continue;
+      const aScore = argsMatchScore(loggedArgs, incomingArgs);
+      if (aScore > bestCallArgScore) {
+        bestCallArgScore = aScore;
+        matchedCall = { loggedToolName, argScore: aScore, callUid };
+      }
+    }
+    if (matchedCall && matchedCall.argScore >= 0) {
+      const exactArgsMatch = matchedCall.argScore >= 500;
+      // Completed calls (!pending) are ONLY accepted when arguments match strictly & explicitly;
+      // never match stale/no-arg completed calls just because they happened recently.
+      const acceptable = pending
+        ? !hasIncomingArgs || exactArgsMatch || matchedCall.argScore >= 0
+        : exactArgsMatch && hasIncomingArgs;
+      if (acceptable) {
+        const recencyScore = Math.max(0, 120 - ageMs / 1000);
+        const score = (pending ? 1000 : 0) + matchedCall.argScore + recencyScore;
+        return {
+          conversationId: candidate.id,
+          pending,
+          exactArgsMatch,
+          score,
+          ageMs,
+          callUid: matchedCall.callUid,
+        };
+      }
+    }
+    break;
+  }
+  return null;
+}
+
+function finalizeBrowserCallMatches(matches, { hasIncomingArgs, now, dedupe }) {
+  if (!matches.length) return null;
+  matches.sort((a, b) => b.score - a.score);
+  const top = matches[0];
+  const second = matches.length > 1 ? matches[1] : null;
+  const clearlyUnique =
+    !second ||
+    (top.pending &&
+      top.exactArgsMatch &&
+      !(second.pending && second.exactArgsMatch)) ||
+    top.score - second.score >= 350;
+  const strongMatch = top.exactArgsMatch || (top.pending && !hasIncomingArgs);
+  const authoritative = Boolean(clearlyUnique && strongMatch);
+  if (authoritative && dedupe && top.callUid) {
+    consumedBrowserCalls.set(top.callUid, now + BROWSER_CALL_DEDUPE_TTL_MS);
+  }
+  return {
+    conversationId: top.conversationId,
+    pending: top.pending,
+    exactArgsMatch: top.exactArgsMatch,
+    authoritative,
+    ambiguous: !clearlyUnique,
+    candidateCount: matches.length,
+    score: top.score,
+    ageMs: top.ageMs,
+  };
+}
+
+function findActiveBrowserCallConversation(toolParams = {}, options = {}) {
+  const toolName = String(toolParams?.name || '').trim();
+  const serverName = String(options.serverName || 'antigravity-plugin-browser').trim();
+  const maxAgeMs = Number.isFinite(options.maxAgeMs) ? options.maxAgeMs : 180000;
+  const now = Number.isFinite(options.now) ? options.now : Date.now();
+  const dedupe = options.dedupe !== false;
+  pruneConsumedBrowserCalls(now);
+  const brainDir = getBrainDir(options);
+  if (!brainDir || !fs.existsSync(brainDir)) return null;
+
+  let entries;
+  try {
+    entries = fs.readdirSync(brainDir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+
+  const recentFiles = [];
+  for (const ent of entries) {
+    if (!ent.isDirectory() || !UUID_DIR_RE.test(ent.name)) continue;
+    const logFile = path.join(brainDir, ent.name, '.system_generated', 'logs', 'transcript.jsonl');
+    let stat;
+    try {
+      stat = fs.statSync(logFile);
+    } catch {
+      continue;
+    }
+    if (!stat.isFile()) continue;
+    if (now - stat.mtimeMs > maxAgeMs) continue;
+    recentFiles.push({ id: ent.name, logFile, mtimeMs: stat.mtimeMs, size: stat.size });
+  }
+  if (!recentFiles.length) return null;
+  recentFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+  const matches = [];
+  const scanLimit = Math.min(recentFiles.length, BROWSER_CALL_SCAN_LIMIT);
+  for (let i = 0; i < scanLimit; i++) {
+    const candidate = recentFiles[i];
+    const stamp = `${candidate.mtimeMs}:${candidate.size}`;
+    let cached = browserTailCache.get(candidate.logFile);
+    let records;
+    if (cached && cached.stamp === stamp) {
+      records = cached.records;
+    } else {
+      const tail = readTailUtf8(candidate.logFile, BROWSER_CALL_TAIL_BYTES);
+      records = parseTailRecords(tail);
+      lruSet(browserTailCache, candidate.logFile, { stamp, records }, MAX_BROWSER_TAIL_CACHE);
+    }
+    const hit = matchCandidateRecords(candidate, records, {
+      toolName,
+      serverName,
+      incomingArgs: toolParams?.arguments,
+      maxAgeMs,
+      now,
+      dedupe,
+    });
+    if (hit) matches.push(hit);
+  }
+  return finalizeBrowserCallMatches(matches, {
+    hasIncomingArgs: getEffectiveArgKeys(toolParams?.arguments).length > 0,
+    now,
+    dedupe,
+  });
+}
+
+async function findActiveBrowserCallConversationAsync(toolParams = {}, options = {}) {
+  const toolName = String(toolParams?.name || '').trim();
+  const serverName = String(options.serverName || 'antigravity-plugin-browser').trim();
+  const maxAgeMs = Number.isFinite(options.maxAgeMs) ? options.maxAgeMs : 180000;
+  const now = Number.isFinite(options.now) ? options.now : Date.now();
+  const dedupe = options.dedupe !== false;
+  pruneConsumedBrowserCalls(now);
+  const brainDir = getBrainDir(options);
+  if (!brainDir) return null;
+
+  let recentFiles;
+  const useDirCache =
+    options.useCache !== false &&
+    browserDirCache.brainDir === brainDir &&
+    now - browserDirCache.scannedAt >= 0 &&
+    now - browserDirCache.scannedAt < BROWSER_DIR_CACHE_TTL_MS;
+  if (useDirCache) {
+    recentFiles = browserDirCache.files;
+  } else {
+    let entries;
+    try {
+      entries = await fs.promises.readdir(brainDir, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    const found = [];
+    await Promise.all(
+      entries
+        .filter((ent) => ent.isDirectory() && UUID_DIR_RE.test(ent.name))
+        .map(async (ent) => {
+          const logFile = path.join(brainDir, ent.name, '.system_generated', 'logs', 'transcript.jsonl');
+          try {
+            const stat = await fs.promises.stat(logFile);
+            if (!stat.isFile()) return;
+            if (now - stat.mtimeMs > maxAgeMs) return;
+            found.push({ id: ent.name, logFile, mtimeMs: stat.mtimeMs, size: stat.size });
+          } catch {}
+        }),
+    );
+    found.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    recentFiles = found;
+    browserDirCache = { brainDir, scannedAt: now, files: recentFiles };
+  }
+  if (!recentFiles.length) return null;
+
+  const scanTargets = recentFiles.slice(0, BROWSER_CALL_SCAN_LIMIT);
+  const matches = [];
+  await Promise.all(
+    scanTargets.map(async (candidate) => {
+      let stat;
+      try {
+        stat = await fs.promises.stat(candidate.logFile);
+        if (!stat.isFile()) return;
+      } catch {
+        return;
+      }
+      const freshCandidate = { ...candidate, mtimeMs: stat.mtimeMs, size: stat.size };
+      const stamp = `${freshCandidate.mtimeMs}:${freshCandidate.size}`;
+      const cached = browserTailCache.get(freshCandidate.logFile);
+      let records;
+      if (cached && cached.stamp === stamp) {
+        records = cached.records;
+      } else {
+        const tail = await readTailUtf8Async(freshCandidate.logFile, BROWSER_CALL_TAIL_BYTES);
+        records = parseTailRecords(tail);
+        lruSet(browserTailCache, freshCandidate.logFile, { stamp, records }, MAX_BROWSER_TAIL_CACHE);
+      }
+      const hit = matchCandidateRecords(freshCandidate, records, {
+        toolName,
+        serverName,
+        incomingArgs: toolParams?.arguments,
+        maxAgeMs,
+        now,
+        dedupe,
+      });
+      if (hit) matches.push(hit);
+    }),
+  );
+  return finalizeBrowserCallMatches(matches, {
+    hasIncomingArgs: getEffectiveArgKeys(toolParams?.arguments).length > 0,
+    now,
+    dedupe,
+  });
+}
+
 module.exports = {
   getBrainDir,
   getConversationsDir,
@@ -1245,7 +1848,11 @@ module.exports = {
   parseTranscriptContent,
   readTranscriptStats,
   readUsageAnalytics,
+  readUsageAnalyticsAsync,
   estimateCostUsd,
+  findActiveBrowserCallConversation,
+  findActiveBrowserCallConversationAsync,
+  clearConsumedBrowserCalls,
   pruneCaches,
   cacheStats,
 };

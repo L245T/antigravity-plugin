@@ -265,8 +265,9 @@ test("pet-bridge speaks NDJSON over stdin/stdout, blocks context_warn, handles a
   });
 
   assert.equal(bridge.status().running, true);
-  assert.equal(sentLines[0].cmd, "set_pet");
-  assert.equal(sentLines[0].pet, "ferro");
+  assert.deepEqual(sentLines[0], { cmd: "set_dev_mode", enabled: false });
+  assert.equal(sentLines[1].cmd, "set_pet");
+  assert.equal(sentLines[1].pet, "ferro");
   // powerMode=auto must NOT send set_power so OS native power monitor stays in control
   assert.equal(
     sentLines.some((c) => c.cmd === "set_power"),
@@ -1172,7 +1173,7 @@ test("createPetOrchestrator applies streaming hysteresis and forces Paws view on
   );
   assert.equal(res.state, "thinking");
 
-  // Waiting for confirmation (attention) forces Paws angle (geminiView: false)
+  // Standalone Gemini view stays reported through attention/celebrate/idle (REQ-029: Prism flips whenever standalone Gemini is active on AC)
   t += 600;
   res = orch.reconcile(
     [
@@ -1192,9 +1193,8 @@ test("createPetOrchestrator applies streaming hysteresis and forces Paws view on
     t,
   );
   assert.equal(res.state, "attention");
-  assert.equal(res.geminiView, false);
+  assert.equal(res.geminiView, true);
 
-  // Celebrate forces Paws angle (geminiView: false) even if host is on Gemini tab
   t += 600;
   res = orch.reconcile(
     [
@@ -1214,9 +1214,9 @@ test("createPetOrchestrator applies streaming hysteresis and forces Paws view on
     t,
   );
   assert.equal(res.state, "celebrate");
-  assert.equal(res.geminiView, false);
+  assert.equal(res.geminiView, true);
 
-  // Activating window returns to idle, which also keeps Paws angle (geminiView: false)
+  // Returning to Antigravity view reports geminiView: false
   t += 600;
   res = orch.reconcile(
     [
@@ -1226,7 +1226,7 @@ test("createPetOrchestrator applies streaming hysteresis and forces Paws view on
           conversationKey: "c1",
           hostFocused: true,
           isWorking: false,
-          isGeminiView: true,
+          isGeminiView: false,
           completedTurnCount: 2,
           lastTurnFinished: true,
           lastTurnStamp: "#2",
@@ -1990,4 +1990,377 @@ test("pet-release win32 extraction uses tar.exe first, falls back to PowerShell 
     "utf8",
   );
   assert.match(daemonSrc, /pet\.install_failed/);
+});
+
+test("pet-release supports per-platform version overrides, detects previous installations, and prunes obsolete versions on upgrade", async (t) => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "agpa-pet-upgrade-"));
+  t.after(() => fs.rm(tmpDir, { recursive: true, force: true }));
+
+  const newArchiveBytes = Buffer.from("linux-arm64-pet-2.0.1-archive");
+  const newHash = crypto
+    .createHash("sha256")
+    .update(newArchiveBytes)
+    .digest("hex");
+
+  const customAssets = {
+    ...petRelease.ASSETS,
+    "linux-arm64": [
+      "linux-arm64-binary.tar.gz",
+      newHash,
+      ["antigravity-pet-linux-arm64", "antigravity-pet-linux"],
+      "2.0.1",
+    ],
+  };
+
+  // Per-platform version: linux-arm64 uses pet-v2.0.1 while darwin-arm64 remains pinned to pet-v2.0.0
+  const linuxAsset = petRelease.assetFor("linux", "arm64", customAssets);
+  const macAsset = petRelease.assetFor("darwin", "arm64", customAssets);
+  assert.equal(linuxAsset.version, "2.0.1");
+  assert.ok(linuxAsset.url.includes("/pet-v2.0.1/linux-arm64-binary.tar.gz"));
+  assert.equal(macAsset.version, petRelease.VERSION);
+  assert.ok(macAsset.url.includes(`/pet-v${petRelease.VERSION}/darwin-universal-binary.tar.gz`));
+
+  // Fresh user has no previous installation
+  assert.equal(
+    await petRelease.hasPreviousInstallation(tmpDir, {
+      platform: "linux",
+      arch: "arm64",
+      assets: customAssets,
+    }),
+    false,
+  );
+
+  // Simulate two obsolete installations (1.9.0 older, 2.0.0 newer)
+  const oldestDir = path.join(petRelease.binRoot(tmpDir), "pet-1.9.0");
+  const oldDir = path.join(petRelease.binRoot(tmpDir), "pet-2.0.0");
+  await fs.mkdir(oldestDir, { recursive: true });
+  await fs.writeFile(
+    path.join(oldestDir, "antigravity-pet-linux-arm64"),
+    "#!/bin/sh\n",
+    { mode: 0o755 },
+  );
+  const pastTime = new Date(Date.now() - 120000);
+  await fs.utimes(oldestDir, pastTime, pastTime);
+  await fs.mkdir(oldDir, { recursive: true });
+  await fs.writeFile(
+    path.join(oldDir, "antigravity-pet-linux-arm64"),
+    "#!/bin/sh\n",
+    { mode: 0o755 },
+  );
+  await fs.writeFile(
+    path.join(oldDir, "receipt.json"),
+    JSON.stringify({ version: "2.0.0", sha256: petRelease.ASSETS["linux-arm64"][1] }),
+  );
+
+  // Under 2.0.1 manifest, installedBinary returns null (upgrade needed) while hasPreviousInstallation is true
+  assert.equal(
+    await petRelease.installedBinary(tmpDir, {
+      platform: "linux",
+      arch: "arm64",
+      assets: customAssets,
+    }),
+    null,
+  );
+  assert.equal(
+    await petRelease.hasPreviousInstallation(tmpDir, {
+      platform: "linux",
+      arch: "arm64",
+      assets: customAssets,
+    }),
+    true,
+  );
+
+  // Upgrading installs pet-2.0.1, keeps the most recent previous version (pet-2.0.0) for plugin rollback,
+  // and prunes older obsolete versions (pet-1.9.0).
+  const fetcher = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => String(newArchiveBytes.length) },
+    body: (async function* () {
+      yield newArchiveBytes;
+    })(),
+  });
+  const extract = async (_archive, destDir) => {
+    await fs.writeFile(
+      path.join(destDir, "antigravity-pet-linux-arm64"),
+      "#!/bin/sh\necho upgraded\n",
+      { mode: 0o755 },
+    );
+  };
+  const installed = await petRelease.install(tmpDir, {
+    platform: "linux",
+    arch: "arm64",
+    fetcher,
+    extract,
+    assets: customAssets,
+  });
+  assert.equal(installed.version, "2.0.1");
+  assert.equal(installed.sha256, newHash);
+  await assert.rejects(fs.stat(oldestDir), { code: "ENOENT" });
+  assert.ok((await fs.stat(oldDir)).isDirectory());
+  const verified = await petRelease.installedBinary(tmpDir, {
+    platform: "linux",
+    arch: "arm64",
+    assets: customAssets,
+  });
+  assert.ok(verified);
+  assert.equal(verified.version, "2.0.1");
+
+  // Guard: daemon silent auto-upgrade, background cancel/backoff, app-settings modal suppression, and Linux EGL_PLATFORM=x11
+  const [daemonSrc, settingsSrc, bridgeSrc, linuxMainSrc, buildScriptSrc] = await Promise.all([
+    fs.readFile(path.resolve(__dirname, "../common/daemon.cjs"), "utf8"),
+    fs.readFile(path.resolve(__dirname, "../common/app-settings.js"), "utf8"),
+    fs.readFile(path.resolve(__dirname, "../common/pet-bridge.cjs"), "utf8"),
+    fs.readFile(path.resolve(__dirname, "../native/pet/pet-linux/main.cpp"), "utf8"),
+    fs.readFile(path.resolve(__dirname, "../scripts/build-pet-all-local.sh"), "utf8"),
+  ]);
+  assert.match(daemonSrc, /hasPreviousInstallation/);
+  assert.match(daemonSrc, /pet\.auto_upgrade_started/);
+  assert.match(daemonSrc, /AUTO_UPGRADE_BACKOFF_MS/);
+  assert.match(daemonSrc, /new AbortController\(\)/);
+  assert.match(daemonSrc, /startBackgroundAutoUpgrade/);
+  assert.match(settingsSrc, /!petStatus\.autoUpgrading/);
+  assert.match(settingsSrc, /!petStatus\.hasPreviousInstallation/);
+  assert.match(bridgeSrc, /EGL_PLATFORM:\s*"x11"/);
+  assert.match(bridgeSrc, /incompatible_system_libs/);
+  assert.match(linuxMainSrc, /next_frame_deadline/);
+  assert.match(linuxMainSrc, /XRRGetMonitors/);
+  assert.doesNotMatch(linuxMainSrc, /sw\s*>=\s*3000/);
+  assert.match(linuxMainSrc, /eglGetProcAddress\("eglGetPlatformDisplay"\)/);
+  assert.match(linuxMainSrc, /_NET_WM_CM_S/);
+  assert.match(linuxMainSrc, /std::signal\(SIGTERM/);
+  assert.match(buildScriptSrc, /ubuntu:20\.04/);
+  assert.match(buildScriptSrc, /-static-libstdc\+\+/);
+});
+
+test("pet-release rolls back on failed same-version replacement, serializes concurrent installs, cleans stale temp dirs, and pet-bridge detects GLIBC mismatch", async (t) => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "agpa-pet-atomic-"));
+  t.after(() => fs.rm(tmpDir, { recursive: true, force: true }));
+
+  // 1. Atomic rollback when moving new payload over existing target fails
+  const existingDir = path.join(tmpDir, "pet-2.0.0");
+  const stagingDir = path.join(tmpDir, "staging");
+  await fs.mkdir(existingDir, { recursive: true });
+  await fs.mkdir(stagingDir, { recursive: true });
+  await fs.writeFile(path.join(existingDir, "marker.txt"), "old-good-version");
+  await fs.writeFile(path.join(stagingDir, "marker.txt"), "new-version");
+
+  let renameCalls = 0;
+  await assert.rejects(
+    petRelease.moveDirectoryWithRetry(stagingDir, existingDir, "linux", {
+      renameFn: async (src, dst) => {
+        renameCalls++;
+        if (src === stagingDir && dst === existingDir) {
+          const err = Error("simulated rename failure");
+          err.code = "EXDEV";
+          throw err;
+        }
+        return fs.rename(src, dst);
+      },
+    }),
+    /simulated rename failure/,
+  );
+  assert.ok(renameCalls >= 2);
+  // Original installation must still be intact after rollback!
+  assert.equal(
+    await fs.readFile(path.join(existingDir, "marker.txt"), "utf8"),
+    "old-good-version",
+  );
+
+  // 2. Stale .pet-install-* and .pet-backup-* directories are cleaned up
+  const root = petRelease.binRoot(tmpDir);
+  await fs.mkdir(root, { recursive: true });
+  const staleInstall = path.join(root, ".pet-install-deadbeef");
+  const staleBackup = path.join(root, ".pet-backup-1234");
+  const freshInstall = path.join(root, ".pet-install-fresh");
+  await fs.mkdir(staleInstall, { recursive: true });
+  await fs.mkdir(staleBackup, { recursive: true });
+  await fs.mkdir(freshInstall, { recursive: true });
+  const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  await fs.utimes(staleInstall, twoHoursAgo, twoHoursAgo);
+  await fs.utimes(staleBackup, twoHoursAgo, twoHoursAgo);
+
+  const cleaned = await petRelease.cleanupStaleTempDirs(tmpDir);
+  assert.equal(cleaned, 2);
+  await assert.rejects(fs.stat(staleInstall), { code: "ENOENT" });
+  await assert.rejects(fs.stat(staleBackup), { code: "ENOENT" });
+  assert.ok((await fs.stat(freshInstall)).isDirectory());
+
+  // 3. Concurrent install() calls are serialized safely without corrupting each other
+  const archiveBytes = Buffer.from("concurrent-archive-bytes");
+  const hash = crypto.createHash("sha256").update(archiveBytes).digest("hex");
+  const assets = {
+    ...petRelease.ASSETS,
+    "linux-x64": [
+      "linux-x64-binary.tar.gz",
+      hash,
+      ["antigravity-pet-linux-x64", "antigravity-pet-linux"],
+      "2.0.2",
+    ],
+  };
+  let activeExtract = 0;
+  let maxConcurrentExtract = 0;
+  const fetcher = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => String(archiveBytes.length) },
+    body: (async function* () {
+      yield archiveBytes;
+    })(),
+  });
+  const extract = async (_arch, dest) => {
+    activeExtract++;
+    maxConcurrentExtract = Math.max(maxConcurrentExtract, activeExtract);
+    await new Promise((r) => setTimeout(r, 25));
+    await fs.writeFile(path.join(dest, "antigravity-pet-linux-x64"), "#!/bin/sh\n", {
+      mode: 0o755,
+    });
+    activeExtract--;
+  };
+  const [r1, r2] = await Promise.all([
+    petRelease.install(tmpDir, { platform: "linux", arch: "x64", fetcher, extract, assets }),
+    petRelease.install(tmpDir, { platform: "linux", arch: "x64", fetcher, extract, assets }),
+  ]);
+  assert.equal(maxConcurrentExtract, 1);
+  assert.equal(r1.version, "2.0.2");
+  assert.equal(r2.version, "2.0.2");
+
+  // 4. pet-bridge immediately marks incompatible_system_libs fallback on GLIBC error without crash-looping
+  const fallbacks = [];
+  const exits = [];
+  const fakeBridge = petBridge.createPetBridge({
+    platform: "linux",
+    onFallback: (ev) => fallbacks.push(ev),
+    onExit: (ev) => exits.push(ev),
+    spawnImpl: () => {
+      const { EventEmitter } = require("node:events");
+      const proc = new EventEmitter();
+      proc.stdin = Object.assign(new EventEmitter(), { writable: true, write: () => true, end: () => {} });
+      proc.stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+      proc.stderr = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+      proc.exitCode = null;
+      setImmediate(() => {
+        proc.stderr.emit("data", "/path/antigravity-pet: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.34' not found\n");
+        proc.exitCode = 127;
+        proc.emit("exit", 127, null);
+      });
+      return proc;
+    },
+  });
+  await fakeBridge.start({ binaryPath: "/fake/pet" });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(fallbacks.length, 1);
+  assert.equal(fallbacks[0].reason, "incompatible_system_libs");
+  assert.equal(exits[0].expected, true);
+  assert.equal(fakeBridge.status().fallbackReason, "incompatible_system_libs");
+
+  // 5. pet-bridge serializes concurrent start() calls and ignores stale exit events from superseded processes
+  const { EventEmitter } = require("node:events");
+  const procs = [];
+  const bridge2Exits = [];
+  const bridge2 = petBridge.createPetBridge({
+    platform: "linux",
+    onExit: (ev) => bridge2Exits.push(ev),
+    spawnImpl: () => {
+      const p = new EventEmitter();
+      p.stdin = Object.assign(new EventEmitter(), { writable: true, write: () => true, end: () => {} });
+      p.stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+      p.stderr = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+      p.exitCode = null;
+      p.kill = () => {
+        p.killed = true;
+      };
+      procs.push(p);
+      return p;
+    },
+  });
+  await bridge2.start({ binaryPath: "/fake/pet-1" });
+  const firstProc = procs[0];
+  // Force-mark exitCode so stop() resolves, then simulate a delayed exit event from the superseded process
+  firstProc.exitCode = 0;
+  await bridge2.start({ binaryPath: "/fake/pet-2" });
+  assert.equal(procs.length, 2);
+  // Late crash event from firstProc must be ignored and never corrupt crashCount of active second proc
+  firstProc.emit("exit", 1, null);
+  assert.equal(bridge2Exits.length, 0);
+  assert.equal(bridge2.status().crashCount, 0);
+  assert.equal(bridge2.status().running, true);
+  procs[1].exitCode = 0;
+  await bridge2.stop();
+
+  // 6. Cross-platform hardening guards: Windows Go launcher env-passing, Windows D3D11 recoverable device loss, macOS low-power GPU & Info.plist
+  const [goMainSrc, winPetSrc, macViewSrc, macBuildSrc] = await Promise.all([
+    fs.readFile(path.resolve(__dirname, "../native/launcher-windows/main.go"), "utf8"),
+    fs.readFile(path.resolve(__dirname, "../native/pet/pet-windows/main.cpp"), "utf8"),
+    fs.readFile(path.resolve(__dirname, "../native/pet/pet-macos/PetView.swift"), "utf8"),
+    fs.readFile(path.resolve(__dirname, "../native/pet/pet-macos/build.sh"), "utf8"),
+  ]);
+  assert.match(goMainSrc, /\$env:AGPA_LNK_TARGET/);
+  assert.match(goMainSrc, /\$env:AGPA_OWNED_EXE/);
+  assert.doesNotMatch(winPetSrc, /d3d11_device_lost/);
+  assert.match(winPetSrc, /_exit\(exit_code\)/);
+  assert.match(macViewSrc, /isLowPower/);
+  assert.match(macBuildSrc, /NSSupportsAutomaticGraphicsSwitching/);
+});
+
+test("Q-version 2D anime sprite pets (REQ-019 / REQ-020) are wired across bridge, preferences, assets, and all 3 native backends", async () => {
+  const newPets = ["gemini_chan", "neko_chan", "shiba_chan", "ghost_chan"];
+  for (const id of newPets) {
+    assert.ok(appPrefs.PET_STYLES.includes(id), `app-preferences includes ${id}`);
+    assert.ok(petBridge.PET_STYLES.includes(id), `pet-bridge includes ${id}`);
+    const iconStat = await fs.stat(
+      path.resolve(__dirname, `../assets/icons/pet-${id}.png`),
+    );
+    assert.ok(iconStat.size > 500, `icon pet-${id}.png exists and non-empty`);
+    const atlasStat = await fs.stat(
+      path.resolve(__dirname, `../native/pet/pet-common/sprites/${id}_atlas.png`),
+    );
+    assert.ok(atlasStat.size > 10000, `atlas ${id}_atlas.png exists and non-empty`);
+  }
+
+  // Verify bridge passes --custom-sprites-dir and AGPET_CUSTOM_SPRITES_DIR
+  let capturedArgs = null;
+  let capturedEnv = null;
+  const fakeBridge = petBridge.createPetBridge({
+    spawnImpl: (_bin, args, opts) => {
+      capturedArgs = args;
+      capturedEnv = opts?.env || {};
+      const p = new EventEmitter();
+      p.stdin = Object.assign(new EventEmitter(), { writable: true, write: () => true, end: () => {} });
+      p.stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+      p.stderr = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+      p.exitCode = 0;
+      p.kill = () => {};
+      return p;
+    },
+  });
+  await fakeBridge.start({
+    binaryPath: "/fake/pet",
+    pet: "gemini_chan",
+    devMode: true,
+    customSpritesDir: "/tmp/agpa-custom-pets",
+  });
+  assert.ok(capturedArgs.includes("--pet"));
+  assert.ok(capturedArgs.includes("gemini_chan"));
+  assert.ok(capturedArgs.includes("--dev-mode"));
+  assert.ok(capturedArgs.includes("--custom-sprites-dir"));
+  assert.ok(capturedArgs.includes("/tmp/agpa-custom-pets"));
+  assert.equal(capturedEnv.AGPET_CUSTOM_SPRITES_DIR, "/tmp/agpa-custom-pets");
+  await fakeBridge.stop();
+
+  // Verify macOS, Windows, Linux native sources all implement 2D sprite rendering & all 4 new pets
+  const [commonState, macState, macView, winMain, linMain] = await Promise.all([
+    fs.readFile(path.resolve(__dirname, "../native/pet/pet-common/state.hpp"), "utf8"),
+    fs.readFile(path.resolve(__dirname, "../native/pet/pet-macos/State.swift"), "utf8"),
+    fs.readFile(path.resolve(__dirname, "../native/pet/pet-macos/PetView.swift"), "utf8"),
+    fs.readFile(path.resolve(__dirname, "../native/pet/pet-windows/main.cpp"), "utf8"),
+    fs.readFile(path.resolve(__dirname, "../native/pet/pet-linux/main.cpp"), "utf8"),
+  ]);
+  for (const id of newPets) {
+    assert.ok(commonState.includes(id), `state.hpp includes ${id}`);
+    assert.ok(macState.includes(id), `State.swift includes ${id}`);
+  }
+  assert.match(macView, /fs_sprite2d/);
+  assert.match(winMain, /ps_sprite2d/);
+  assert.match(linMain, /GLES_FS_SPRITE2D/);
 });
