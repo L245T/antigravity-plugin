@@ -133,7 +133,12 @@ test("REQ-029: only Prism switches angle on standalone Gemini view, and never on
         writes.push(JSON.parse(line.trim()));
         return true;
       };
-      p.stdin.end = () => {};
+      p.stdin.end = () => {
+        if (p.exitCode === null) {
+          p.exitCode = 0;
+          p.emit("exit", 0, null);
+        }
+      };
       p.kill = () => {
         p.killed = true;
         p.exitCode = 0;

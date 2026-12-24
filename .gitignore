@@ -74,6 +74,7 @@ models.json
 
 # Persistent plugin enable/disable choice.
 plugin.json
+!assets/themes/plugin.json
 
 # Private Library and sidebar preferences.
 library.json

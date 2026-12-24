@@ -111,7 +111,12 @@ test("pet-bridge enforces devMode via CLI flag, set_dev_mode IPC, and pet_change
         writes.push(JSON.parse(line.trim()));
         return true;
       };
-      proc.stdin.end = () => {};
+      proc.stdin.end = () => {
+        if (proc.exitCode === null) {
+          proc.exitCode = 0;
+          proc.emit("exit", 0, null);
+        }
+      };
       proc.kill = () => {
         proc.killed = true;
         proc.exitCode = 0;

@@ -2322,6 +2322,7 @@ test("Q-version 2D anime sprite pets (REQ-019 / REQ-020) are wired across bridge
   let capturedArgs = null;
   let capturedEnv = null;
   const fakeBridge = petBridge.createPetBridge({
+    platform: "darwin",
     spawnImpl: (_bin, args, opts) => {
       capturedArgs = args;
       capturedEnv = opts?.env || {};
