@@ -1,7 +1,7 @@
 /* Updates belong to the plugin, independently of Antigravity's updater. */
 (() => {
   "use strict";
-  const VERSION = "1.2.20";
+  const VERSION = "1.2.21";
   if (globalThis.__AGPluginUpdates?.version === VERSION) return;
   globalThis.__AGPluginUpdates?.destroy();
   const getI18n = () => globalThis.__AGPAI18n;
@@ -47,7 +47,7 @@
     busy: "Close project editors and finish Computer use setup before updating.",
     noRelease: "No stable release has been published in this repository yet.",
     unsupported:
-      "Automatic updates support Linux x86-64, macOS, and Windows x64.",
+      "Automatic updates support Linux, macOS, and Windows (x64 & ARM64).",
   };
   function setHidden(el, hidden) {
     if (!el) return;

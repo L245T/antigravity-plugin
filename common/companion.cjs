@@ -5,7 +5,8 @@ const net = require("node:net"),
   path = require("node:path"),
   crypto = require("node:crypto");
 const core = require("./companion-core.cjs"),
-  { getPaths } = require("./platform-paths.cjs");
+  { getPaths } = require("./platform-paths.cjs"),
+  externalBrowserRule = require("./external-browser-rule.cjs");
 const { read, parse, atomic } = require("./computer-use.cjs"),
   { BROWSERS } = require("./browser-setup.cjs");
 const official = require("./browser-engine.cjs");
@@ -494,6 +495,25 @@ async function createCompanion({
       args,
       env: serverEnv,
     };
+  }
+  async function syncExternalBrowserRouting() {
+    const enabled = Boolean(store.settings.browserEnabled);
+    const preferExternal =
+      enabled && store.settings.preferExternalBrowser !== false;
+    await externalBrowserRule
+      .sync({
+        enabled: preferExternal,
+        connectionMode: store.settings.connectionMode,
+        home,
+      })
+      .catch(() => {});
+    await externalBrowserRule
+      .syncSkill({
+        enabled,
+        connectionMode: store.settings.connectionMode,
+        home,
+      })
+      .catch(() => {});
   }
   async function register(enabled) {
     if (enabled && store.settings.connectionMode === "playwright") {
@@ -1258,6 +1278,7 @@ async function createCompanion({
         available: detected.available,
         defaultBrowser: detected.defaultBrowser,
         registered,
+        preferExternalBrowser: store.settings.preferExternalBrowser !== false,
         engineVersion: component?.version || null,
         engineAvailable: !!component,
         connected: !!(verified && endpoint),
@@ -1277,6 +1298,7 @@ async function createCompanion({
   }
   try {
     await register(store.settings.browserEnabled);
+    await syncExternalBrowserRouting();
   } catch (e) {
     error = publicError(e);
   }
@@ -1418,6 +1440,7 @@ async function createCompanion({
           "connectBrowser",
           "releaseBrowser",
           "setConnectionMode",
+          "setPreferExternalBrowser",
           "setPlaywrightToken",
           "openPlaywrightPage",
           "openPlaywrightStore",
@@ -1430,6 +1453,10 @@ async function createCompanion({
           await store.configure({ browserEnabled: false });
           reset();
           await register(false);
+          await syncExternalBrowserRouting();
+        } else if (action === "setPreferExternalBrowser") {
+          await store.configure({ preferExternalBrowser: Boolean(value) });
+          await syncExternalBrowserRouting();
         } else if (action === "releaseBrowser") {
           if (pendingRequests || connecting)
             throw Error("Browser operations are still running.");
@@ -1456,6 +1483,7 @@ async function createCompanion({
           reset();
           await store.configure({ connectionMode: value });
           if (store.settings.browserEnabled) await register(true);
+          await syncExternalBrowserRouting();
           if (value === "playwright") await inspect(true);
         } else if (action === "setPlaywrightToken") {
           if (typeof value !== "string")
@@ -1536,6 +1564,7 @@ async function createCompanion({
         } else if (action === "setupBrowser") {
           await register(true);
           await store.configure({ browserEnabled: true });
+          await syncExternalBrowserRouting();
           requested =
             store.settings.connectionMode === "debugger" &&
             platform !== "win32";

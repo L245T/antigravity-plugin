@@ -241,6 +241,7 @@ test("settings migration drops old Activity state and retains only browser choic
   const s = await createSettings(f.configDir);
   assert.deepEqual(s.settings, {
     browserEnabled: true,
+    preferExternalBrowser: true,
     selectedBrowser: "edge",
     connectionMode: "debugger",
     playwrightToken: "",

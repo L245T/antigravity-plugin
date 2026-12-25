@@ -1,7 +1,7 @@
 /* Local application appearance and startup preferences in native Settings. */
 (() => {
   "use strict";
-  const VERSION = "1.1.54";
+  const VERSION = "1.1.55";
   const DEV_PET_STYLES = new Set([
     "gemini_chan",
     "neko_chan",
@@ -278,7 +278,7 @@
       i18n.set(
         descEl,
         hasNativeLang
-          ? "Antigravity's native interface language is managed above; this setting controls plugin UI and translation helpers."
+          ? "Antigravity's native interface language is managed below under Appearance → Language; this setting controls plugin UI and translation helpers."
           : "Choose the display language for plugin controls, or follow your system language.",
       );
     }

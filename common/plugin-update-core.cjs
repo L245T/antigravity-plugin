@@ -16,8 +16,10 @@ function packageArch(platform) {
   return platform === "darwin" ? "universal" : "x64";
 }
 function isSupportedTarget(platform, arch) {
-  if (platform === "darwin") return arch === "arm64" || arch === "x64";
-  return ["linux", "win32"].includes(platform) && arch === "x64";
+  return (
+    ["linux", "win32", "darwin"].includes(platform) &&
+    (arch === "x64" || arch === "arm64")
+  );
 }
 const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
 function version(value) {

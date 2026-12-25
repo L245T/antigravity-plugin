@@ -1,7 +1,7 @@
 /* Browser choice and native consent; automation is provided by Chrome DevTools MCP. */
 (() => {
   "use strict";
-  const VERSION = "1.9.22";
+  const VERSION = "1.9.23";
   if (globalThis.__AGCompanion?.version === VERSION) return;
   globalThis.__AGCompanion?.destroy();
   const i18n = globalThis.__AGPAI18n,
@@ -689,20 +689,64 @@
           if (manual) content.push(manualBrowserSetup(b.debugUrl));
         }
       }
+      const preferExternal = b.preferExternalBrowser !== false;
+      const preferToggle = button(
+        preferExternal ? "Enabled" : "Disabled",
+        () => act("setPreferExternalBrowser", !preferExternal),
+        "agpa-comp-enable-switch",
+      );
+      preferToggle.setAttribute("role", "switch");
+      preferToggle.setAttribute("aria-checked", String(preferExternal));
+      preferToggle.setAttribute(
+        "aria-label",
+        i18n.t("Prefer external browser for Agent tasks"),
+      );
+      preferToggle.setAttribute("data-agpa-prefer-external-toggle", "");
+      preferToggle.append(
+        node(
+          "span",
+          { class: "agpa-comp-switch-track", "aria-hidden": "true" },
+          node("span", { class: "agpa-comp-switch-thumb" }),
+        ),
+      );
       content.push(
         node(
           "div",
-          { class: "agpa-comp-tip", "data-agpa-browser-tip": "" },
-          node("span", {
-            class: "agpa-comp-tip-badge",
-            text: "Tip",
-          }),
-          node("p", {
-            class: "agpa-comp-tip-text",
-            text: "Agents may still default to the built-in browser. To use your external browser and existing logins, specify “use my external browser” or “use my Chrome” in your prompt.",
-          }),
+          {
+            class: "agpa-comp-pref-row",
+            "data-agpa-prefer-external-row": "",
+          },
+          node(
+            "div",
+            { class: "agpa-comp-pref-copy" },
+            node("span", {
+              class: "agpa-comp-pref-title",
+              text: "Prefer external browser for Agent tasks",
+            }),
+            node("p", {
+              class: "agpa-comp-muted",
+              text: "Writes a global routing rule (~/.gemini/GEMINI.md) and skill so Agents call your external browser first instead of the built-in browser. Applies to new conversations.",
+            }),
+          ),
+          preferToggle,
         ),
       );
+      if (!preferExternal) {
+        content.push(
+          node(
+            "div",
+            { class: "agpa-comp-tip", "data-agpa-browser-tip": "" },
+            node("span", {
+              class: "agpa-comp-tip-badge",
+              text: "Tip",
+            }),
+            node("p", {
+              class: "agpa-comp-tip-text",
+              text: "Agents may still default to the built-in browser. To use your external browser and existing logins, specify “use my external browser” or “use my Chrome” in your prompt.",
+            }),
+          ),
+        );
+      }
     }
     if (!loaded)
       content.push(node("p", { class: "agpa-comp-muted", text: "Checking…" }));
@@ -742,6 +786,9 @@
  .agpa-comp-button:disabled{opacity:.5;cursor:default}
  .agpa-comp-button:focus-visible{outline:2px solid var(--primary,#2f75c3);outline-offset:2px}
  .agpa-comp-enable-row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+ .agpa-comp-pref-row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+ .agpa-comp-pref-copy{display:grid;gap:3px;flex:1;min-width:0}
+ .agpa-comp-pref-title{font-size:var(--agpa-row-title-size,14px);font-weight:var(--agpa-row-title-weight,400);color:var(--foreground,#0a0a0c)}
  .agpa-comp-enable-status{display:flex;align-items:center;gap:10px;font-size:var(--agpa-row-title-size,14px);font-weight:var(--agpa-row-title-weight,400);color:var(--foreground,#0a0a0c)}
  .agpa-comp-enable-status:before{content:'';width:8px;height:8px;background:var(--muted-foreground,#a1a1aa);border-radius:50%}
  .agpa-comp-enable-status[data-on=true]:before{background:#22c55e}

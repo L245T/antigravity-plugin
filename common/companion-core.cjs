@@ -167,6 +167,7 @@ async function createSettings(configDir) {
   } catch {}
   let settings = {
     browserEnabled: data?.browserEnabled === true,
+    preferExternalBrowser: data?.preferExternalBrowser !== false,
     selectedBrowser: require("./browser-setup.cjs").BROWSERS.some(
       (b) => b.id === data?.selectedBrowser,
     )
@@ -199,6 +200,7 @@ async function createSettings(configDir) {
         value.playwrightToken = normalizePlaywrightToken(value.playwrightToken);
       if (
         typeof value.browserEnabled !== "boolean" ||
+        typeof value.preferExternalBrowser !== "boolean" ||
         (value.selectedBrowser !== null &&
           !require("./browser-setup.cjs").BROWSERS.some(
             (b) => b.id === value.selectedBrowser,

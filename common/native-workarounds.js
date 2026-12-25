@@ -1,7 +1,7 @@
 /* Optional, reversible workarounds for known upstream Antigravity UI bugs. */
 (() => {
   "use strict";
-  const VERSION = "1.1.16";
+  const VERSION = "1.1.17";
   const initialEnabled = globalThis.__AGPA_NATIVE_WORKAROUNDS__ !== false;
   delete globalThis.__AGPA_NATIVE_WORKAROUNDS__;
   const initialFunctionalEnabled =
@@ -113,6 +113,38 @@
     }
     body > [data-testid="overlay-scrollbar"] > [data-testid="overlay-scrollbar-thumb"] {
       pointer-events: auto !important;
+    }
+    /* Chat nested scrollbars: flatten 3rd-level nested vertical scrollers inside an already-scrollable step/tool group so users never fight 3 stacked scrollbars */
+    [data-agpa-nested-scroll-flattened="true"] {
+      max-height: none !important;
+      overflow-y: visible !important;
+      mask-image: none !important;
+      -webkit-mask-image: none !important;
+    }
+    /* Keep 2nd-level nested scrollers visually quiet instead of stacking heavy scrollbars alongside the main chat scrollbar */
+    [data-agpa-nested-scroller="true"] {
+      scrollbar-width: thin !important;
+      scrollbar-color: transparent transparent !important;
+      overscroll-behavior-y: auto !important;
+    }
+    [data-agpa-nested-scroller="true"]:hover,
+    [data-agpa-nested-scroller="true"]:focus-within {
+      scrollbar-color: color-mix(in srgb, var(--foreground, #0a0a0c) 24%, transparent) transparent !important;
+    }
+    [data-agpa-nested-scroller="true"]::-webkit-scrollbar {
+      width: 5px !important;
+      height: 5px !important;
+    }
+    [data-agpa-nested-scroller="true"]::-webkit-scrollbar-track {
+      background: transparent !important;
+    }
+    [data-agpa-nested-scroller="true"]::-webkit-scrollbar-thumb {
+      background: transparent !important;
+      border-radius: 999px !important;
+    }
+    [data-agpa-nested-scroller="true"]:hover::-webkit-scrollbar-thumb,
+    [data-agpa-nested-scroller="true"]:focus-within::-webkit-scrollbar-thumb {
+      background: color-mix(in srgb, var(--foreground, #0a0a0c) 24%, transparent) !important;
     }
   `;
 
@@ -1971,6 +2003,9 @@
         scanComposerQueueGuards(target);
       }
     }
+    if (enabled && target) {
+      updateLockedNestedScroller(target);
+    }
     if (!enabled || !revealedSnowBtn) return;
     if (event.button === 2) return;
     if (
@@ -2098,10 +2133,195 @@
     styleEl = null;
   }
 
+  const CHAT_VIEWPORT_SEL = '[data-testid="autoscroll-viewport"]';
+  const NESTED_SCROLL_EXCLUDE_SEL =
+    '[role="dialog"],[role="menu"],[role="listbox"],[role="tooltip"],[data-testid="composer"],[data-agpa-context-ui],[data-agpa-usage-ui],[data-agpa-right-panel],[data-agpa-gemini],textarea,input,select,[contenteditable="true"]';
+  const NESTED_SCROLL_CANDIDATE_SEL =
+    '[style*="overflow"],[style*="max-height"],[class*="overflow-y-auto"],[class*="overflow-auto"],[class*="overflow-y-scroll"],[class*="max-h-"],pre,[data-testid*="scroll"],[data-testid*="terminal"],[data-testid*="command"],[data-testid*="output"],[data-agpa-nested-scroller],[data-agpa-nested-scroll-flattened]';
+  const NESTED_SCROLLER_ATTR = "data-agpa-nested-scroller";
+  const FLATTENED_SCROLLER_ATTR = "data-agpa-nested-scroll-flattened";
+  const MAIN_SCROLL_LOCK_MS = 350;
+  let nestedScrollScanTimer = null;
+  let lastMainWheelAt = 0;
+  let lockedNestedScroller = null;
+
+  function isExcludedFromNestedScroll(el) {
+    if (!el || el.nodeType !== 1) return true;
+    return Boolean(
+      el.matches?.(NESTED_SCROLL_EXCLUDE_SEL) ||
+        el.closest?.(NESTED_SCROLL_EXCLUDE_SEL),
+    );
+  }
+
+  function isVerticallyScrollableNested(el) {
+    if (!el || el.nodeType !== 1 || isExcludedFromNestedScroll(el))
+      return false;
+    if (el.getAttribute?.(FLATTENED_SCROLLER_ATTR) === "true") return false;
+    let oy;
+    try {
+      oy = globalThis.getComputedStyle?.(el)?.overflowY || "";
+    } catch {
+      oy = el.style?.overflowY || "";
+    }
+    if (oy !== "auto" && oy !== "scroll" && oy !== "overlay") return false;
+    return (
+      (Number(el.clientHeight) || 0) >= 32 &&
+      (Number(el.scrollHeight) || 0) > (Number(el.clientHeight) || 0) + 4
+    );
+  }
+
+  function findScrollableAncestorInViewport(el, viewport) {
+    let cur = el?.parentElement || null;
+    while (cur && cur !== viewport && cur !== document.body) {
+      if (isVerticallyScrollableNested(cur)) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function findNearestNestedScroller(target, viewport) {
+    let cur = target?.nodeType === 1 ? target : target?.parentElement || null;
+    while (cur && cur !== viewport && cur !== document.body) {
+      if (isExcludedFromNestedScroll(cur)) return null;
+      if (isVerticallyScrollableNested(cur)) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function updateLockedNestedScroller(target) {
+    const viewport = target?.closest?.(CHAT_VIEWPORT_SEL) || null;
+    if (!viewport || isExcludedFromNestedScroll(target)) {
+      lockedNestedScroller = null;
+      return;
+    }
+    lockedNestedScroller = findNearestNestedScroller(target, viewport);
+  }
+
+  function scanNestedChatScrollbars() {
+    if (!enabled || destroyed || !document.body) return 0;
+    const viewport = document.querySelector?.(CHAT_VIEWPORT_SEL);
+    if (!viewport || typeof viewport.querySelectorAll !== "function") return 0;
+    const candidates = Array.from(
+      viewport.querySelectorAll(NESTED_SCROLL_CANDIDATE_SEL),
+    );
+    let flattened = 0;
+    for (const el of candidates) {
+      if (!el || el === viewport || isExcludedFromNestedScroll(el)) continue;
+      const wasFlattened = el.getAttribute?.(FLATTENED_SCROLLER_ATTR) === "true";
+      const scrollableAncestor = findScrollableAncestorInViewport(el, viewport);
+      if (scrollableAncestor) {
+        if (wasFlattened || isVerticallyScrollableNested(el)) {
+          if (!wasFlattened) el.setAttribute(FLATTENED_SCROLLER_ATTR, "true");
+          if (el.hasAttribute(NESTED_SCROLLER_ATTR))
+            el.removeAttribute(NESTED_SCROLLER_ATTR);
+          if (scrollableAncestor.getAttribute(NESTED_SCROLLER_ATTR) !== "true")
+            scrollableAncestor.setAttribute(NESTED_SCROLLER_ATTR, "true");
+          flattened++;
+        }
+        continue;
+      }
+      if (wasFlattened) {
+        el.removeAttribute(FLATTENED_SCROLLER_ATTR);
+      }
+      if (isVerticallyScrollableNested(el)) {
+        if (el.getAttribute(NESTED_SCROLLER_ATTR) !== "true")
+          el.setAttribute(NESTED_SCROLLER_ATTR, "true");
+      } else if (el.hasAttribute(NESTED_SCROLLER_ATTR)) {
+        el.removeAttribute(NESTED_SCROLLER_ATTR);
+      }
+    }
+    return flattened;
+  }
+
+  function scheduleNestedScrollScan() {
+    if (!enabled || destroyed || nestedScrollScanTimer) return;
+    nestedScrollScanTimer = setTimeout(() => {
+      nestedScrollScanTimer = null;
+      scanNestedChatScrollbars();
+    }, 120);
+  }
+
+  function clearNestedScrollWorkaround() {
+    if (nestedScrollScanTimer) {
+      clearTimeout(nestedScrollScanTimer);
+      nestedScrollScanTimer = null;
+    }
+    lastMainWheelAt = 0;
+    lockedNestedScroller = null;
+    for (const el of document.querySelectorAll?.(
+      `[${FLATTENED_SCROLLER_ATTR}],[${NESTED_SCROLLER_ATTR}]`,
+    ) || []) {
+      el.removeAttribute(FLATTENED_SCROLLER_ATTR);
+      el.removeAttribute(NESTED_SCROLLER_ATTR);
+    }
+  }
+
+  function normalizeWheelDeltaY(event, viewport) {
+    const raw = Number(event.deltaY) || 0;
+    if (event.deltaMode === 1) return raw * 16;
+    if (event.deltaMode === 2)
+      return raw * Math.max(200, Number(viewport?.clientHeight) || 400);
+    return raw;
+  }
+
+  function handleNestedWheel(event) {
+    if (!enabled || destroyed || event.defaultPrevented) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+      return;
+    const dy = Number(event.deltaY) || 0;
+    const dx = Number(event.deltaX) || 0;
+    if (!dy || Math.abs(dx) > Math.abs(dy)) return;
+    const target =
+      event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
+    if (!target || isExcludedFromNestedScroll(target)) return;
+    const viewport = target.closest?.(CHAT_VIEWPORT_SEL);
+    if (!viewport) return;
+
+    const now = Date.now();
+    const nested = findNearestNestedScroller(target, viewport);
+    if (!nested) {
+      lastMainWheelAt = now;
+      return;
+    }
+
+    const mainLocked =
+      now - lastMainWheelAt < MAIN_SCROLL_LOCK_MS &&
+      lockedNestedScroller !== nested;
+    if (mainLocked) {
+      const step = normalizeWheelDeltaY(event, viewport);
+      const maxTop = Math.max(
+        0,
+        (Number(viewport.scrollHeight) || 0) -
+          (Number(viewport.clientHeight) || 0),
+      );
+      if (maxTop > 0) {
+        event.preventDefault();
+        viewport.scrollTop = Math.min(
+          maxTop,
+          Math.max(0, (Number(viewport.scrollTop) || 0) + step),
+        );
+        lastMainWheelAt = now;
+      }
+      return;
+    }
+
+    const atTop = (Number(nested.scrollTop) || 0) <= 0;
+    const atBottom =
+      (Number(nested.scrollTop) || 0) + (Number(nested.clientHeight) || 0) >=
+      (Number(nested.scrollHeight) || 0) - 1;
+    if ((dy < 0 && atTop) || (dy > 0 && atBottom)) {
+      lastMainWheelAt = now;
+    }
+  }
+
   function mountSnowObserver() {
     if (!document.body) return;
     scanSnowButtons();
-    if (enabled) scanLocalLocationLabels();
+    if (enabled) {
+      scanLocalLocationLabels();
+      scanNestedChatScrollbars();
+    }
     if (snowObserver || typeof MutationObserver !== "function") return;
     snowObserver = new MutationObserver((records) => {
       const hasNonEditorChange = records.some((r) => {
@@ -2124,8 +2344,16 @@
             records,
             "[data-testid=conversation-row-sidebar],[data-testid=project-header],[role=navigation],aside,nav",
           ) !== false);
+      const affectsChatViewport =
+        enabled &&
+        (!affects ||
+          affects(
+            records,
+            "[data-testid=autoscroll-viewport],[data-testid=conversation-view]",
+          ) !== false);
       if (affectsSnowOrComposer) scheduleSnowScan();
       if (affectsSidebar) scheduleLocalLocationScan();
+      if (affectsChatViewport) scheduleNestedScrollScan();
     });
     snowObserver.observe(document.body, {
       subtree: true,
@@ -2209,6 +2437,7 @@
     if (enabled) {
       mountStyle();
       mountSnowObserver();
+      scanNestedChatScrollbars();
     } else {
       suppressedSidebarLeaveEl = null;
       stopRecovery();
@@ -2216,6 +2445,7 @@
         disconnectObserver: !powerSaveEnabled && !functionalEnabled,
       });
       clearLocalLocationWorkaround();
+      clearNestedScrollWorkaround();
       unmountStyle();
     }
   }
@@ -2262,6 +2492,10 @@
   listen(window, "focus", handleWindowFocus, false);
   listen(window, "blur", handleWindowBlur, false);
   listen(window, "wheel", handleUserScroll, { capture: true, passive: true });
+  listen(document, "wheel", handleNestedWheel, {
+    capture: true,
+    passive: false,
+  });
   listen(window, "touchstart", handleUserScroll, { capture: true, passive: true });
 
   setPowerSaveEnabled(initialPowerSaveEnabled);
@@ -2277,6 +2511,7 @@
     recoverScroll,
     scanComposerQueueGuards,
     scanLocalLocationLabels,
+    scanNestedChatScrollbars,
     status() {
       return {
         version: VERSION,
@@ -2302,6 +2537,7 @@
       restoreComposerQueueGuards();
       clearSnowWorkaround({ disconnectObserver: true });
       clearLocalLocationWorkaround();
+      clearNestedScrollWorkaround();
       uninstallSnowPowerSaver({ resumeNative: true });
       syncGlobalPowerSaveState();
       batteryCleanup?.();

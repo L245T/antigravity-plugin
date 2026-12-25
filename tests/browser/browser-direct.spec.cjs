@@ -17,6 +17,7 @@ async function setup(page, enabled = false) {
     globalThis.fake = {
       browser: {
         enabled: false,
+        preferExternalBrowser: true,
         connectionMode: "debugger",
         registered: false,
         selectedBrowser: "brave",
@@ -71,6 +72,9 @@ async function setup(page, enabled = false) {
         globalThis.fake.browser.connectionMode = p.value;
         globalThis.fake.browser.connected = false;
       }
+      if (p.action === "setPreferExternalBrowser") {
+        globalThis.fake.browser.preferExternalBrowser = Boolean(p.value);
+      }
       if (p.action === "setPlaywrightToken") {
         const clean = String(p.value || "")
           .replace(/^PLAYWRIGHT_MCP_EXTENSION_TOKEN=/i, "")
@@ -108,7 +112,10 @@ test("disabled shows only the switch; enabling shows browser choice and native c
   page,
 }) => {
   await setup(page);
-  const toggle = page.getByRole("switch", { name: "External browser" });
+  const toggle = page.getByRole("switch", {
+    name: "External browser",
+    exact: true,
+  });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(page.locator("button")).toHaveCount(1);
   await toggle.click();
@@ -191,7 +198,7 @@ test("reopening a recreated settings dialog restores controls even when connecti
     window.dispatchEvent(new Event("agpa:settings-page"));
   });
   await expect(
-    page.getByRole("switch", { name: "External browser" }),
+    page.getByRole("switch", { name: "External browser", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("combobox")).toContainText("Brave");
   await page.evaluate(() => {
@@ -349,4 +356,25 @@ test("Playwright MCP Bridge mode switches cleanly, preserves in-progress token i
     "data-agpa-browser-connection",
     "permission",
   );
+});
+
+test("Prefer external browser toggle updates preference and only shows fallback prompt tip when disabled", async ({
+  page,
+}) => {
+  await setup(page, true);
+  const preferToggle = page.locator("[data-agpa-prefer-external-toggle]");
+  await expect(preferToggle).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("[data-agpa-browser-tip]")).toHaveCount(0);
+
+  await preferToggle.click();
+  expect(await page.evaluate(() => globalThis.requests.at(-1))).toMatchObject({
+    action: "setPreferExternalBrowser",
+    value: false,
+  });
+  await expect(preferToggle).toHaveAttribute("aria-checked", "false");
+  await expect(page.locator("[data-agpa-browser-tip]")).toBeVisible();
+
+  await preferToggle.click();
+  await expect(preferToggle).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("[data-agpa-browser-tip]")).toHaveCount(0);
 });

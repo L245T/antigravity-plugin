@@ -549,6 +549,7 @@
       "Allow Antigravity to capture the desktop and window contents.": "Allow Antigravity to capture the desktop and window contents.",
       "No stable release has been published in this repository yet.": "No stable release has been published in this repository yet.",
       "Automatic updates support Linux x86-64, macOS, and Windows x64.": "Automatic updates support Linux x86-64, macOS, and Windows x64.",
+      "Automatic updates support Linux, macOS, and Windows (x64 & ARM64).": "Automatic updates support Linux, macOS, and Windows (x64 & ARM64).",
       "Preload Gemini silently on startup": "Preload Gemini silently on startup",
       "Warm up Gemini in the background when Antigravity starts so switching is instant.": "Warm up Gemini in the background when Antigravity starts so switching is instant.",
       "View Usage": "View Usage",
@@ -952,7 +953,10 @@
       "This update requires a full restart after installation. Once installed, choose Quit from the Antigravity menu and reopen Antigravity from your applications menu, or use the automatic restart button.": "This update requires a full restart after installation. Once installed, choose Quit from the Antigravity menu and reopen Antigravity from your applications menu, or use the automatic restart button.",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or press Cmd+Q to quit completely and reopen Antigravity (Customized) from Spotlight or ~/Applications.": "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or press Cmd+Q to quit completely and reopen Antigravity (Customized) from Spotlight or ~/Applications.",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or completely close Antigravity (including the system tray icon) and reopen Antigravity (customized) from the Start menu or Desktop.": "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or completely close Antigravity (including the system tray icon) and reopen Antigravity (customized) from the Start menu or Desktop.",
-      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu."
+      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.",
+      "Prefer external browser for Agent tasks": "Prefer external browser for Agent tasks",
+      "Writes a global routing rule (~/.gemini/GEMINI.md) and skill so Agents call your external browser first instead of the built-in browser. Applies to new conversations.": "Writes a global routing rule (~/.gemini/GEMINI.md) and skill so Agents call your external browser first instead of the built-in browser. Applies to new conversations.",
+      "Antigravity's native interface language is managed below under Appearance → Language; this setting controls plugin UI and translation helpers.": "Antigravity's native interface language is managed below under Appearance → Language; this setting controls plugin UI and translation helpers."
     },
     "icons": {
       "folder": "Folder",
@@ -1555,6 +1559,7 @@
       "Allow Antigravity to capture the desktop and window contents.": "Consente ad Antigravity di acquisire il desktop e il contenuto delle finestre.",
       "No stable release has been published in this repository yet.": "Non è ancora stata pubblicata alcuna versione stabile in questo repository.",
       "Automatic updates support Linux x86-64, macOS, and Windows x64.": "Gli aggiornamenti automatici supportano Linux x86-64, macOS e Windows x64.",
+      "Automatic updates support Linux, macOS, and Windows (x64 & ARM64).": "Gli aggiornamenti automatici supportano Linux, macOS e Windows (x64 e ARM64).",
       "Preload Gemini silently on startup": "Precarica Gemini in background all'avvio",
       "Warm up Gemini in the background when Antigravity starts so switching is instant.": "Prepara Gemini in background all'avvio di Antigravity per passare istantaneamente.",
       "View Usage": "Visualizza utilizzo",
@@ -1958,7 +1963,10 @@
       "This update requires a full restart after installation. Once installed, choose Quit from the Antigravity menu and reopen Antigravity from your applications menu, or use the automatic restart button.": "Questo aggiornamento richiede un riavvio completo dopo l'installazione. Usa il pulsante di riavvio automatico oppure scegli Esci dal menu Antigravity e riapri Antigravity dal menu delle applicazioni.",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or press Cmd+Q to quit completely and reopen Antigravity (Customized) from Spotlight or ~/Applications.": "Questo aggiornamento richiede un riavvio completo. Fai clic su «Chiudi e riavvia Antigravity» qui sotto, oppure premi Cmd+Q per uscire completamente e riapri Antigravity (Customized) da Spotlight o ~/Applications.",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or completely close Antigravity (including the system tray icon) and reopen Antigravity (customized) from the Start menu or Desktop.": "Questo aggiornamento richiede un riavvio completo. Fai clic su «Chiudi e riavvia Antigravity» qui sotto, oppure chiudi completamente Antigravity (inclusa l'icona nella barra di sistema) e riapri Antigravity (customized) dal menu Start o dal Desktop.",
-      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "Questo aggiornamento richiede un riavvio completo. Fai clic su «Chiudi e riavvia Antigravity» qui sotto, oppure scegli Esci dal menu Antigravity e riapri Antigravity dal menu delle applicazioni."
+      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "Questo aggiornamento richiede un riavvio completo. Fai clic su «Chiudi e riavvia Antigravity» qui sotto, oppure scegli Esci dal menu Antigravity e riapri Antigravity dal menu delle applicazioni.",
+      "Prefer external browser for Agent tasks": "Preferisci il browser esterno per gli agenti",
+      "Writes a global routing rule (~/.gemini/GEMINI.md) and skill so Agents call your external browser first instead of the built-in browser. Applies to new conversations.": "Scrive una regola globale (~/.gemini/GEMINI.md) e uno skill affinché gli agenti usino prima il browser esterno invece di quello integrato. Si applica alle nuove conversazioni.",
+      "Antigravity's native interface language is managed below under Appearance → Language; this setting controls plugin UI and translation helpers.": "La lingua nativa di Antigravity è gestita sotto in Aspetto → Lingua; questa impostazione controlla l'interfaccia del plugin e la traduzione."
     },
     "icons": {
       "folder": "Cartella",
@@ -2561,6 +2569,7 @@
       "Allow Antigravity to capture the desktop and window contents.": "Erlaubt Antigravity, den Desktop und Fensterinhalte aufzunehmen.",
       "No stable release has been published in this repository yet.": "In diesem Repository wurde noch keine stabile Version veröffentlicht.",
       "Automatic updates support Linux x86-64, macOS, and Windows x64.": "Automatische Updates unterstützen Linux x86-64, macOS und Windows x64.",
+      "Automatic updates support Linux, macOS, and Windows (x64 & ARM64).": "Automatische Updates unterstützen Linux, macOS und Windows (x64 & ARM64).",
       "Preload Gemini silently on startup": "Gemini beim Start im Hintergrund vorladen",
       "Warm up Gemini in the background when Antigravity starts so switching is instant.": "Lädt Gemini beim Start von Antigravity im Hintergrund vor, sodass der Wechsel sofort erfolgt.",
       "View Usage": "Nutzung anzeigen",
@@ -2964,7 +2973,10 @@
       "This update requires a full restart after installation. Once installed, choose Quit from the Antigravity menu and reopen Antigravity from your applications menu, or use the automatic restart button.": "Dieses Update erfordert nach der Installation einen vollständigen Neustart. Nutzen Sie den automatischen Neustart oder wählen Sie Beenden im Antigravity-Menü und öffnen Sie Antigravity über das Anwendungsmenü neu.",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or press Cmd+Q to quit completely and reopen Antigravity (Customized) from Spotlight or ~/Applications.": "Dieses Update erfordert einen vollständigen Neustart. Klicken Sie unten auf „Antigravity schließen & neu starten“ oder drücken Sie Cmd+Q und öffnen Sie Antigravity (Customized) über Spotlight oder ~/Applications neu.",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or completely close Antigravity (including the system tray icon) and reopen Antigravity (customized) from the Start menu or Desktop.": "Dieses Update erfordert einen vollständigen Neustart. Klicken Sie unten auf „Antigravity schließen & neu starten“ oder schließen Sie Antigravity vollständig (inkl. Infobereich) und öffnen Sie Antigravity (customized) über Startmenü oder Desktop neu.",
-      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "Dieses Update erfordert einen vollständigen Neustart. Klicken Sie unten auf „Antigravity schließen & neu starten“ oder wählen Sie Beenden im Antigravity-Menü und öffnen Sie Antigravity über das Anwendungsmenü neu."
+      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "Dieses Update erfordert einen vollständigen Neustart. Klicken Sie unten auf „Antigravity schließen & neu starten“ oder wählen Sie Beenden im Antigravity-Menü und öffnen Sie Antigravity über das Anwendungsmenü neu.",
+      "Prefer external browser for Agent tasks": "Externen Browser für Agenten bevorzugen",
+      "Writes a global routing rule (~/.gemini/GEMINI.md) and skill so Agents call your external browser first instead of the built-in browser. Applies to new conversations.": "Schreibt eine globale Regel (~/.gemini/GEMINI.md) und einen Skill, sodass Agenten standardmäßig deinen externen Browser statt des integrierten Browsers nutzen. Gilt für neue Unterhaltungen.",
+      "Antigravity's native interface language is managed below under Appearance → Language; this setting controls plugin UI and translation helpers.": "Die native Sprache von Antigravity wird unten unter Erscheinungsbild → Sprache verwaltet; diese Einstellung steuert Plugin-UI und Übersetzungshilfen."
     },
     "icons": {
       "folder": "Ordner",
@@ -3567,6 +3579,7 @@
       "Allow Antigravity to capture the desktop and window contents.": "Permite que Antigravity capture el escritorio y el contenido de las ventanas.",
       "No stable release has been published in this repository yet.": "Aún no se ha publicado ninguna versión estable en este repositorio.",
       "Automatic updates support Linux x86-64, macOS, and Windows x64.": "Las actualizaciones automáticas admiten Linux x86-64, macOS y Windows x64.",
+      "Automatic updates support Linux, macOS, and Windows (x64 & ARM64).": "Las actualizaciones automáticas admiten Linux, macOS y Windows (x64 y ARM64).",
       "Preload Gemini silently on startup": "Precargar Gemini en segundo plano al iniciar",
       "Warm up Gemini in the background when Antigravity starts so switching is instant.": "Prepara Gemini en segundo plano al abrir Antigravity para cambiar al instante.",
       "View Usage": "Ver uso",
@@ -3970,7 +3983,10 @@
       "This update requires a full restart after installation. Once installed, choose Quit from the Antigravity menu and reopen Antigravity from your applications menu, or use the automatic restart button.": "Esta actualización requiere un reinicio completo tras instalarse. Usa el botón de reinicio automático o selecciona Salir en el menú de Antigravity y vuelve a abrir Antigravity desde el menú de aplicaciones.",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or press Cmd+Q to quit completely and reopen Antigravity (Customized) from Spotlight or ~/Applications.": "Esta actualización requiere un reinicio completo. Haz clic en «Cerrar y reiniciar Antigravity» abajo, o pulsa Cmd+Q para salir por completo y vuelve a abrir Antigravity (Customized) desde Spotlight o ~/Applications.",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or completely close Antigravity (including the system tray icon) and reopen Antigravity (customized) from the Start menu or Desktop.": "Esta actualización requiere un reinicio completo. Haz clic en «Cerrar y reiniciar Antigravity» abajo, o cierra completamente Antigravity (incluido el icono de la bandeja) y vuelve a abrir Antigravity (customized) desde Inicio o el Escritorio.",
-      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "Esta actualización requiere un reinicio completo. Haz clic en «Cerrar y reiniciar Antigravity» abajo, o selecciona Salir en el menú de Antigravity y vuelve a abrir Antigravity desde el menú de aplicaciones."
+      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "Esta actualización requiere un reinicio completo. Haz clic en «Cerrar y reiniciar Antigravity» abajo, o selecciona Salir en el menú de Antigravity y vuelve a abrir Antigravity desde el menú de aplicaciones.",
+      "Prefer external browser for Agent tasks": "Priorizar el navegador externo para los agentes",
+      "Writes a global routing rule (~/.gemini/GEMINI.md) and skill so Agents call your external browser first instead of the built-in browser. Applies to new conversations.": "Escribe una regla global (~/.gemini/GEMINI.md) y un skill para que los agentes usen tu navegador externo en primer lugar en vez del integrado. Se aplica a las nuevas conversaciones.",
+      "Antigravity's native interface language is managed below under Appearance → Language; this setting controls plugin UI and translation helpers.": "El idioma nativo de Antigravity se gestiona abajo en Apariencia → Idioma; este ajuste controla la interfaz del complemento y la traducción."
     },
     "icons": {
       "folder": "Carpeta",
@@ -4573,6 +4589,7 @@
       "Allow Antigravity to capture the desktop and window contents.": "Autorise Antigravity à capturer le bureau et le contenu des fenêtres.",
       "No stable release has been published in this repository yet.": "Aucune version stable n'a encore été publiée dans ce dépôt.",
       "Automatic updates support Linux x86-64, macOS, and Windows x64.": "Les mises à jour automatiques prennent en charge Linux x86-64, macOS et Windows x64.",
+      "Automatic updates support Linux, macOS, and Windows (x64 & ARM64).": "Les mises à jour automatiques prennent en charge Linux, macOS et Windows (x64 et ARM64).",
       "Preload Gemini silently on startup": "Précharger Gemini silencieusement au démarrage",
       "Warm up Gemini in the background when Antigravity starts so switching is instant.": "Prépare Gemini en arrière-plan au lancement d'Antigravity pour un basculement instantané.",
       "View Usage": "Voir l’utilisation",
@@ -4976,7 +4993,10 @@
       "This update requires a full restart after installation. Once installed, choose Quit from the Antigravity menu and reopen Antigravity from your applications menu, or use the automatic restart button.": "Cette mise à jour nécessite un redémarrage complet après installation. Utilisez le bouton de redémarrage automatique ou choisissez Quitter dans le menu Antigravity puis rouvrez Antigravity depuis le menu des applications.",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or press Cmd+Q to quit completely and reopen Antigravity (Customized) from Spotlight or ~/Applications.": "Cette mise à jour nécessite un redémarrage complet. Cliquez sur « Fermer et redémarrer Antigravity » ci-dessous, ou appuyez sur Cmd+Q puis rouvrez Antigravity (Customized) depuis Spotlight ou ~/Applications.",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or completely close Antigravity (including the system tray icon) and reopen Antigravity (customized) from the Start menu or Desktop.": "Cette mise à jour nécessite un redémarrage complet. Cliquez sur « Fermer et redémarrer Antigravity » ci-dessous, ou fermez complètement Antigravity (y compris la barre système) puis rouvrez Antigravity (customized) depuis le menu Démarrer ou le Bureau.",
-      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "Cette mise à jour nécessite un redémarrage complet. Cliquez sur « Fermer et redémarrer Antigravity » ci-dessous, ou choisissez Quitter dans le menu Antigravity puis rouvrez Antigravity depuis le menu des applications."
+      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "Cette mise à jour nécessite un redémarrage complet. Cliquez sur « Fermer et redémarrer Antigravity » ci-dessous, ou choisissez Quitter dans le menu Antigravity puis rouvrez Antigravity depuis le menu des applications.",
+      "Prefer external browser for Agent tasks": "Privilégier le navigateur externe pour les agents",
+      "Writes a global routing rule (~/.gemini/GEMINI.md) and skill so Agents call your external browser first instead of the built-in browser. Applies to new conversations.": "Écrit une règle globale (~/.gemini/GEMINI.md) et un skill afin que les agents utilisent votre navigateur externe en priorité plutôt que le navigateur intégré. S'applique aux nouvelles conversations.",
+      "Antigravity's native interface language is managed below under Appearance → Language; this setting controls plugin UI and translation helpers.": "La langue native d'Antigravity se règle ci-dessous dans Apparence → Langue ; ce paramètre contrôle l'interface du plugin et les aides de traduction."
     },
     "icons": {
       "folder": "Dossier",
@@ -5579,6 +5599,7 @@
       "Allow Antigravity to capture the desktop and window contents.": "允许Antigravity截取桌面与窗口画面。",
       "No stable release has been published in this repository yet.": "当前仓库尚未发布正式版本。",
       "Automatic updates support Linux x86-64, macOS, and Windows x64.": "自动更新支持Linux x86-64、macOS和Windows x64。",
+      "Automatic updates support Linux, macOS, and Windows (x64 & ARM64).": "自动更新支持Linux、macOS和Windows(x64与ARM64)。",
       "Preload Gemini silently on startup": "启动时后台预热Gemini",
       "Warm up Gemini in the background when Antigravity starts so switching is instant.": "在Antigravity启动后于后台静默预热Gemini，首次点击切换无需等待。",
       "View Usage": "查看用量",
@@ -5982,7 +6003,10 @@
       "This update requires a full restart after installation. Once installed, choose Quit from the Antigravity menu and reopen Antigravity from your applications menu, or use the automatic restart button.": "本次更新安装后需要完全退出并重启生效。安装完成后可点击一键自动重启，或从Antigravity菜单选择退出再从应用菜单重新打开Antigravity。",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or press Cmd+Q to quit completely and reopen Antigravity (Customized) from Spotlight or ~/Applications.": "本次更新需要完全退出并重启后才能生效。可点击下方「关闭并重启Antigravity」自动重启，或按Cmd+Q完全退出后，从聚焦搜索或~/Applications重新打开Antigravity (Customized)。",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or completely close Antigravity (including the system tray icon) and reopen Antigravity (customized) from the Start menu or Desktop.": "本次更新需要完全退出并重启后才能生效。可点击下方「关闭并重启Antigravity」自动重启，或彻底关闭Antigravity（含系统托盘图标）后，从开始菜单或桌面重新打开Antigravity (customized)。",
-      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "本次更新需要完全退出并重启后才能生效。可点击下方「关闭并重启Antigravity」自动重启，或从Antigravity菜单选择退出后，从应用菜单重新打开Antigravity。"
+      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "本次更新需要完全退出并重启后才能生效。可点击下方「关闭并重启Antigravity」自动重启，或从Antigravity菜单选择退出后，从应用菜单重新打开Antigravity。",
+      "Prefer external browser for Agent tasks": "Agent默认优先使用外部浏览器",
+      "Writes a global routing rule (~/.gemini/GEMINI.md) and skill so Agents call your external browser first instead of the built-in browser. Applies to new conversations.": "自动在全局规则(~/.gemini/GEMINI.md)与Skill中写入路由偏好，使Agent执行网页任务时默认直接调用外部浏览器而非内置浏览器（新对话生效）。",
+      "Antigravity's native interface language is managed below under Appearance → Language; this setting controls plugin UI and translation helpers.": "Antigravity主体界面语言由下方原生「外观 → 语言」管理；此处用于控制插件界面及翻译增强功能。"
     },
     "icons": {
       "folder": "文件夹",
@@ -6585,6 +6609,7 @@
       "Allow Antigravity to capture the desktop and window contents.": "Antigravity によるデスクトップおよびウィンドウのキャプチャを許可します。",
       "No stable release has been published in this repository yet.": "このリポジトリにはまだ安定版リリースが公開されていません。",
       "Automatic updates support Linux x86-64, macOS, and Windows x64.": "自動更新は Linux x86-64、macOS、Windows x64 に対応しています。",
+      "Automatic updates support Linux, macOS, and Windows (x64 & ARM64).": "自動更新は Linux、macOS、Windows (x64 / ARM64) に対応しています。",
       "Preload Gemini silently on startup": "起動時に Gemini をバックグラウンドで事前読み込み",
       "Warm up Gemini in the background when Antigravity starts so switching is instant.": "Antigravity の起動時にバックグラウンドで Gemini を読み込み、初回切替を即座に行います。",
       "View Usage": "使用状況を表示",
@@ -6988,7 +7013,10 @@
       "This update requires a full restart after installation. Once installed, choose Quit from the Antigravity menu and reopen Antigravity from your applications menu, or use the automatic restart button.": "この更新を適用するにはインストール後に完全再起動が必要です。完了後は自動再起動ボタンを使うか、Antigravityメニューから終了してアプリケーションメニューからAntigravityを開き直してください。",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or press Cmd+Q to quit completely and reopen Antigravity (Customized) from Spotlight or ~/Applications.": "この更新を有効にするには完全再起動が必要です。下の「Antigravityを閉じて再起動」で自動再起動するか、Cmd+Qで完全終了してSpotlightまたは~/ApplicationsからAntigravity (Customized)を開き直してください。",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or completely close Antigravity (including the system tray icon) and reopen Antigravity (customized) from the Start menu or Desktop.": "この更新を有効にするには完全再起動が必要です。下の「Antigravityを閉じて再起動」で自動再起動するか、システムトレイを含めAntigravityを完全終了してスタートメニューまたはデスクトップからAntigravity (customized)を開き直してください。",
-      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "この更新を有効にするには完全再起動が必要です。下の「Antigravityを閉じて再起動」で自動再起動するか、Antigravityメニューから終了してアプリケーションメニューからAntigravityを開き直してください。"
+      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "この更新を有効にするには完全再起動が必要です。下の「Antigravityを閉じて再起動」で自動再起動するか、Antigravityメニューから終了してアプリケーションメニューからAntigravityを開き直してください。",
+      "Prefer external browser for Agent tasks": "エージェントで外部ブラウザーを優先使用",
+      "Writes a global routing rule (~/.gemini/GEMINI.md) and skill so Agents call your external browser first instead of the built-in browser. Applies to new conversations.": "グローバルルール(~/.gemini/GEMINI.md)とスキルにルーティング設定を書き込み、エージェントが内蔵ブラウザーより先に外部ブラウザーを呼び出すようにします（新しい会話から適用）。",
+      "Antigravity's native interface language is managed below under Appearance → Language; this setting controls plugin UI and translation helpers.": "Antigravity本体の表示言語は下部のネイティブ設定「外観 → 言語」で管理されます。ここではプラグインUIと翻訳補助を設定します。"
     },
     "icons": {
       "folder": "フォルダー",
@@ -7591,6 +7619,7 @@
       "Allow Antigravity to capture the desktop and window contents.": "允許Antigravity擷取桌面與視窗畫面。",
       "No stable release has been published in this repository yet.": "此儲存庫尚未發布正式版本。",
       "Automatic updates support Linux x86-64, macOS, and Windows x64.": "自動更新支援Linux x86-64、macOS與Windows x64。",
+      "Automatic updates support Linux, macOS, and Windows (x64 & ARM64).": "自動更新支援Linux、macOS與Windows(x64與ARM64)。",
       "Preload Gemini silently on startup": "啟動時背景預載Gemini",
       "Warm up Gemini in the background when Antigravity starts so switching is instant.": "在Antigravity啟動後於背景預熱Gemini，首次點選切換無需等待。",
       "View Usage": "查看用量",
@@ -7994,7 +8023,10 @@
       "This update requires a full restart after installation. Once installed, choose Quit from the Antigravity menu and reopen Antigravity from your applications menu, or use the automatic restart button.": "本次更新安裝後需要完全結束並重新啟動生效。安裝完成後可點擊一鍵自動重啟，或從Antigravity選單選擇結束再從應用程式選單重新開啟Antigravity。",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or press Cmd+Q to quit completely and reopen Antigravity (Customized) from Spotlight or ~/Applications.": "本次更新需要完全結束並重新啟動後才能生效。可點擊下方「關閉並重新啟動Antigravity」自動重啟，或按Cmd+Q完全結束後，從Spotlight或~/Applications重新開啟Antigravity (Customized)。",
       "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or completely close Antigravity (including the system tray icon) and reopen Antigravity (customized) from the Start menu or Desktop.": "本次更新需要完全結束並重新啟動後才能生效。可點擊下方「關閉並重新啟動Antigravity」自動重啟，或徹底關閉Antigravity（含系統匣圖示）後，從開始功能表或桌面重新開啟Antigravity (customized)。",
-      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "本次更新需要完全結束並重新啟動後才能生效。可點擊下方「關閉並重新啟動Antigravity」自動重啟，或從Antigravity選單選擇結束後，從應用程式選單重新開啟Antigravity。"
+      "This update requires a full restart to take effect. Click Close & restart Antigravity below to relaunch automatically, or choose Quit from the Antigravity menu and reopen Antigravity from your applications menu.": "本次更新需要完全結束並重新啟動後才能生效。可點擊下方「關閉並重新啟動Antigravity」自動重啟，或從Antigravity選單選擇結束後，從應用程式選單重新開啟Antigravity。",
+      "Prefer external browser for Agent tasks": "Agent預設優先使用外部瀏覽器",
+      "Writes a global routing rule (~/.gemini/GEMINI.md) and skill so Agents call your external browser first instead of the built-in browser. Applies to new conversations.": "自動於全域規則(~/.gemini/GEMINI.md)與Skill寫入路由偏好，讓Agent執行網頁任務時預設直接呼叫外部瀏覽器而非內建瀏覽器（新對話生效）。",
+      "Antigravity's native interface language is managed below under Appearance → Language; this setting controls plugin UI and translation helpers.": "Antigravity主體介面語言由下方原生「外觀 → 語言」管理；此處用於控制外掛程式介面及翻譯增強功能。"
     },
     "icons": {
       "folder": "資料夾",

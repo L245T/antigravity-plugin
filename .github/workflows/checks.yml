@@ -5,8 +5,12 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
-  checks:
+  unit-and-syntax:
+    name: Unit, lint, and syntax checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -15,7 +19,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: "22"
+          cache: npm
       - name: Unit and distribution tests
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
@@ -25,10 +30,6 @@ jobs:
           npm run build:viewers
           git diff --exit-code -- assets/viewers
           node --test tests/*.test.cjs
-      - name: Sandboxed browser regression tests (temporary profiles)
-        run: |
-          npx playwright install --with-deps --only-shell chromium
-          npm run test:browser
       - name: JavaScript, C++20 pet core, and shell syntax
         run: |
           for file in common/*.cjs common/*.js linux/*.cjs windows/*.cjs macos/*.cjs scripts/*.cjs; do node --check "$file"; done
@@ -45,3 +46,36 @@ jobs:
             if ($errors) { $failed = $true; $errors | Write-Error }
           }
           if ($failed) { exit 1 }
+
+  browser-regression:
+    name: Browser regression tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install Chromium headless shell and runtime libraries
+        run: |
+          sudo tee /etc/apt/apt.conf.d/99-ci-network >/dev/null <<'EOF'
+          Acquire::Retries "3";
+          Acquire::http::Timeout "30";
+          Acquire::https::Timeout "30";
+          Acquire::ForceIPv4 "true";
+          EOF
+          npx playwright install --only-shell chromium
+          # Install only Chromium runtime shared libraries (avoid 20+ MB CJK/Thai font packs that stall on slow Ubuntu mirrors).
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            libnspr4 libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 \
+            libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
+            libxrandr2 libgbm1 libasound2t64 libpango-1.0-0 libcairo2 libatspi2.0-0t64 \
+            || npx playwright install-deps chromium
+      - name: Run sandboxed browser regression tests
+        run: npm run test:browser

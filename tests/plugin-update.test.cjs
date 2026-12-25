@@ -367,7 +367,9 @@ test("macOS universal update packages build, verify, and check against L245T/ant
   assert.equal(core.REPO, "L245T/antigravity-plugin");
   assert.equal(core.isSupportedTarget("darwin", "arm64"), true);
   assert.equal(core.isSupportedTarget("darwin", "x64"), true);
-  assert.equal(core.isSupportedTarget("linux", "arm64"), false);
+  assert.equal(core.isSupportedTarget("linux", "arm64"), true);
+  assert.equal(core.isSupportedTarget("win32", "arm64"), true);
+  assert.equal(core.isSupportedTarget("linux", "ia32"), false);
   const f = await fixture(t),
     dir = await folder(t);
   const built = await build(f.sourceRoot, dir);
@@ -683,4 +685,114 @@ test("REQ-037: requiresFullRestart parses both manifest flag and Release HTML ma
   );
   assert.match(buildSrc, /--requires-restart/);
   assert.match(buildSrc, /requiresFullRestart/);
+});
+
+test("Linux ARM64 and Windows ARM64 are supported for in-app updates while reusing arch-neutral bundles", async (t) => {
+  assert.equal(core.isSupportedTarget("linux", "arm64"), true);
+  assert.equal(core.isSupportedTarget("win32", "arm64"), true);
+  assert.equal(core.isSupportedTarget("darwin", "arm64"), true);
+  assert.equal(core.isSupportedTarget("linux", "x64"), true);
+  assert.equal(core.isSupportedTarget("win32", "x64"), true);
+  assert.equal(core.isSupportedTarget("darwin", "x64"), true);
+  assert.equal(core.isSupportedTarget("linux", "ia32"), false);
+  assert.equal(core.isSupportedTarget("freebsd", "x64"), false);
+
+  const f = await installed(t),
+    configDir = await folder(t);
+  const linuxRelease = {
+    tag_name: "v" + f.data.version,
+    draft: false,
+    prerelease: false,
+    body: "## 更新内容（简体中文）\n\n- ARM64支持",
+    assets: [
+      {
+        name: "plugin-update.json",
+        browser_download_url: `https://github.com/${core.REPO}/releases/download/v${f.data.version}/plugin-update.json`,
+      },
+      {
+        name: f.metadata.packages.linux.name,
+        browser_download_url: `https://github.com/${core.REPO}/releases/download/v${f.data.version}/${f.metadata.packages.linux.name}`,
+      },
+    ],
+  };
+  const linuxFetcher = async (url) => {
+    if (url.includes("/releases/latest"))
+      return new Response(JSON.stringify(linuxRelease));
+    if (url.endsWith("plugin-update.json"))
+      return new Response(JSON.stringify(f.metadata));
+    if (url.endsWith(".json.gz")) return new Response(f.compressed);
+    throw Error("Unexpected URL");
+  };
+  let dispatchedId = null;
+  const linuxUpdater = createUpdater({
+    current: "1.0.0",
+    paths: { configDir, installDir: f.directory },
+    platform: "linux",
+    arch: "arm64",
+    managed: true,
+    fetcher: linuxFetcher,
+    dispatch: async (id) => {
+      dispatchedId = id;
+    },
+  });
+  t.after(() => linuxUpdater.close());
+  await linuxUpdater.initialize();
+  const checkedLinux = await linuxUpdater.check();
+  assert.equal(checkedLinux.supported, true);
+  assert.equal(checkedLinux.available, true);
+  assert.equal(checkedLinux.error, null);
+  await linuxUpdater.install(true);
+  assert.ok(dispatchedId);
+  const job = JSON.parse(
+    await fs.readFile(
+      path.join(configDir, "updates", dispatchedId + ".json"),
+      "utf8",
+    ),
+  );
+  assert.doesNotThrow(() => core.validatePackage(job.data, job));
+
+  // Verify win32-arm64 also passes check() while reusing win32-x64 bundle metadata
+  const winDir = await folder(t);
+  const built = await build(f.sourceRoot, winDir);
+  const winManifest = JSON.parse(
+    await fs.readFile(path.join(winDir, "plugin-update.json"), "utf8"),
+  );
+  const winCompressed = await fs.readFile(path.join(winDir, built.win32.name));
+  const winRelease = {
+    tag_name: "v" + f.data.version,
+    draft: false,
+    prerelease: false,
+    assets: [
+      {
+        name: "plugin-update.json",
+        browser_download_url: `https://github.com/${core.REPO}/releases/download/v${f.data.version}/plugin-update.json`,
+      },
+      {
+        name: built.win32.name,
+        browser_download_url: `https://github.com/${core.REPO}/releases/download/v${f.data.version}/${built.win32.name}`,
+      },
+    ],
+  };
+  const winUpdater = createUpdater({
+    current: "1.0.0",
+    paths: { configDir: await folder(t), installDir: f.directory },
+    platform: "win32",
+    arch: "arm64",
+    managed: true,
+    fetcher: async (url) => {
+      if (url.includes("/releases/latest"))
+        return new Response(JSON.stringify(winRelease));
+      if (url.endsWith("plugin-update.json"))
+        return new Response(JSON.stringify(winManifest));
+      if (url.endsWith(".json.gz")) return new Response(winCompressed);
+      throw Error("Unexpected URL");
+    },
+    dispatch: async () => {},
+  });
+  t.after(() => winUpdater.close());
+  await winUpdater.initialize();
+  const checkedWin = await winUpdater.check();
+  assert.equal(checkedWin.supported, true);
+  assert.equal(checkedWin.available, true);
+  assert.equal(checkedWin.error, null);
 });

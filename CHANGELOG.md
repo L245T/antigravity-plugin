@@ -4,6 +4,18 @@
 
 # Changelog
 
+## 2.1.1
+
+- **Linux ARM64 & Windows ARM64 in-app auto-updates**:
+  - Enable in-app update checking and automatic updates on `linux-arm64` and `win32-arm64` (reusing the arch-neutral `linux-x64` / `win32-x64` script bundles with full backward compatibility for existing x64 clients), and update unsupported-target copy across all 8 locales.
+- **External browser default Agent routing (`GEMINI.md` rule + skill + toggle)**:
+  - Add an enabled-by-default **Prefer external browser for Agent tasks** toggle under **Settings → Browser → External browser** that manages an isolated `<!-- agpa-external-browser:start -->` global routing rule in `~/.gemini/GEMINI.md` and installs the `antigravity-plugin-browser` skill so Agents invoke your real external browser first instead of defaulting to the built-in browser subagent; automatically cleans up when disabled.
+- **Chat nested-scrollbar & Settings UI polish**:
+  - Automatically flatten 3rd-level stacked vertical scrollbars inside running step groups (e.g., expanded command output inside a scrollable step container), add 350ms main-viewport scroll-chain protection against wheel hijacking (click inside a nested box to unlock immediately), and slim 2nd-level nested scrollbars (reversible via **Fix known native UI bugs**).
+  - Correct the **Plugin interface language** hint to point to **Appearance → Language** below across all 8 locales.
+- **CI stability & speed**:
+  - Split GitHub Actions checks into parallel `unit-and-syntax` and `browser-regression` jobs with npm caching, `apt` retry/timeout tuning, and lean Chromium runtime library installation to prevent slow Ubuntu mirror timeouts.
+
 ## 2.1.0
 
 - **Antigravity `2.43.0` / `2.43.1` compatibility & reorganized settings sidebar**:

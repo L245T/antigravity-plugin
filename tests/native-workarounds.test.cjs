@@ -2009,3 +2009,198 @@ test("REQ-006: global battery power-save mode degrades blur, toggles native .no-
   assert.match(teamworkSrc, /data-agpa-battery-power-save/);
   assert.match(budgetSrc, /data-agpa-battery-power-save/);
 });
+
+test("native-workarounds flattens 3rd-level nested chat scrollbars, prevents main-scroll wheel hijacking, and restores cleanly", () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../common/native-workarounds.js"),
+    "utf8",
+  );
+  const headChildren = [];
+  const docListeners = new Map();
+
+  function makeNode(tag, { attrs = {}, overflowY = "visible", clientHeight = 0, scrollHeight = 0, parent = null } = {}) {
+    const map = new Map(Object.entries(attrs));
+    const node = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      id: "",
+      textContent: "",
+      parentElement: parent,
+      children: [],
+      isConnected: true,
+      scrollTop: 0,
+      clientHeight,
+      scrollHeight,
+      style: { overflowY },
+      setAttribute(k, v) {
+        map.set(k, String(v));
+      },
+      getAttribute(k) {
+        return map.has(k) ? map.get(k) : null;
+      },
+      hasAttribute(k) {
+        return map.has(k);
+      },
+      removeAttribute(k) {
+        map.delete(k);
+      },
+      matches(sel) {
+        return sel.split(",").some((part) => {
+          const s = part.trim();
+          if (s === '[data-testid="autoscroll-viewport"]') {
+            return map.get("data-testid") === "autoscroll-viewport";
+          }
+          if (s === '[role="dialog"]') return map.get("role") === "dialog";
+          return false;
+        });
+      },
+      closest(sel) {
+        let cur = this;
+        while (cur) {
+          if (cur.matches?.(sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      remove() {
+        const idx = headChildren.indexOf(this);
+        if (idx >= 0) headChildren.splice(idx, 1);
+        this.isConnected = false;
+      },
+    };
+    if (parent) parent.children.push(node);
+    return node;
+  }
+
+  const body = makeNode("body");
+  const viewport = makeNode("div", {
+    attrs: { "data-testid": "autoscroll-viewport" },
+    overflowY: "auto",
+    clientHeight: 700,
+    scrollHeight: 3000,
+    parent: body,
+  });
+  const stepGroup = makeNode("div", {
+    attrs: { class: "overflow-y-auto max-h-96" },
+    overflowY: "auto",
+    clientHeight: 320,
+    scrollHeight: 900,
+    parent: viewport,
+  });
+  const commandOut = makeNode("pre", {
+    attrs: { class: "overflow-y-auto max-h-48" },
+    overflowY: "auto",
+    clientHeight: 160,
+    scrollHeight: 640,
+    parent: stepGroup,
+  });
+  const plainTextRow = makeNode("div", {
+    overflowY: "visible",
+    clientHeight: 40,
+    scrollHeight: 40,
+    parent: viewport,
+  });
+
+  viewport.querySelectorAll = () => [stepGroup, commandOut];
+
+  const doc = {
+    documentElement: makeNode("html"),
+    head: {
+      append(el) {
+        el.isConnected = true;
+        headChildren.push(el);
+      },
+    },
+    body,
+    createElement: (tag) => makeNode(tag),
+    querySelector: (sel) =>
+      sel.includes("autoscroll-viewport") ? viewport : null,
+    querySelectorAll: (sel) => {
+      if (sel.includes("data-agpa-nested-scroll-flattened")) {
+        return [stepGroup, commandOut].filter(
+          (n) =>
+            n.hasAttribute("data-agpa-nested-scroll-flattened") ||
+            n.hasAttribute("data-agpa-nested-scroller"),
+        );
+      }
+      return [];
+    },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = docListeners.get(type) || [];
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+  };
+  const win = {
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const context = {
+    document: doc,
+    window: win,
+    setTimeout,
+    clearTimeout,
+    getComputedStyle: (el) => ({ overflowY: el?.style?.overflowY || "visible" }),
+    __AGPA_NATIVE_WORKAROUNDS__: true,
+    __AGPA_NATIVE_FUNCTIONAL_WORKAROUNDS__: false,
+    __AGPA_BATTERY_POWER_SAVE__: false,
+  };
+  context.globalThis = context;
+  vm.createContext(context);
+  vm.runInContext(source, context);
+
+  // 1. 3rd-level commandOut inside scrollable stepGroup is flattened; stepGroup is marked 2nd-level
+  assert.equal(commandOut.getAttribute("data-agpa-nested-scroll-flattened"), "true");
+  assert.equal(stepGroup.getAttribute("data-agpa-nested-scroller"), "true");
+  const mainStyle = headChildren.find((n) => n.id === "agpa-native-workarounds-styles");
+  assert.ok(mainStyle);
+  assert.match(mainStyle.textContent, /\[data-agpa-nested-scroll-flattened="true"\]/);
+
+  // 2. When stepGroup stops being a constrained scroller, commandOut un-flattens and becomes a 2nd-level scroller
+  stepGroup.scrollHeight = stepGroup.clientHeight;
+  context.__AGNativeWorkarounds.scanNestedChatScrollbars();
+  assert.equal(commandOut.getAttribute("data-agpa-nested-scroll-flattened"), null);
+  assert.equal(commandOut.getAttribute("data-agpa-nested-scroller"), "true");
+  assert.equal(stepGroup.getAttribute("data-agpa-nested-scroller"), null);
+
+  // 3. Wheel lock: scrolling main chat prevents nested scroller from hijacking wheel within 350ms
+  const wheelHandlers = docListeners.get("wheel") || [];
+  const pointerDownHandlers = docListeners.get("pointerdown") || [];
+  const dispatchWheel = (target, deltaY) => {
+    const evt = {
+      target,
+      deltaY,
+      deltaX: 0,
+      deltaMode: 0,
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+    };
+    for (const fn of wheelHandlers) fn(evt);
+    return evt;
+  };
+  // User scrolls main chat first
+  const evMain = dispatchWheel(plainTextRow, 120);
+  assert.equal(evMain.defaultPrevented, false);
+  // Immediately passes over commandOut -> forwarded to viewport instead of hijacked
+  viewport.scrollTop = 100;
+  const evPassOver = dispatchWheel(commandOut, 80);
+  assert.equal(evPassOver.defaultPrevented, true);
+  assert.equal(viewport.scrollTop, 180);
+
+  // Clicking inside commandOut unlocks it so wheel scrolls commandOut normally
+  for (const fn of pointerDownHandlers) fn({ target: commandOut, button: 0 });
+  const evUnlocked = dispatchWheel(commandOut, 60);
+  assert.equal(evUnlocked.defaultPrevented, false);
+
+  // 4. Disabling cleans up all nested scrollbar attributes
+  context.__AGNativeWorkarounds.setEnabled(false);
+  assert.equal(commandOut.getAttribute("data-agpa-nested-scroller"), null);
+  assert.equal(commandOut.getAttribute("data-agpa-nested-scroll-flattened"), null);
+  context.__AGNativeWorkarounds.destroy();
+});

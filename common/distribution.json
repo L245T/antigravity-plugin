@@ -78,6 +78,8 @@
     "common/companion-core.cjs",
     "common/companion.cjs",
     "common/companion-ui.js",
+    "common/external-browser-rule.cjs",
+    "common/browser-use-skill.md",
     "common/browser-identity.json",
     "common/browser-mcp.cjs",
     "docs/BROWSER_USE.md",
