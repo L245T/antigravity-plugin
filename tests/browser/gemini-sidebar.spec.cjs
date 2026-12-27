@@ -2178,3 +2178,115 @@ test("openConversation activates hidden sidenav for SPA click, waits past 650ms 
     healthy: true,
   });
 });
+
+test("narrow mat-sidenav hydration never clicks side-nav-sparkle-button (which resets to /app) and uses external menu button", async ({
+  page,
+}) => {
+  const html = `<!doctype html><html><body class="light-theme">
+    <mat-sidenav class="mat-drawer mat-sidenav mat-drawer-over" aria-label="侧边导航栏">
+      <side-navigation-content class="ia-redesign lr26 rail">
+        <side-nav-sparkle-button>
+          <a data-test-id="side-nav-sparkle-button" href="/" aria-label="Gemini – 发起新对话">Gemini</a>
+          <button data-test-id="side-nav-sparkle-button" aria-label="打开边栏"></button>
+        </side-nav-sparkle-button>
+        <conversations-list></conversations-list>
+      </side-navigation-content>
+    </mat-sidenav>
+    <div class="mat-drawer-content">
+      <chat-app-side-nav-menu-button>
+        <side-nav-menu-button>
+          <gem-icon-button data-test-id="side-nav-menu-button">
+            <button aria-label="主菜单"></button>
+          </gem-icon-button>
+        </side-nav-menu-button>
+      </chat-app-side-nav-menu-button>
+      <main>
+        <user-query>介绍一下松下gx9 nova项目</user-query>
+      </main>
+    </div>
+  </body></html>`;
+  await page.route("https://gemini.google.com/**", (route) =>
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: html }),
+  );
+  await page.goto("https://gemini.google.com/app/cb5bd6c53323422c");
+
+  const result = await page.evaluate(
+    async ({ inlineCode, createRulesSrc, externalSrc, icon }) => {
+      const match = inlineCode.match(
+        /function installInGuest\(settings,createRules,validateExternal\)\{[\s\S]*?\n {2}\}\n {2}async function isolated/,
+      );
+      const fnSource = match[0].replace(/\n {2}async function isolated$/, "");
+      const installInGuest = eval(`(${fnSource})`);
+      const createRules = eval(`(${createRulesSrc})`);
+      const validateExternal = eval(`(${externalSrc})`);
+
+      let sparkleClicks = 0;
+      let menuClicks = 0;
+      const sparkleBtn = document.querySelector(
+        'button[data-test-id="side-nav-sparkle-button"]',
+      );
+      sparkleBtn.addEventListener("click", () => {
+        sparkleClicks++;
+        // Real 2026 narrow Gemini behavior: clicking this button navigates back to /app!
+        history.pushState({}, "", "/app");
+      });
+      const menuBtn = document.querySelector("side-nav-menu-button button");
+      menuBtn.addEventListener("click", () => {
+        menuClicks++;
+        document
+          .querySelector("mat-sidenav")
+          .classList.add("mat-drawer-opened");
+        document.querySelector("conversations-list").innerHTML =
+          '<gem-nav-list-item data-test-id="conversation" data-conversation-id="c_cb5bd6c53323422c"><a href="/app/cb5bd6c53323422c"><span class="conversation-title">松下 GX9 NOVA 项目介绍</span></a></gem-nav-list-item>';
+      });
+
+      installInGuest(
+        {
+          icon,
+          signal: "sig-test",
+          returnLabel: "Return",
+          toggleShortcut: "Ctrl+Alt+G",
+          hideButton: true,
+          restyle: true,
+          syncTheme: false,
+          sidebarLimit: 10,
+          showFullSidebar: false,
+          theme: {
+            bg: "rgb(255, 255, 255)",
+            fg: "rgb(10, 10, 12)",
+            font: "Inter, sans-serif",
+            isDark: false,
+          },
+        },
+        createRules,
+        validateExternal,
+      );
+
+      // Wait through initial 2 quiet hydration polls (2 * 800ms) + menu click hydration
+      await new Promise((r) => setTimeout(r, 2200));
+      const snap = globalThis.__agpaInlineReturn.getConversations();
+      globalThis.__agpaInlineReturn?.destroy?.();
+      return {
+        sparkleClicks,
+        menuClicks,
+        finalPath: location.pathname,
+        itemCount: snap.items.length,
+        firstTitle: snap.items[0]?.title || "",
+      };
+    },
+    {
+      inlineCode,
+      createRulesSrc: shortcutsCfg.createShortcutRules.toString(),
+      externalSrc: externalURL.toString(),
+      icon: ICON,
+    },
+  );
+
+  expect(result).toEqual({
+    sparkleClicks: 0,
+    menuClicks: 1,
+    finalPath: "/app/cb5bd6c53323422c",
+    itemCount: 1,
+    firstTitle: "松下 GX9 NOVA 项目介绍",
+  });
+});

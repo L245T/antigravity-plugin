@@ -220,8 +220,20 @@ test("home overview card renders KPIs, heatmap, tabs, and collapses cleanly", as
   await expect(home).toContainText("1.23M");
   await expect(home).toContainText("90.0%");
   await expect(home.locator(".agpa-heat-cell").first()).toBeVisible();
-  const cellBox = await home.locator(".agpa-heat-cell").first().boundingBox();
-  expect(Math.abs(cellBox.width - cellBox.height)).toBeLessThan(1.5);
+  await expect
+    .poll(async () => {
+      try {
+        const box = await home
+          .locator(".agpa-heat-cell")
+          .first()
+          .boundingBox({ timeout: 1000 });
+        if (!box || box.width <= 0 || box.height <= 0) return null;
+        return Math.abs(box.width - box.height);
+      } catch {
+        return null;
+      }
+    })
+    .toBeLessThan(1.5);
 
   await home.getByRole("tab", { name: "Models" }).click();
   await expect(home).toContainText("Gemini 4 Neon High");

@@ -4,6 +4,14 @@
 
 # Changelog
 
+## 2.1.3
+
+- **Fix docked Gemini jumping back to `/app` home right after opening a history chat**:
+  - Fix a 2026 `gemini.google.com` narrow-viewport (`< 960px`) `<mat-sidenav>` bug where automatic sidebar hydration clicked the inner `side-nav-sparkle-button` (which navigates back to `/app` instead of opening the drawer in mobile/narrow layout), causing opened conversations to snap back to the greeting screen right after rendering.
+  - Add `findSafeSidenavExpandButton()` to strictly blocklist `side-nav-sparkle-button`, anchor links, and buttons inside `<mat-sidenav>`, prefer the external top-bar hamburger menu button (`side-nav-menu-button button`), and allow two quiet natural-hydration cycles on active conversation routes before toggling the drawer.
+- **CI browser test stability**:
+  - Harden heatmap cell geometry assertions in `usage-dashboard.spec.cjs` with `expect.poll(...)` retry so transient `null` bounding boxes during repaint never cause flaky CI failures.
+
 ## 2.1.2
 
 - **Gemini integration navigation, sidebar menu & delete fixes**:

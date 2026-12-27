@@ -4,6 +4,14 @@
 
 # 更新日志
 
+## 2.1.3
+
+- **彻底修复 Gemini 融合模式点击历史对话后被弹回首页的问题**：
+  - 修复 2026 版 `gemini.google.com` 窄屏（`< 960px`）`<mat-sidenav>` 抽屉布局下，侧栏自动水合逻辑误点 `<mat-sidenav>` 内部 `side-nav-sparkle-button`（「打开边栏」按钮在窄屏下实际会触发跳回 `/app` 首页）的问题。
+  - 新增 `findSafeSidenavExpandButton()` 严格黑名单排除 `side-nav-sparkle-button`、`<a>` 与 `<mat-sidenav>` 内部按钮，改用抽屉外部安全的汉堡主菜单按钮（`side-nav-menu-button button`），并在进入具体对话路由初期预留 2 轮静默自然水合窗口。
+- **CI 浏览器测试稳定性加固**：
+  - 将 `usage-dashboard.spec.cjs` 中热力图单元格尺寸检查由单次 `.boundingBox()` 改为 `expect.poll(...)` 自动重试，消除重绘瞬间偶发 `null` 导致的 CI 误报。
+
 ## 2.1.2
 
 - **Gemini 融合模式新建对话跳转、侧栏菜单防遮挡与删除修复**：

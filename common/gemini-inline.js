@@ -1,7 +1,7 @@
 /* Layout extension for the existing Gemini guest; no session or native API bridge. */
 (() => {
   'use strict';
-  const VERSION='1.2.37';
+  const VERSION='1.2.38';
   const i18n=globalThis.__AGPAI18n;
   const externalURL=globalThis.__AGPA_EXTERNAL_URL__;delete globalThis.__AGPA_EXTERNAL_URL__;
   const icon=globalThis.__AGPA_INLINE_ICON__;
@@ -86,7 +86,7 @@
   function installInGuest(settings,createRules,validateExternal){
     if(location.origin!=='https://gemini.google.com')return {installed:false};
     const rules=createRules();
-    const VERSION='1.2.37';
+    const VERSION='1.2.38';
     const old=globalThis.__agpaInlineReturn;
     if(old?.version===VERSION){old.configure(settings);return old.status();}
     old?.destroy();
@@ -988,6 +988,41 @@
         : !!(sideNavContent&&sideNavContent.classList.contains('rail')&&!sideNavContent.classList.contains('sidenav-open'));
       return isMatClosed||isBardCollapsed;
     }
+    function findSafeSidenavExpandButton(){
+      const isUnsafe=el=>!el||el.tagName==='A'||el.disabled||el.getAttribute?.('aria-disabled')==='true'||el.getAttribute?.('data-test-id')==='side-nav-sparkle-button'||!!el.closest?.('side-nav-sparkle-button,[data-test-id="side-nav-sparkle-button"]')||/(?:新对话|新對話|new\s+chat)/i.test(el.getAttribute?.('aria-label')||'');
+      // Always prefer the external top-bar hamburger menu button outside the drawer.
+      // In 2026 narrow/mobile <mat-sidenav> layouts, clicking <button data-test-id="side-nav-sparkle-button" aria-label="打开边栏">
+      // inside <mat-sidenav> does NOT open the drawer—it navigates the page back to /app (New Chat)!
+      const externalSelectors=[
+        'side-nav-menu-button button',
+        '[data-test-id="side-nav-menu-button"] button',
+        'button[data-test-id="side-nav-menu-button"]',
+        'button[aria-label*="Main menu" i]',
+        'button[aria-label*="主菜单"]',
+        'button[aria-label*="主選單"]',
+        'button[aria-label*="メインメニュー"]'
+      ];
+      for(const sel of externalSelectors){
+        for(const el of document.querySelectorAll(sel)){
+          if(el.closest('mat-sidenav,bard-sidenav'))continue;
+          if(!isUnsafe(el))return el;
+        }
+      }
+      // Never click buttons inside <mat-sidenav>; only allow non-sparkle desktop expand buttons.
+      if(document.querySelector('mat-sidenav'))return null;
+      const desktopSelectors=[
+        'button[aria-label*="打开边栏"]',
+        'button[aria-label*="開啟側欄"]',
+        'button[aria-label*="Open sidebar" i]',
+        'button[aria-label*="Expand menu" i]'
+      ];
+      for(const sel of desktopSelectors){
+        for(const el of document.querySelectorAll(sel)){
+          if(!isUnsafe(el))return el;
+        }
+      }
+      return null;
+    }
     function tryHydrateSidenav(){
       if(stopped||hydrateAttempts>=20||findConversationRows().length>0)return;
       // Only auto-open the sidenav drawer when it is visually hidden (docked restyle, background prewarm, or dialog closed)
@@ -1001,11 +1036,16 @@
         }
         return;
       }
-      const expandBtn=
-        document.querySelector('button[data-test-id="side-nav-sparkle-button"]:not([aria-label*="新对话"]):not([aria-label*="新對話"]):not([aria-label*="New chat" i])')||
-        document.querySelector('side-nav-sparkle-button button')||
-        document.querySelector('button[aria-label*="打开边栏"],button[aria-label*="開啟側欄"],button[aria-label*="Open sidebar" i],button[aria-label*="Expand menu" i]')||
-        document.querySelector('[data-test-id="side-nav-menu-button"] button,[data-test-id="side-nav-menu-button"],button[aria-label*="Main menu" i],button[aria-label*="主菜单"],button[aria-label*="主選單"]');
+      // On active conversation routes, let Gemini finish its initial natural hydration first
+      // before toggling the drawer so we never disturb an in-flight route render.
+      if(currentRouteChatId()&&hydrateAttempts<2){
+        if(typeof setTimeout==='function'&&!hydrateTimer){
+          hydrateAttempts++;
+          hydrateTimer=setTimeout(()=>{hydrateTimer=null;syncConversations();},retryDelay);
+        }
+        return;
+      }
+      const expandBtn=findSafeSidenavExpandButton();
       if(expandBtn){
         hydrateAttempts++;
         try{expandBtn.click();}catch{}
