@@ -1714,3 +1714,41 @@ test("narrow composer footer uses a natural two-row flow without jumping model a
   expect(tier3.effortClipped).toBe(false);
   expect(tier3.effortText).toBe("High");
 });
+
+test("localized official i18n effort labels (e.g. 高 / 超高) receive primary/extra accent tones", async ({
+  page,
+}) => {
+  await setup(page, true);
+  await page.evaluate(() => {
+    const trigger = document.querySelector(
+      "[data-testid=model-selector-trigger]",
+    );
+    const label = trigger.querySelector(":scope > span:not([data-icon])");
+    const suffix = label.querySelector(
+      ":scope > span:not([data-agpa-effort-ui])",
+    );
+    suffix.textContent = "高";
+  });
+  const trigger = page.locator("[data-testid=model-selector-trigger]");
+  await expect(trigger).toHaveAttribute("data-agpa-high-effort", "");
+  await expect(trigger.locator("[data-agpa-effort-tone]")).toHaveAttribute(
+    "data-agpa-effort-tone",
+    "high",
+  );
+
+  await page.evaluate(() => {
+    const triggerEl = document.querySelector(
+      "[data-testid=model-selector-trigger]",
+    );
+    const label = triggerEl.querySelector(":scope > span:not([data-icon])");
+    const suffix = label.querySelector(
+      ":scope > span:not([data-agpa-effort-ui])",
+    );
+    suffix.textContent = "超高";
+  });
+  await expect(trigger).toHaveAttribute("data-agpa-extra-effort", "");
+  await expect(trigger.locator("[data-agpa-effort-tone]")).toHaveAttribute(
+    "data-agpa-effort-tone",
+    "extra",
+  );
+});

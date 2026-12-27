@@ -1883,3 +1883,298 @@ test("Gemini Agent entry auto-detects account entitlement, routes cleanly, and h
     prewarmWhenUnavailable: false,
   });
 });
+
+test("Gemini sidebar action menu stays inside sidebar bounds in docked WCV mode without clipping", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const html = `<!doctype html>
+  <html>
+    <head>
+      <style>
+        body { margin: 0; display: flex; height: 100vh; background: #fff; color: #0a0a0c; font-family: -apple-system, sans-serif; }
+        .sidebar { width: 256px; height: 100%; display: flex; flex-direction: column; flex-shrink: 0; }
+        [data-sidebar-scroll-container="true"] { flex: 1; min-height: 0; overflow-y: auto; }
+      </style>
+    </head>
+    <body>
+      <aside class="sidebar">
+        <div data-sidebar-scroll-container="true">
+          <div data-testid="section-header" data-title="Projects">Projects</div>
+        </div>
+      </aside>
+    </body>
+  </html>`;
+  await page.route("https://native.test/**", (r) =>
+    r.fulfill({ contentType: "text/html; charset=utf-8", body: html }),
+  );
+  await page.goto("https://native.test/");
+  await page.evaluate(
+    ({ catalogs, i18nSrc, sbSrc }) => {
+      window.__AGPA_LANGUAGE__ = "zh";
+      window.__AGPA_TRANSLATIONS__ = catalogs;
+      window.__AGPA_GEMINI_SIDEBAR_LIMIT__ = -1;
+      window.__AGPA_GEMINI_SIDEBAR_CACHE__ = {
+        items: [
+          { id: "chat-quote", title: "报价回复优化", pinned: false, index: 0 },
+          { id: "chat-law", title: "美国AI出口禁令", pinned: false, index: 1 },
+        ],
+        ready: true,
+        signedOut: false,
+      };
+      document.documentElement.dataset.agpaWcvVisible = "true";
+      document.documentElement.dataset.agpaGeminiDocked = "true";
+      eval(i18nSrc);
+      eval(sbSrc);
+    },
+    { catalogs: locales, i18nSrc: i18nCode, sbSrc: sidebarCode },
+  );
+
+  const firstRow = page.locator(".agpa-gs-row").first();
+  await expect(firstRow).toBeVisible();
+  await firstRow.hover();
+  await firstRow.locator(".agpa-gs-more").click();
+
+  const menu = page.locator("[data-agpa-gs-menu]");
+  await expect(menu).toBeVisible();
+  const bounds = await page.evaluate(() => {
+    const aside = document.querySelector("aside.sidebar");
+    const m = document.querySelector("[data-agpa-gs-menu]");
+    return {
+      navRight: aside.getBoundingClientRect().right,
+      menuLeft: m.getBoundingClientRect().left,
+      menuRight: m.getBoundingClientRect().right,
+    };
+  });
+  expect(bounds.menuLeft).toBeGreaterThanOrEqual(6);
+  expect(bounds.menuRight).toBeLessThanOrEqual(bounds.navRight);
+});
+
+test("conversationAction unwraps 2026 <gem-icon-button> to click the inner <button> for delete and syncs after dialog closes", async ({
+  page,
+}) => {
+  const html = `<!doctype html><html><body class="light-theme">
+    <bard-sidenav class="sidenav-open">
+      <conversations-list>
+        <mat-nav-list>
+          <gem-nav-list-item data-test-id="conversation" jslog="track:click;c_quote123456">
+            <a href="/app/quote123456"><span class="conversation-title">报价回复优化</span></a>
+            <gem-icon-button data-test-id="actions-menu-button" class="gem-conversation-actions-menu-button">
+              <button type="button" class="mdc-icon-button">⋮</button>
+            </gem-icon-button>
+          </gem-nav-list-item>
+        </mat-nav-list>
+      </conversations-list>
+    </bard-sidenav>
+    <div class="cdk-overlay-container"></div>
+  </body></html>`;
+  await page.route("https://gemini.google.com/**", (route) =>
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: html }),
+  );
+  await page.goto("https://gemini.google.com/app");
+
+  const result = await page.evaluate(
+    async ({ inlineCode, createRulesSrc, externalSrc, icon }) => {
+      const match = inlineCode.match(
+        /function installInGuest\(settings,createRules,validateExternal\)\{[\s\S]*?\n {2}\}\n {2}async function isolated/,
+      );
+      const fnSource = match[0].replace(/\n {2}async function isolated$/, "");
+      const installInGuest = eval(`(${fnSource})`);
+      const createRules = eval(`(${createRulesSrc})`);
+      const validateExternal = eval(`(${externalSrc})`);
+
+      let hostClicked = 0;
+      let innerClicked = 0;
+      let deleteClicked = 0;
+      const hostEl = document.querySelector(
+        'gem-icon-button[data-test-id="actions-menu-button"]',
+      );
+      const innerBtn = hostEl.querySelector("button");
+      hostEl.addEventListener("click", (e) => {
+        if (e.target === hostEl) hostClicked++;
+      });
+      innerBtn.addEventListener("click", () => {
+        innerClicked++;
+        const overlay = document.querySelector(".cdk-overlay-container");
+        overlay.innerHTML = `
+          <div class="mat-mdc-menu-panel conversation-actions-menu" role="menu">
+            <button role="menuitem" data-test-id="pin-button">固定</button>
+            <button role="menuitem" data-test-id="rename-button">重命名</button>
+            <button role="menuitem" data-test-id="delete-button">删除</button>
+          </div>`;
+        overlay
+          .querySelector('[data-test-id="delete-button"]')
+          .addEventListener("click", () => {
+            deleteClicked++;
+            overlay.innerHTML = `<div role="dialog"><button data-test-id="confirm-button">删除</button></div>`;
+          });
+      });
+
+      installInGuest(
+        {
+          icon,
+          signal: "sig-test",
+          returnLabel: "Return",
+          toggleShortcut: "Ctrl+Alt+G",
+          hideButton: true,
+          restyle: true,
+          syncTheme: false,
+          sidebarLimit: 10,
+          showFullSidebar: false,
+          theme: {
+            bg: "rgb(255, 255, 255)",
+            fg: "rgb(10, 10, 12)",
+            font: "Inter, sans-serif",
+            isDark: false,
+          },
+        },
+        createRules,
+        validateExternal,
+      );
+
+      const res = await globalThis.__agpaInlineReturn.conversationAction({
+        action: "delete",
+        id: "quote123456",
+        title: "报价回复优化",
+      });
+      const dialogOpened = !!document.querySelector(
+        '.cdk-overlay-container [role="dialog"]',
+      );
+      const sidenavActionCleaned = !(
+        "agpaSidenavAction" in document.documentElement.dataset
+      );
+      globalThis.__agpaInlineReturn?.destroy?.();
+      return {
+        res,
+        hostClicked,
+        innerClicked,
+        deleteClicked,
+        dialogOpened,
+        sidenavActionCleaned,
+      };
+    },
+    {
+      inlineCode,
+      createRulesSrc: shortcutsCfg.createShortcutRules.toString(),
+      externalSrc: externalURL.toString(),
+      icon: ICON,
+    },
+  );
+
+  expect(result).toEqual({
+    res: { ok: true },
+    hostClicked: 0,
+    innerClicked: 1,
+    deleteClicked: 1,
+    dialogOpened: true,
+    sidenavActionCleaned: true,
+  });
+});
+
+test("openConversation activates hidden sidenav for SPA click, waits past 650ms during route load, and auto-recovers stalled new chat", async ({
+  page,
+}) => {
+  const html = `<!doctype html><html><body class="light-theme">
+    <bard-sidenav class="sidenav-open">
+      <conversations-list>
+        <mat-nav-list>
+          <gem-nav-list-item data-test-id="conversation" data-conversation-id="c_old11111111">
+            <a href="/app/old11111111"><span class="conversation-title">旧对话</span></a>
+          </gem-nav-list-item>
+        </mat-nav-list>
+      </conversations-list>
+    </bard-sidenav>
+    <main>
+      <zero-state>需要我为你做些什么？</zero-state>
+      <rich-textarea><div contenteditable="true" role="textbox"></div></rich-textarea>
+      <button data-test-id="send-button" aria-label="发送">发送</button>
+    </main>
+  </body></html>`;
+  await page.route("https://gemini.google.com/**", (route) =>
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: html }),
+  );
+  await page.goto("https://gemini.google.com/app");
+
+  const result = await page.evaluate(
+    async ({ inlineCode, createRulesSrc, externalSrc, icon }) => {
+      const match = inlineCode.match(
+        /function installInGuest\(settings,createRules,validateExternal\)\{[\s\S]*?\n {2}\}\n {2}async function isolated/,
+      );
+      const fnSource = match[0].replace(/\n {2}async function isolated$/, "");
+      const installInGuest = eval(`(${fnSource})`);
+      const createRules = eval(`(${createRulesSrc})`);
+      const validateExternal = eval(`(${externalSrc})`);
+
+      installInGuest(
+        {
+          icon,
+          signal: "sig-test",
+          returnLabel: "Return",
+          toggleShortcut: "Ctrl+Alt+G",
+          hideButton: true,
+          restyle: true,
+          syncTheme: false,
+          sidebarLimit: 10,
+          showFullSidebar: false,
+          theme: {
+            bg: "rgb(255, 255, 255)",
+            fg: "rgb(10, 10, 12)",
+            font: "Inter, sans-serif",
+            isDark: false,
+          },
+        },
+        createRules,
+        validateExternal,
+      );
+
+      // 1. Verify stalled new-chat submit auto-opens newly created sidebar chat after 2.2s
+      const sendBtn = document.querySelector('[data-test-id="send-button"]');
+      sendBtn.click();
+
+      const navList = document.querySelector("mat-nav-list");
+      const newItem = document.createElement("gem-nav-list-item");
+      newItem.setAttribute("data-test-id", "conversation");
+      newItem.setAttribute("data-conversation-id", "c_new22222222");
+      newItem.innerHTML =
+        '<a href="/app/new22222222"><span class="conversation-title">松下 GX9 NOVA 项目介绍</span></a>';
+      let sawInteractiveDuringClick = false;
+      let autoOpenedNewChat = false;
+      newItem.querySelector("a").addEventListener("click", (e) => {
+        e.preventDefault();
+        sawInteractiveDuringClick =
+          document.documentElement.dataset.agpaSidenavAction === "true";
+        autoOpenedNewChat = true;
+        history.pushState({}, "", "/app/new22222222");
+        const msg = document.createElement("user-query");
+        msg.textContent = "你好";
+        document.querySelector("main").append(msg);
+      });
+      navList.prepend(newItem);
+      globalThis.__agpaInlineReturn.syncNow(true);
+
+      await new Promise((r) => setTimeout(r, 2500));
+      const healthAfter =
+        globalThis.__agpaInlineReturn.inspectConversationHealth("new22222222");
+      globalThis.__agpaInlineReturn?.destroy?.();
+      return {
+        sawInteractiveDuringClick,
+        autoOpenedNewChat,
+        finalPath: location.pathname,
+        healthy: healthAfter.healthy,
+      };
+    },
+    {
+      inlineCode,
+      createRulesSrc: shortcutsCfg.createShortcutRules.toString(),
+      externalSrc: externalURL.toString(),
+      icon: ICON,
+    },
+  );
+
+  expect(result).toEqual({
+    sawInteractiveDuringClick: true,
+    autoOpenedNewChat: true,
+    finalPath: "/app/new22222222",
+    healthy: true,
+  });
+});

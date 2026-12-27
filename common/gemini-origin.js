@@ -4,7 +4,7 @@
  */
 (() => {
   "use strict";
-  const VERSION = "1.1.7";
+  const VERSION = "1.1.8";
   if (globalThis.__AGGeminiOrigin?.version === VERSION) return;
   globalThis.__AGGeminiOrigin?.destroy();
   const classify = globalThis.__AGPAClassifyGuestURL;
@@ -263,11 +263,17 @@
     on("focus", close);
     on("did-start-navigation", (event) => {
       if (event.isMainFrame !== true) return;
-      // Show prospective destinations immediately; hide only after a committed
-      // main-frame navigation confirms the actual Gemini origin.
+      // Show prospective foreign destinations immediately, and never hide an
+      // already-visible foreign strip before Gemini actually commits.
+      // For same-origin Gemini SPA/in-app navigations while already on trusted
+      // Gemini, keep the strip hidden to avoid flashing "Origin unavailable"
+      // and jolting the docked WebContentsView layout by 44px.
       closeEditMenu();
-      identity = classify(event.url);
-      if (identity.trusted) identity = classify(null);
+      const next = classify(event.url);
+      if (identity.trusted && (event.isInPlace === true || next.trusted)) {
+        return;
+      }
+      identity = next.trusted ? classify(null) : next;
       pageTitle = "";
       conversationTitle = "";
       paint();

@@ -1,7 +1,7 @@
 /* Synced Gemini conversations section mounted in the native left sidebar. */
 (() => {
   "use strict";
-  const VERSION = "1.0.23";
+  const VERSION = "1.0.24";
   const i18n = globalThis.__AGPAI18n;
   const initialLimit = globalThis.__AGPA_GEMINI_SIDEBAR_LIMIT__;
   const initialCache = globalThis.__AGPA_GEMINI_SIDEBAR_CACHE__;
@@ -542,13 +542,24 @@
         menu.hidePopover();
       } catch {}
     }
+    menu.removeAttribute("data-browser-occluder");
     if (menuItemTarget?.moreBtn) {
       menuItemTarget.moreBtn.setAttribute("aria-expanded", "false");
     }
     menuItemTarget = null;
   }
 
-  function openMenu(item, x, y, moreBtn = null) {
+  function getSidebarRightBound() {
+    const nav =
+      root.closest?.(
+        '[data-sidebar-scroll-container],aside,nav,[role="navigation"]',
+      ) || root;
+    const rect = nav?.getBoundingClientRect?.();
+    if (rect && rect.right > 40) return rect.right;
+    return window.innerWidth;
+  }
+
+  function openMenu(item, x, y, moreBtn = null, alignRight = false) {
     closeMenu();
     if (!menu.isConnected) document.body.append(menu);
     menu.replaceChildren();
@@ -631,16 +642,28 @@
     } catch {
       return;
     }
-    const left = Math.max(
-      6,
-      Math.min(x, window.innerWidth - menu.offsetWidth - 6),
-    );
-    const top = Math.max(
-      6,
-      Math.min(y, window.innerHeight - menu.offsetHeight - 6),
-    );
+    const menuWidth = menu.offsetWidth || 152;
+    const menuHeight = menu.offsetHeight || 140;
+    const sidebarRight = getSidebarRightBound();
+    const wcvActive =
+      document.documentElement?.dataset?.agpaWcvVisible === "true" ||
+      document.documentElement?.dataset?.agpaGeminiDocked === "true";
+    const clampToSidebar =
+      sidebarRight > menuWidth + 12 &&
+      (wcvActive || sidebarRight < window.innerWidth - 40);
+    const maxRight = clampToSidebar
+      ? Math.min(window.innerWidth, sidebarRight)
+      : window.innerWidth;
+    const rawLeft = alignRight ? x - menuWidth : x;
+    const left = Math.max(6, Math.min(rawLeft, maxRight - menuWidth - 6));
+    const top = Math.max(6, Math.min(y, window.innerHeight - menuHeight - 6));
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
+    if (wcvActive && left + menuWidth > sidebarRight + 1) {
+      menu.setAttribute("data-browser-occluder", "true");
+    } else {
+      menu.removeAttribute("data-browser-occluder");
+    }
     menu.querySelector('button[role="menuitem"]')?.focus({
       preventScroll: true,
     });
@@ -955,13 +978,13 @@
       moreBtn.onclick = (event) => {
         event.stopPropagation();
         const rect = moreBtn.getBoundingClientRect();
-        openMenu(item, rect.right + 4, rect.bottom + 2, moreBtn);
+        openMenu(item, rect.right, rect.bottom + 4, moreBtn, true);
       };
 
       row.oncontextmenu = (event) => {
         event.preventDefault();
         event.stopPropagation();
-        openMenu(item, event.clientX, event.clientY, moreBtn);
+        openMenu(item, event.clientX, event.clientY, moreBtn, false);
       };
 
       row.append(btn, moreBtn);

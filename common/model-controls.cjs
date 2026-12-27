@@ -11,7 +11,24 @@ function selectionFor(trigger, observedLevels = []) {
     const masterSummary = suffix?.textContent.trim() || '';
     // The native composer combines these values in one span. Learn new labels
     // from its menus, with the shipped labels covering the first paint.
-    const levels = [...observedLevels, 'Extra High', 'Medium', 'Minimal', 'Extra', 'High', 'Low'];
+    const levels = [
+      ...observedLevels,
+      'Extra High',
+      'Medium',
+      'Minimal',
+      'Extra',
+      'High',
+      'Low',
+      '超高',
+      '极高',
+      '極高',
+      '最高',
+      '高',
+      '中',
+      '低',
+      '极简',
+      '極簡',
+    ];
     const effortLabel = levels.filter(level => masterSummary.endsWith(' ' + level))
       .sort((a, b) => b.length - a.length)[0] || '';
     const master = effortLabel ? masterSummary.slice(0, -effortLabel.length).trimEnd() : '';

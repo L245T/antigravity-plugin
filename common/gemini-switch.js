@@ -1,7 +1,7 @@
 /* Same-window Gemini guest. The native Antigravity page stays mounted. */
 (() => {
   "use strict";
-  const VERSION = "1.3.6";
+  const VERSION = "1.3.7";
   const i18n = globalThis.__AGPAI18n;
   const icons = globalThis.__AGPA_SWITCH_ASSETS__;
   const css = globalThis.__AGPA_GEMINI_CSS__;
@@ -788,10 +788,18 @@
       canGoBack = !!event.canGoBack;
       canGoForward = !!event.canGoForward;
       switch (type) {
-        case "did-start-navigation":
-          committed = "";
-          emit(type, { url, isMainFrame: true });
+        case "did-start-navigation": {
+          const sameOriginGemini =
+            event.isInPlace === true ||
+            (committed &&
+              /^https:\/\/gemini\.google\.com(?:\/|$)/i.test(committed) &&
+              /^https:\/\/gemini\.google\.com(?:\/|$)/i.test(
+                String(url || ""),
+              ));
+          if (!sameOriginGemini) committed = "";
+          emit(type, { url, isMainFrame: true, isInPlace: !!event.isInPlace });
           break;
+        }
         case "did-redirect-navigation":
           emit(type, { url, isMainFrame: true });
           break;

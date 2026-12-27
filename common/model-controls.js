@@ -1,7 +1,7 @@
 /* Unified model/effort controls embedded inside the native model selector panel. */
 (() => {
   "use strict";
-  const VERSION = "1.6.27";
+  const VERSION = "1.6.28";
   let powerSaveEnabled = globalThis.__AGPA_BATTERY_POWER_SAVE__ !== false;
   let powerOnBattery = globalThis.__AGPA_POWER_STATE__?.onBattery === true;
   const isBatteryPowerSave = () => powerSaveEnabled && powerOnBattery;
@@ -203,12 +203,16 @@
     }
     throw Error("Native model menu unavailable");
   }
+  const HIGH_EFFORT_RE = /^(?:high|高|高い|높음|élevé|eleve|hoch|alto|alta)$/i;
+  const EXTRA_EFFORT_RE =
+    /^(?:extra(?:\s*high)?|xhigh|max|maximum|超高|极高|極高|最高|特高|매우\s*높음|최고|très\s*élevé|tres\s*eleve|sehr\s*hoch|muy\s*alto|molto\s*alto)$/i;
   const isHighEffort = (option) =>
-    option?.value === "high" || /^high$/i.test(option?.label || option || "");
+    option?.value === "high" ||
+    HIGH_EFFORT_RE.test(String(option?.label ?? option ?? "").trim());
   const isExtraEffort = (option) =>
     option?.value === "xhigh" ||
     option?.value === "extra" ||
-    /^extra(?: high)?$/i.test(option?.label || option || "");
+    EXTRA_EFFORT_RE.test(String(option?.label ?? option ?? "").trim());
   const effortTone = (option) =>
     isExtraEffort(option) ? "extra" : isHighEffort(option) ? "high" : "neutral";
   const stopDisplayLabel = (label, total) =>
@@ -404,7 +408,15 @@
         "Extra",
         "High",
         "Low",
+        "超高",
+        "极高",
+        "極高",
+        "最高",
+        "高",
         "中",
+        "低",
+        "极简",
+        "極簡",
       ]),
     ].sort((a, b) => b.length - a.length);
     const matched = levels.find((level) => clean.endsWith(" " + level));

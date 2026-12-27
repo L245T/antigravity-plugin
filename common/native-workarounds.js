@@ -1,7 +1,7 @@
 /* Optional, reversible workarounds for known upstream Antigravity UI bugs. */
 (() => {
   "use strict";
-  const VERSION = "1.1.17";
+  const VERSION = "1.1.18";
   const initialEnabled = globalThis.__AGPA_NATIVE_WORKAROUNDS__ !== false;
   delete globalThis.__AGPA_NATIVE_WORKAROUNDS__;
   const initialFunctionalEnabled =
@@ -146,6 +146,13 @@
     [data-agpa-nested-scroller="true"]:focus-within::-webkit-scrollbar-thumb {
       background: color-mix(in srgb, var(--foreground, #0a0a0c) 24%, transparent) !important;
     }
+    /* Dialog inline form rows: prevent short CJK field labels (e.g. "位置" in Create Project modal) from wrapping vertically beside full-width controls */
+    [role="dialog"] label:has(+ button, + [role="combobox"], + select, + input, + div > button, + div > [role="combobox"], + div > select, + div > input),
+    [role="dialog"] [data-agpa-nowrap-label="true"] {
+      white-space: nowrap !important;
+      flex-shrink: 0 !important;
+      word-break: keep-all !important;
+    }
   `;
 
   const POWER_SAVE_STYLE_TEXT = `
@@ -240,10 +247,35 @@
       animation: agpa-battery-caret-step 1.4s steps(1, end) infinite !important;
       will-change: auto !important;
     }
+    :root[data-agpa-battery-power-save="true"] .animate-shimmer-text {
+      display: inline-flex !important;
+      align-items: baseline !important;
+      flex-wrap: nowrap !important;
+      width: auto !important;
+      max-width: 100% !important;
+      min-width: 0 !important;
+      white-space: nowrap !important;
+      color: var(--muted-foreground, color-mix(in srgb, var(--foreground, currentColor) 58%, transparent)) !important;
+      opacity: 0.68 !important;
+    }
     :root[data-agpa-battery-power-save="true"] .animate-shimmer-text > .shimmer-text-mask,
-    :root[data-agpa-battery-power-save="true"] .animate-shimmer-text > .shimmer-text-mask > .shimmer-text-track,
-    :root[data-agpa-battery-power-save="true"] .animate-shimmer-text > .shimmer-text-mask > .shimmer-text-track > .shimmer-text-content {
+    :root[data-agpa-battery-power-save="true"] .animate-shimmer-text > .shimmer-text-mask > .shimmer-text-track {
       display: contents !important;
+      animation: none !important;
+      -webkit-mask-image: none !important;
+      mask-image: none !important;
+      will-change: auto !important;
+    }
+    :root[data-agpa-battery-power-save="true"] .animate-shimmer-text > .shimmer-text-mask > .shimmer-text-track > .shimmer-text-content {
+      display: block !important;
+      width: auto !important;
+      max-width: 100% !important;
+      min-width: 0 !important;
+      flex: 0 1 auto !important;
+      transform: none !important;
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
+      white-space: nowrap !important;
       animation: none !important;
       -webkit-mask-image: none !important;
       mask-image: none !important;
@@ -252,7 +284,8 @@
     :root[data-agpa-battery-power-save="true"] .animate-shimmer-text::after {
       content: "...";
       display: inline-block;
-      margin-left: 0.08em;
+      flex-shrink: 0 !important;
+      margin-left: 0.12em;
       letter-spacing: 0.04em;
       vertical-align: baseline;
       white-space: nowrap;
@@ -2315,12 +2348,83 @@
     }
   }
 
+  const DIALOG_NOWRAP_LABEL_ATTR = "data-agpa-nowrap-label";
+  const DIALOG_CONTROL_SEL =
+    'button,[role="combobox"],select,input,textarea';
+  let dialogLabelScanTimer = null;
+
+  function scanDialogShortLabels() {
+    if (!enabled || destroyed || !document.body) return 0;
+    const dialogs = document.querySelectorAll?.('[role="dialog"]') || [];
+    if (!dialogs.length) return 0;
+    let marked = 0;
+    for (const dialog of dialogs) {
+      if (!dialog || dialog.closest?.("[data-agpa-pet-install-modal]"))
+        continue;
+      const rows = dialog.querySelectorAll?.("div,section,form") || [];
+      for (const row of rows) {
+        const kids = row.children;
+        if (!kids || kids.length < 2 || kids.length > 4) continue;
+        let cs;
+        try {
+          cs = globalThis.getComputedStyle?.(row);
+        } catch {
+          cs = null;
+        }
+        const disp = cs?.display || "";
+        const dir = cs?.flexDirection || "";
+        if (
+          (disp !== "flex" && disp !== "inline-flex") ||
+          dir.startsWith("column")
+        )
+          continue;
+        const first = kids[0];
+        const second = kids[1];
+        if (!first || !second) continue;
+        if (first.matches?.(DIALOG_CONTROL_SEL)) continue;
+        if (first.querySelector?.(DIALOG_CONTROL_SEL)) continue;
+        const text = (first.textContent || "").trim();
+        if (!text || text.length > 12 || /\r|\n/.test(text)) continue;
+        const hasControl =
+          second.matches?.(DIALOG_CONTROL_SEL) ||
+          Boolean(second.querySelector?.(DIALOG_CONTROL_SEL));
+        if (!hasControl) continue;
+        if (first.getAttribute?.(DIALOG_NOWRAP_LABEL_ATTR) !== "true") {
+          first.setAttribute?.(DIALOG_NOWRAP_LABEL_ATTR, "true");
+        }
+        marked++;
+      }
+    }
+    return marked;
+  }
+
+  function scheduleDialogLabelScan() {
+    if (!enabled || destroyed || dialogLabelScanTimer) return;
+    dialogLabelScanTimer = setTimeout(() => {
+      dialogLabelScanTimer = null;
+      scanDialogShortLabels();
+    }, 60);
+  }
+
+  function clearDialogShortLabelWorkaround() {
+    if (dialogLabelScanTimer) {
+      clearTimeout(dialogLabelScanTimer);
+      dialogLabelScanTimer = null;
+    }
+    for (const el of document.querySelectorAll?.(
+      `[${DIALOG_NOWRAP_LABEL_ATTR}]`,
+    ) || []) {
+      el.removeAttribute(DIALOG_NOWRAP_LABEL_ATTR);
+    }
+  }
+
   function mountSnowObserver() {
     if (!document.body) return;
     scanSnowButtons();
     if (enabled) {
       scanLocalLocationLabels();
       scanNestedChatScrollbars();
+      scanDialogShortLabels();
     }
     if (snowObserver || typeof MutationObserver !== "function") return;
     snowObserver = new MutationObserver((records) => {
@@ -2351,9 +2455,26 @@
             records,
             "[data-testid=autoscroll-viewport],[data-testid=conversation-view]",
           ) !== false);
+      const affectsDialog =
+        enabled &&
+        (!affects || affects(records, '[role="dialog"]') !== false);
       if (affectsSnowOrComposer) scheduleSnowScan();
       if (affectsSidebar) scheduleLocalLocationScan();
-      if (affectsChatViewport) scheduleNestedScrollScan();
+      if (affectsChatViewport) {
+        scheduleNestedScrollScan();
+        scheduleOverlayScrollbarClip();
+      }
+      if (affectsDialog) scheduleDialogLabelScan();
+      if (
+        enabled &&
+        records.some(
+          (r) =>
+            r.target === document.body ||
+            r.target?.getAttribute?.("data-testid") === "overlay-scrollbar",
+        )
+      ) {
+        scheduleOverlayScrollbarClip();
+      }
     });
     snowObserver.observe(document.body, {
       subtree: true,
@@ -2371,8 +2492,170 @@
 
   const OVERLAY_SCROLLBAR_SEL = '[data-testid="overlay-scrollbar"]';
   const SIDEBAR_HOVER_SEL = '[data-sidebar-scroll-container],[role="navigation"]';
+  const CLIPPED_SCROLLBAR_ATTR = "data-agpa-clipped-scrollbar";
   let suppressedSidebarLeaveEl = null;
   let dispatchingSyntheticLeave = false;
+  let overlayClipRaf = 0;
+  let overlayAttrObserver = null;
+  let observedOverlayScrollbars = new WeakSet();
+  let syncingOverlayClip = false;
+
+  function ensureOverlayAttrObserver(sb) {
+    if (
+      !sb ||
+      !enabled ||
+      destroyed ||
+      typeof MutationObserver !== "function" ||
+      observedOverlayScrollbars.has(sb)
+    )
+      return;
+    if (!overlayAttrObserver) {
+      overlayAttrObserver = new MutationObserver(() => {
+        if (!syncingOverlayClip) clipOverlayScrollbars();
+      });
+    }
+    observedOverlayScrollbars.add(sb);
+    try {
+      overlayAttrObserver.observe(sb, {
+        attributes: true,
+        attributeFilter: ["style"],
+      });
+    } catch {}
+  }
+
+  function clipOverlayScrollbars() {
+    if (!enabled || destroyed || !document.body || syncingOverlayClip) return 0;
+    syncingOverlayClip = true;
+    try {
+      return clipOverlayScrollbarsInner();
+    } finally {
+      syncingOverlayClip = false;
+    }
+  }
+
+  function clipOverlayScrollbarsInner() {
+    const scrollbars = document.querySelectorAll?.(OVERLAY_SCROLLBAR_SEL) || [];
+    if (!scrollbars.length) return 0;
+    const viewport = document.querySelector?.(CHAT_VIEWPORT_SEL);
+    if (!viewport || typeof viewport.getBoundingClientRect !== "function")
+      return 0;
+    const vpRect = viewport.getBoundingClientRect();
+    if (!vpRect || vpRect.width <= 0 || vpRect.height <= 0) return 0;
+
+    const sidebar =
+      document.querySelector?.(
+        '[data-sidebar-scroll-container], aside[role="navigation"], nav[role="navigation"]',
+      ) || null;
+    const sidebarRect =
+      sidebar && typeof sidebar.getBoundingClientRect === "function"
+        ? sidebar.getBoundingClientRect()
+        : null;
+
+    const composer =
+      document.querySelector?.(
+        '.surface-composer, [data-testid="aux-pane-floating-composer"]',
+      ) || null;
+    const composerRect =
+      composer && typeof composer.getBoundingClientRect === "function"
+        ? composer.getBoundingClientRect()
+        : null;
+
+    const safeTop = Math.max(0, vpRect.top);
+    let safeBottom = vpRect.bottom;
+    if (
+      composerRect &&
+      composerRect.height > 20 &&
+      composerRect.top > safeTop + 24 &&
+      composerRect.top < vpRect.bottom + 40
+    ) {
+      safeBottom = Math.min(safeBottom, composerRect.top - 8);
+    }
+
+    let clippedCount = 0;
+    for (const sb of scrollbars) {
+      if (!sb || typeof sb.getBoundingClientRect !== "function") continue;
+      if (sb.closest?.('[role="dialog"]')) continue;
+      ensureOverlayAttrObserver(sb);
+      const r = sb.getBoundingClientRect();
+      if (!r || r.height <= 0 || r.width <= 0) continue;
+      // Leave sidebar scrollbar and the main chat edge scrollbar untouched.
+      if (sidebarRect && sidebarRect.width > 0 && r.right <= sidebarRect.right + 14) {
+        if (sb.hasAttribute?.(CLIPPED_SCROLLBAR_ATTR)) {
+          sb.style.clipPath = "";
+          sb.removeAttribute(CLIPPED_SCROLLBAR_ATTR);
+        }
+        continue;
+      }
+      const inMainHorizontalSpan =
+        r.left >= vpRect.left - 4 && r.right < vpRect.right - 20;
+      if (!inMainHorizontalSpan) {
+        if (sb.hasAttribute?.(CLIPPED_SCROLLBAR_ATTR)) {
+          sb.style.clipPath = "";
+          sb.removeAttribute(CLIPPED_SCROLLBAR_ATTR);
+        }
+        continue;
+      }
+
+      const cutTop = Math.max(0, safeTop - r.top);
+      const cutBottom = Math.max(0, r.bottom - safeBottom);
+      let nextClip = "";
+      if (cutTop > 0.5 || cutBottom > 0.5) {
+        nextClip =
+          cutTop + cutBottom >= r.height - 4
+            ? "inset(100% 0px 0px 0px)"
+            : `inset(${Math.ceil(cutTop)}px 0px ${Math.ceil(cutBottom)}px 0px)`;
+      }
+      if (nextClip) {
+        if (sb.style.clipPath !== nextClip) sb.style.clipPath = nextClip;
+        if (sb.getAttribute?.(CLIPPED_SCROLLBAR_ATTR) !== "true") {
+          sb.setAttribute?.(CLIPPED_SCROLLBAR_ATTR, "true");
+        }
+        clippedCount++;
+      } else if (sb.hasAttribute?.(CLIPPED_SCROLLBAR_ATTR)) {
+        if (sb.style.clipPath) sb.style.clipPath = "";
+        sb.removeAttribute(CLIPPED_SCROLLBAR_ATTR);
+      }
+    }
+    return clippedCount;
+  }
+
+  function scheduleOverlayScrollbarClip() {
+    if (!enabled || destroyed || overlayClipRaf) return;
+    const raf = globalThis.requestAnimationFrame;
+    if (typeof raf === "function") {
+      overlayClipRaf = raf(() => {
+        overlayClipRaf = 0;
+        clipOverlayScrollbars();
+      });
+    } else {
+      overlayClipRaf = setTimeout(() => {
+        overlayClipRaf = 0;
+        clipOverlayScrollbars();
+      }, 16);
+    }
+  }
+
+  function clearOverlayScrollbarClipWorkaround() {
+    if (overlayAttrObserver) {
+      overlayAttrObserver.disconnect();
+      overlayAttrObserver = null;
+    }
+    observedOverlayScrollbars = new WeakSet();
+    if (overlayClipRaf) {
+      if (typeof globalThis.cancelAnimationFrame === "function") {
+        globalThis.cancelAnimationFrame(overlayClipRaf);
+      } else {
+        clearTimeout(overlayClipRaf);
+      }
+      overlayClipRaf = 0;
+    }
+    for (const sb of document.querySelectorAll?.(
+      `[${CLIPPED_SCROLLBAR_ATTR}]`,
+    ) || []) {
+      if (sb.style) sb.style.clipPath = "";
+      sb.removeAttribute(CLIPPED_SCROLLBAR_ATTR);
+    }
+  }
 
   function handleSidebarOverlayLeave(event) {
     if (!enabled || destroyed || dispatchingSyntheticLeave) return;
@@ -2438,6 +2721,8 @@
       mountStyle();
       mountSnowObserver();
       scanNestedChatScrollbars();
+      scanDialogShortLabels();
+      clipOverlayScrollbars();
     } else {
       suppressedSidebarLeaveEl = null;
       stopRecovery();
@@ -2446,6 +2731,8 @@
       });
       clearLocalLocationWorkaround();
       clearNestedScrollWorkaround();
+      clearDialogShortLabelWorkaround();
+      clearOverlayScrollbarClipWorkaround();
       unmountStyle();
     }
   }
@@ -2496,6 +2783,11 @@
     capture: true,
     passive: false,
   });
+  listen(document, "scroll", scheduleOverlayScrollbarClip, {
+    capture: true,
+    passive: true,
+  });
+  listen(window, "resize", scheduleOverlayScrollbarClip, { passive: true });
   listen(window, "touchstart", handleUserScroll, { capture: true, passive: true });
 
   setPowerSaveEnabled(initialPowerSaveEnabled);
@@ -2512,6 +2804,8 @@
     scanComposerQueueGuards,
     scanLocalLocationLabels,
     scanNestedChatScrollbars,
+    scanDialogShortLabels,
+    clipOverlayScrollbars,
     status() {
       return {
         version: VERSION,
@@ -2538,6 +2832,8 @@
       clearSnowWorkaround({ disconnectObserver: true });
       clearLocalLocationWorkaround();
       clearNestedScrollWorkaround();
+      clearDialogShortLabelWorkaround();
+      clearOverlayScrollbarClipWorkaround();
       uninstallSnowPowerSaver({ resumeNative: true });
       syncGlobalPowerSaveState();
       batteryCleanup?.();

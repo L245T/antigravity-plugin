@@ -4,6 +4,19 @@
 
 # Changelog
 
+## 2.1.2
+
+- **Gemini integration navigation, sidebar menu & delete fixes**:
+  - Eliminate the 44px "Origin unavailable" bar flash and `WebContentsView` layout jolt during same-origin Gemini SPA navigations/refreshes while preserving strict foreign-origin warnings.
+  - Fix 2026 `gemini.google.com` sidebar actions (Delete / Rename / Pin) failing by explicitly unwrapping the inner `<button>` inside `<gem-icon-button data-test-id="actions-menu-button">`, temporarily enabling hidden sidenav interaction, and watching confirmation dialogs so the sidebar syncs right after deletion.
+  - Fix Gemini sidebar `...` / context menus getting clipped behind the docked right-hand Gemini `WebContentsView` by anchoring and clamping the menu inside sidebar bounds.
+  - Prevent the old 650ms fallback timer from interrupting in-flight Gemini SPA route loads (upgraded to progress-bar-aware waiting), fix `sameUrl` deadlocks when clicking a stalled/blank chat, adapt to 2026 `a[href="/app"]` / `data-conversation-id` / `/u/N/` prefixes, and auto-recover stalled new-chat submissions once the new chat appears at the top of the sidebar.
+- **Official i18n effort accent, battery shimmer & native UI fixes**:
+  - Restore primary/extra accent coloring on localized effort badges (e.g. `高` / `超高` in `Gemini Neon 高`) under Antigravity's official i18n across all supported languages.
+  - Fix battery power-save shimmer status text wrapping `...` onto a second line or truncating to 1/4 width (e.g. `正....`) by resetting native multi-track percentage widths, keeping a single-line inline-flex layout, and softening in-progress text to a muted tone.
+  - Clip protruding top-layer portal `overlay-scrollbar` bars against the main chat viewport and floating composer so nested step scrollbars never cut across the input box.
+  - Prevent short CJK field labels (e.g. `位置` in the Create Project modal) from wrapping vertically beside full-width controls.
+
 ## 2.1.1
 
 - **Linux ARM64 & Windows ARM64 in-app auto-updates**:

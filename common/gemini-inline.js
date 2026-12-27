@@ -1,7 +1,7 @@
 /* Layout extension for the existing Gemini guest; no session or native API bridge. */
 (() => {
   'use strict';
-  const VERSION='1.2.35';
+  const VERSION='1.2.37';
   const i18n=globalThis.__AGPAI18n;
   const externalURL=globalThis.__AGPA_EXTERNAL_URL__;delete globalThis.__AGPA_EXTERNAL_URL__;
   const icon=globalThis.__AGPA_INLINE_ICON__;
@@ -86,7 +86,7 @@
   function installInGuest(settings,createRules,validateExternal){
     if(location.origin!=='https://gemini.google.com')return {installed:false};
     const rules=createRules();
-    const VERSION='1.2.35';
+    const VERSION='1.2.37';
     const old=globalThis.__agpaInlineReturn;
     if(old?.version===VERSION){old.configure(settings);return old.status();}
     old?.destroy();
@@ -104,7 +104,7 @@
     let connOnline=typeof navigator==='undefined'?true:navigator.onLine!==false;
     let connChannelSeen=false,connLastAliveAt=0,connLastChannelAt=0,connNeedsRecovery=false,connRecoveryReason='',connRecoveryArmedAt=0,connLastTickAt=Date.now(),connLastReportedSig='1|connected|0||0',connPerfObserver=null,connHealthTimer=null;
     const canTrackConnection=typeof navigator!=='undefined';
-    let current=settings,stopped=false,queued=false,lastReportedTitle='',lastReportedChats=null,chatsTimer=null,hydrateAttempts=0,hydrateTimer=null,openNavSeq=0,openNavTimer=null,dockedModeSwitcher=null,modeSpacer=null,modeResizeObserver=null,observedComposer=null,agentPrewarmState='idle',agentPrewarmTimer=null,agentPrewarmReturnTimer=null,agentPrewarmFallbackTimer=null,agentPrefetchLink=null;
+    let current=settings,stopped=false,queued=false,lastReportedTitle='',lastReportedChats=null,chatsTimer=null,hydrateAttempts=0,hydrateTimer=null,openNavSeq=0,openNavTimer=null,newChatStallTimer=null,knownTopChatIds=null,lastNewChatSubmitAt=0,dockedModeSwitcher=null,modeSpacer=null,modeResizeObserver=null,observedComposer=null,agentPrewarmState='idle',agentPrewarmTimer=null,agentPrewarmReturnTimer=null,agentPrewarmFallbackTimer=null,agentPrefetchLink=null;
     const style=document.createElement('style');style.id='agpa-inline-return-styles';
     style.textContent=`
       #agpa-inline-return {display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;height:32px;padding:0 12px;margin-inline-end:8px;border:1px solid transparent;border-radius:999px;background:var(--gem-sys-color--surface-container,#242424);color:var(--gem-sys-color--on-surface,#e9eef6);font-family:inherit;font-weight:500;font-size:13px;line-height:1.2;cursor:pointer;white-space:nowrap;box-sizing:border-box;transition:background-color 180ms ease,border-color 200ms ease,transform 150ms ease}
@@ -535,6 +535,14 @@
           box-shadow: none !important;
           border: 0 !important;
         }
+        html[data-agpa-hide-gemini-nav="true"][data-agpa-sidenav-action="true"] bard-sidenav,
+        html[data-agpa-hide-gemini-nav="true"][data-agpa-sidenav-action="true"] mat-sidenav {
+          left: 0 !important;
+          visibility: visible !important;
+          opacity: 0 !important;
+          pointer-events: auto !important;
+          z-index: -1 !important;
+        }
         html[data-agpa-hide-gemini-nav="true"] .mat-drawer-backdrop {
           display: none !important;
           opacity: 0 !important;
@@ -695,14 +703,18 @@
       return cleanTitle(clone.textContent);
     }
     function extractChatId(el,idx){
+      const prefix=accountPathPrefix();
       const link=el.tagName==='A'?el:el.querySelector?.('a[href*="/app/"]');
       const href=link?.getAttribute('href')||'';
       const hrefMatch=href.match(/\/app\/([a-zA-Z0-9_-]{4,})/);
-      if(hrefMatch)return {id:hrefMatch[1],href:'https://gemini.google.com/app/'+hrefMatch[1]};
+      if(hrefMatch)return {id:hrefMatch[1],href:'https://gemini.google.com'+prefix+'/app/'+hrefMatch[1]};
+      const dataConvId=(el.getAttribute?.('data-conversation-id')||'').trim();
+      const convIdMatch=dataConvId.match(/^c_([a-zA-Z0-9_-]{6,})$/);
+      if(convIdMatch)return {id:convIdMatch[1],href:'https://gemini.google.com'+prefix+'/app/'+convIdMatch[1]};
       const jslog=el.getAttribute?.('jslog')||el.closest?.('[jslog]')?.getAttribute?.('jslog')||'';
       const jsMatch=jslog.match(/c_([a-zA-Z0-9_-]{6,})/);
-      if(jsMatch)return {id:jsMatch[1],href:'https://gemini.google.com/app/'+jsMatch[1]};
-      const dataId=el.getAttribute?.('data-conversation-id')||el.getAttribute?.('data-id')||'';
+      if(jsMatch)return {id:jsMatch[1],href:'https://gemini.google.com'+prefix+'/app/'+jsMatch[1]};
+      const dataId=dataConvId||el.getAttribute?.('data-id')||'';
       if(dataId)return {id:dataId,href:null};
       return {id:'dom:'+idx,href:null};
     }
@@ -1026,6 +1038,47 @@
       syncConversations();
       return snap;
     }
+    function onPossibleNewChatSubmit(e){
+      if(stopped||currentRouteChatId()||currentIsAgentRoute())return;
+      if(e.type==='keydown'){
+        if(e.key!=='Enter'||e.shiftKey||e.isComposing||e.altKey||e.ctrlKey||e.metaKey)return;
+        const target=e.target;
+        if(!target?.closest?.('rich-textarea,.ql-editor,[role="textbox"][contenteditable="true"],textarea'))return;
+        lastNewChatSubmitAt=Date.now();
+        return;
+      }
+      const btn=e.target?.closest?.('button,[role="button"]');
+      if(!btn)return;
+      const aria=(btn.getAttribute?.('aria-label')||'').trim();
+      const cls=String(btn.className||'');
+      if(/send|submit|发送|傳送|送信/i.test(aria)||/send-button/i.test(cls)||btn.getAttribute?.('data-test-id')==='send-button'){
+        lastNewChatSubmitAt=Date.now();
+      }
+    }
+    document.addEventListener('keydown',onPossibleNewChatSubmit,true);
+    document.addEventListener('click',onPossibleNewChatSubmit,true);
+    function maybeRecoverStalledNewChat(snapshot){
+      if(stopped||!snapshot||!Array.isArray(snapshot.items))return;
+      const topIds=new Set(snapshot.items.slice(0,5).map(it=>it.id).filter(id=>id&&!id.startsWith('dom:')));
+      const prevIds=knownTopChatIds;
+      knownTopChatIds=topIds;
+      if(!prevIds||!snapshot.items.length)return;
+      if(currentRouteChatId()||currentIsAgentRoute())return;
+      if(!lastNewChatSubmitAt||Date.now()-lastNewChatSubmitAt>25000)return;
+      const newest=snapshot.items.find(it=>it.id&&!it.id.startsWith('dom:')&&!prevIds.has(it.id));
+      if(!newest)return;
+      if(newChatStallTimer&&typeof clearTimeout==='function'){clearTimeout(newChatStallTimer);newChatStallTimer=null;}
+      if(typeof setTimeout!=='function')return;
+      newChatStallTimer=setTimeout(()=>{
+        newChatStallTimer=null;
+        if(stopped||currentRouteChatId()||currentIsAgentRoute())return;
+        const h=inspectConversationHealth('');
+        if(h.hasMessages||h.loading)return;
+        if(!isSafeToReload())return;
+        lastNewChatSubmitAt=0;
+        openConversation(newest);
+      },2200);
+    }
     function syncConversations(){
       if(stopped||agentPrewarmState==='warming')return;
       const rawLimit=Number(current.sidebarLimit);
@@ -1034,6 +1087,7 @@
       if(!snapshot.items.length&&!snapshot.signedOut){
         tryHydrateSidenav();
       }
+      maybeRecoverStalledNewChat(snapshot);
       const serialized=JSON.stringify(snapshot);
       if(serialized===lastReportedChats)return;
       lastReportedChats=serialized;
@@ -1081,6 +1135,37 @@
       }
       return null;
     }
+    function withInteractiveSidenav(fn){
+      const rootEl=document.documentElement;
+      const had=rootEl?.dataset?.agpaSidenavAction;
+      if(rootEl?.dataset)rootEl.dataset.agpaSidenavAction='true';
+      try{
+        const nav=document.querySelector('bard-sidenav,mat-sidenav');
+        if(nav)void nav.offsetWidth;
+        return fn();
+      }finally{
+        if(rootEl?.dataset){
+          if(had)rootEl.dataset.agpaSidenavAction=had;
+          else delete rootEl.dataset.agpaSidenavAction;
+        }
+      }
+    }
+    function isRouteLoading(){
+      for(const bar of document.querySelectorAll('mat-progress-bar,[role="progressbar"]')){
+        if(bar.closest('bard-sidenav,mat-sidenav,conversations-list,[hidden],[aria-hidden="true"]'))continue;
+        if(bar.getClientRects?.().length)return true;
+      }
+      return false;
+    }
+    function inspectConversationHealth(expectedId=''){
+      const routeId=currentRouteChatId();
+      const isAgent=currentIsAgentRoute();
+      const hasMessages=!!document.querySelector('user-query,model-response,message-content,.conversation-container,[data-test-id="user-query"],[data-test-id="model-response"]');
+      const hasZeroState=!!document.querySelector('zero-state,.zero-state,[data-test-id="zero-state"],modular-zero-state,greeting-section');
+      const loading=isRouteLoading();
+      const healthy=isAgent||(routeId&&(!expectedId||routeId===expectedId)&&hasMessages);
+      return {routeId,isAgent,hasMessages,hasZeroState,loading,healthy};
+    }
     function openConversation(spec){
       if(stopped)return false;
       cancelAgentPrewarm(false);
@@ -1090,18 +1175,37 @@
       const targetId=typeof spec?.id==='string'&&spec.id&&!spec.id.startsWith('dom:')?spec.id:'';
       const row=findRowBySpec(spec);
       if(row){
-        const clickable=row.matches('a,button')?row:row.querySelector('a[href*="/app/"],.conversation-title')||row;
-        clickable.click();
+        withInteractiveSidenav(()=>{
+          const clickable=row.matches('a,button')?row:row.querySelector('a[href*="/app/"],.conversation-title')||row;
+          void clickable.offsetWidth;
+          clickable.click();
+        });
         if(typeof setTimeout==='function'){
-          openNavTimer=setTimeout(()=>{
+          const startedAt=Date.now();
+          const poll=()=>{
             openNavTimer=null;
             if(stopped||seq!==openNavSeq)return;
+            const curId=currentRouteChatId();
+            if(targetId&&curId===targetId){
+              syncTitle();syncConversations();focusInput();
+              return;
+            }
+            const elapsed=Date.now()-startedAt;
+            const loading=isRouteLoading();
+            // Do not interrupt an in-flight Angular SPA route load at 650ms;
+            // wait up to 2800ms (or 4500ms while progress bar is active) before falling back.
+            const maxWait=loading?4500:2800;
+            if(elapsed<maxWait){
+              openNavTimer=setTimeout(poll,250);
+              return;
+            }
             if(targetId&&targetHref&&currentRouteChatId()!==targetId){
               location.assign(targetHref);
               return;
             }
             syncTitle();syncConversations();focusInput();
-          },650);
+          };
+          openNavTimer=setTimeout(poll,350);
         }
         return true;
       }
@@ -1116,22 +1220,38 @@
       cancelAgentPrewarm(false);
       openNavSeq++;
       if(openNavTimer&&typeof clearTimeout==='function'){clearTimeout(openNavTimer);openNavTimer=null;}
+      const prefix=accountPathPrefix();
       const selectors=[
         '[data-test-id="new-chat-button"] button',
         '[data-test-id="new-chat-button"] a',
         '[data-test-id="new-chat-button"]',
+        `a[href="${prefix}/app"]`,
         'a[href="/app"]',
+        'a[aria-label*="发起新对话"]',
+        'a[aria-label*="發起新對話"]',
+        'a[aria-label*="New chat" i]',
         'button[aria-label*="New chat" i]',
         'button[aria-label*="发起新对话"]',
         'button[aria-label*="發起新對話"]',
         'button[aria-label*="新对话"]',
         'button[aria-label*="新對話"]'
       ];
-      for(const sel of selectors){
-        const el=document.querySelector(sel);
-        if(el){el.click();if(typeof setTimeout==='function')setTimeout(()=>{syncTitle();syncConversations();focusInput();},120);return true;}
+      const clicked=withInteractiveSidenav(()=>{
+        for(const sel of selectors){
+          const el=document.querySelector(sel);
+          if(el){
+            void el.offsetWidth;
+            el.click();
+            return true;
+          }
+        }
+        return false;
+      });
+      if(clicked){
+        if(typeof setTimeout==='function')setTimeout(()=>{syncTitle();syncConversations();focusInput();},140);
+        return true;
       }
-      location.assign('https://gemini.google.com/app');
+      location.assign('https://gemini.google.com'+prefix+'/app');
       return true;
     }
     function openAgent(spec){
@@ -1208,74 +1328,167 @@
       }
       return false;
     }
+    function watchDialogDismissAndSync(){
+      if(stopped||typeof MutationObserver!=='function')return;
+      let sawDialog=!!document.querySelector('.cdk-overlay-container [role="dialog"],.cdk-overlay-container mat-dialog-container,[role="dialog"]');
+      const startedAt=Date.now();
+      let done=false;
+      const finish=()=>{
+        if(done)return;
+        done=true;
+        try{obs.disconnect();}catch{}
+        clearTimeout(timeoutId);
+        if(!stopped){
+          setTimeout(()=>{syncTitle();syncConversations();},160);
+          setTimeout(()=>{syncTitle();syncConversations();},550);
+          setTimeout(()=>{syncTitle();syncConversations();},1300);
+        }
+      };
+      const check=()=>{
+        if(stopped||done)return;
+        const hasDialog=!!document.querySelector('.cdk-overlay-container [role="dialog"],.cdk-overlay-container mat-dialog-container,[role="dialog"]');
+        if(hasDialog){sawDialog=true;return;}
+        if(sawDialog||Date.now()-startedAt>4000)finish();
+      };
+      const obs=new MutationObserver(check);
+      try{obs.observe(document.body,{subtree:true,childList:true,attributes:true});}catch{}
+      const timeoutId=setTimeout(()=>{
+        done=true;
+        try{obs.disconnect();}catch{}
+      },60000);
+    }
     async function conversationAction(spec){
       if(stopped||!spec?.action)return {ok:false,reason:'invalid'};
-      const row=findRowBySpec(spec);
-      if(!row)return {ok:false,reason:'not_found'};
-      const rowContainer=row.closest('[data-test-id="conversation"],gem-nav-list-item')||row;
-      rowContainer.dispatchEvent(new MouseEvent('mouseenter',{bubbles:true}));
-      rowContainer.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
-      rowContainer.dispatchEvent(new PointerEvent('pointerenter',{bubbles:true}));
-      const findTrigger=()=>
-        rowContainer.querySelector('[data-test-id="actions-menu-button"] button,[data-test-id="actions-menu-button"],.conversation-actions-menu-button,button[aria-haspopup="menu"],button[aria-label*="More" i],button[aria-label*="更多"],button[aria-label*="选项"],button[aria-label*="選項"]')||
-        rowContainer.parentElement?.querySelector?.('[data-test-id="actions-menu-button"] button,[data-test-id="actions-menu-button"],.conversation-actions-menu-button,button[aria-haspopup="menu"]');
-      let trigger=findTrigger();
-      if(!trigger){
-        await new Promise(r=>setTimeout(r,80));
-        trigger=findTrigger();
-      }
-      if(!trigger)return {ok:false,reason:'menu_button_missing'};
-      trigger.click();
-      const matchers={
-        pin:{
-          testIds:['pin-button','unpin-button'],
-          icons:['push_pin','keep','keep_off'],
-          text:/^(pin|unpin|置顶|取消置顶|置頂|取消置頂|ピン留め|固定|anheften|fijar|épingler|fissa)/i
-        },
-        rename:{
-          testIds:['rename-button'],
-          icons:['edit','drive_file_rename_outline'],
-          text:/^(rename|重命名|重新命名|名前を変更|umbenennen|renombrar|renommer|rinomina)/i
-        },
-        delete:{
-          testIds:['delete-button'],
-          icons:['delete','delete_outline'],
-          text:/^(delete|删除|刪除|削除|löschen|eliminar|supprimer|elimina)/i
+      const rootEl=document.documentElement;
+      if(rootEl?.dataset)rootEl.dataset.agpaSidenavAction='true';
+      try{
+        let row=findRowBySpec(spec);
+        if(!row&&isSidenavCollapsed()){
+          tryHydrateSidenav();
+          for(let wait=0;wait<6&&!row;wait++){
+            await new Promise(r=>setTimeout(r,120));
+            row=findRowBySpec(spec);
+          }
         }
-      }[spec.action];
-      if(!matchers)return {ok:false,reason:'unsupported'};
-      const findMenuItem=()=>{
-        const candidates=[...document.querySelectorAll('.cdk-overlay-container [role="menuitem"],.mat-mdc-menu-content button,[role="menu"] [role="menuitem"],[role="menu"] button')];
-        for(const tid of matchers.testIds){
-          const hit=candidates.find(n=>n.getAttribute('data-test-id')===tid||n.querySelector(`[data-test-id="${tid}"]`));
-          if(hit)return hit;
+        if(!row)return {ok:false,reason:'not_found'};
+        const rowContainer=row.closest('[data-test-id="conversation"],gem-nav-list-item')||row;
+        const itemWrapper=rowContainer.closest('.conversation-items-container,[data-test-id="conversation-item"],li,gem-nav-list-item')||rowContainer.parentElement||rowContainer;
+        // Force style/layout flush so temporarily un-hidden sidenav is interactive for Angular Material CDK Overlay.
+        void rowContainer.offsetWidth;
+        for(const target of new Set([itemWrapper,rowContainer,row])){
+          if(!target)continue;
+          try{
+            target.dispatchEvent(new MouseEvent('mouseenter',{bubbles:true}));
+            target.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+            if(typeof PointerEvent==='function')target.dispatchEvent(new PointerEvent('pointerenter',{bubbles:true}));
+          }catch{}
         }
-        for(const iconName of matchers.icons){
-          const hit=candidates.find(n=>n.querySelector(`[fonticon="${iconName}"],[data-mat-icon-name="${iconName}"]`)||(n.querySelector('mat-icon')?.textContent||'').trim()===iconName);
-          if(hit)return hit;
+        // Always prefer the inner real <button> over custom element host (<gem-icon-button>):
+        // a combined comma querySelector returns the ancestor <gem-icon-button> first in DOM pre-order,
+        // and clicking the host wrapper does NOT trigger Angular's matMenuTriggerFor on the inner button!
+        const triggerSelectors=[
+          '[data-test-id="actions-menu-button"] button',
+          '.gem-conversation-actions-menu-button button',
+          '.conversation-actions-menu-button button',
+          'button[data-test-id="actions-menu-button"]',
+          'button.conversation-actions-menu-button',
+          'button[aria-haspopup="menu"]',
+          'button[aria-label*="More" i]',
+          'button[aria-label*="更多"]',
+          'button[aria-label*="选项"]',
+          'button[aria-label*="選項"]',
+          'button[aria-label*="options" i]',
+          '[data-test-id="actions-menu-button"]',
+          '.gem-conversation-actions-menu-button',
+          '.conversation-actions-menu-button'
+        ];
+        const unwrapButton=(el)=>{
+          if(!el)return null;
+          if(el.tagName==='BUTTON')return el;
+          return el.querySelector?.('button')||el.shadowRoot?.querySelector?.('button')||el;
+        };
+        const findTrigger=()=>{
+          const scopes=[rowContainer,itemWrapper,rowContainer.nextElementSibling,rowContainer.parentElement].filter(Boolean);
+          for(const sel of triggerSelectors){
+            for(const scope of scopes){
+              const hit=scope.matches?.(sel)?scope:scope.querySelector?.(sel);
+              if(hit)return unwrapButton(hit);
+            }
+          }
+          return null;
+        };
+        let trigger=findTrigger();
+        for(let attempt=0;attempt<4&&!trigger;attempt++){
+          await new Promise(r=>setTimeout(r,70));
+          trigger=findTrigger();
         }
-        return candidates.find(n=>{
-          const clone=n.cloneNode(true);
-          for(const ic of clone.querySelectorAll('mat-icon,gem-icon,svg'))ic.remove();
-          return matchers.text.test((clone.textContent||'').replace(/\s+/g,' ').trim());
-        })||null;
-      };
-      let menuItem=null;
-      for(let attempt=0;attempt<14;attempt++){
-        menuItem=findMenuItem();
-        if(menuItem)break;
-        await new Promise(r=>setTimeout(r,60));
+        if(!trigger)return {ok:false,reason:'menu_button_missing'};
+        try{
+          if(typeof PointerEvent==='function'){
+            trigger.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,button:0}));
+          }
+          trigger.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true,button:0}));
+          trigger.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true,button:0}));
+        }catch{}
+        trigger.click();
+        const matchers={
+          pin:{
+            testIds:['pin-button','unpin-button'],
+            icons:['push_pin','keep','keep_off'],
+            text:/^(pin|unpin|置顶|取消置顶|置頂|取消置頂|固定|取消固定|ピン留め|anheften|fijar|épingler|fissa)/i
+          },
+          rename:{
+            testIds:['rename-button'],
+            icons:['edit','drive_file_rename_outline'],
+            text:/^(rename|重命名|重新命名|名前を変更|umbenennen|renombrar|renommer|rinomina)/i
+          },
+          delete:{
+            testIds:['delete-button'],
+            icons:['delete','delete_outline','delete_forever'],
+            text:/^(delete|删除|刪除|削除|löschen|eliminar|supprimer|elimina)/i
+          }
+        }[spec.action];
+        if(!matchers)return {ok:false,reason:'unsupported'};
+        const findMenuItem=()=>{
+          const preferred=[...document.querySelectorAll('.cdk-overlay-container .conversation-actions-menu [role="menuitem"],.cdk-overlay-container .conversation-actions-menu button')];
+          const fallback=[...document.querySelectorAll('.cdk-overlay-container [role="menuitem"],.cdk-overlay-container .mat-mdc-menu-content button,.mat-mdc-menu-content button,[role="menu"] [role="menuitem"],[role="menu"] button')];
+          const candidates=preferred.length?preferred:fallback;
+          for(const tid of matchers.testIds){
+            const hit=candidates.find(n=>n.getAttribute('data-test-id')===tid||n.querySelector(`[data-test-id="${tid}"]`));
+            if(hit)return hit;
+          }
+          for(const iconName of matchers.icons){
+            const hit=candidates.find(n=>n.querySelector(`[fonticon="${iconName}"],[data-mat-icon-name="${iconName}"]`)||(n.querySelector('mat-icon')?.textContent||'').trim()===iconName);
+            if(hit)return hit;
+          }
+          return candidates.find(n=>{
+            const clone=n.cloneNode(true);
+            for(const ic of clone.querySelectorAll('mat-icon,gem-icon,svg'))ic.remove();
+            return matchers.text.test((clone.textContent||'').replace(/\s+/g,' ').trim());
+          })||null;
+        };
+        let menuItem=null;
+        for(let attempt=0;attempt<16;attempt++){
+          menuItem=findMenuItem();
+          if(menuItem)break;
+          await new Promise(r=>setTimeout(r,60));
+        }
+        if(!menuItem)return {ok:false,reason:'menu_item_missing'};
+        menuItem.click();
+        if(spec.action==='rename'){
+          setTimeout(()=>{
+            const input=document.querySelector('.cdk-overlay-container input:not([type="hidden"]),[role="dialog"] input:not([type="hidden"])');
+            if(input&&typeof input.focus==='function'){input.focus();input.select?.();}
+          },140);
+          watchDialogDismissAndSync();
+        }else if(spec.action==='delete'){
+          watchDialogDismissAndSync();
+        }
+        setTimeout(()=>{syncTitle();syncConversations();},240);
+        return {ok:true};
+      }finally{
+        if(rootEl?.dataset)delete rootEl.dataset.agpaSidenavAction;
       }
-      if(!menuItem)return {ok:false,reason:'menu_item_missing'};
-      menuItem.click();
-      if(spec.action==='rename'){
-        setTimeout(()=>{
-          const input=document.querySelector('.cdk-overlay-container input:not([type="hidden"]),[role="dialog"] input:not([type="hidden"])');
-          if(input&&typeof input.focus==='function'){input.focus();input.select?.();}
-        },140);
-      }
-      setTimeout(()=>{syncTitle();syncConversations();},220);
-      return {ok:true};
     }
     function readConversationTitle(){
       const inSidebar=el=>!!el?.closest?.('bard-sidenav,side-navigation-content,mat-sidenav,[data-test-id="side-nav"],aside');
@@ -1404,6 +1617,7 @@
       conversationAction,
       loadMoreConversations,
       isSafeToReload,
+      inspectConversationHealth,
       getConnectionHealth,
       syncNow,
       getConversations:readConversations,
@@ -1429,6 +1643,9 @@
         if(chatsTimer&&typeof clearTimeout==='function'){clearTimeout(chatsTimer);chatsTimer=null;}
         if(hydrateTimer&&typeof clearTimeout==='function'){clearTimeout(hydrateTimer);hydrateTimer=null;}
         if(openNavTimer&&typeof clearTimeout==='function'){clearTimeout(openNavTimer);openNavTimer=null;}
+        if(newChatStallTimer&&typeof clearTimeout==='function'){clearTimeout(newChatStallTimer);newChatStallTimer=null;}
+        document.removeEventListener('keydown',onPossibleNewChatSubmit,true);
+        document.removeEventListener('click',onPossibleNewChatSubmit,true);
         if(cometDelayTimer&&typeof clearTimeout==='function'){clearTimeout(cometDelayTimer);cometDelayTimer=null;}
         if(cometFadeTimer&&typeof clearTimeout==='function'){clearTimeout(cometFadeTimer);cometFadeTimer=null;}
         if(cometStopTimer&&typeof clearTimeout==='function'){clearTimeout(cometStopTimer);cometStopTimer=null;}
@@ -1460,6 +1677,7 @@
         if(document.documentElement?.dataset){
           delete document.documentElement.dataset.agpaGeminiRestyle;
           delete document.documentElement.dataset.agpaHideGeminiNav;
+          delete document.documentElement.dataset.agpaSidenavAction;
         }
         delete globalThis.__agpaInlineReturn;
       }
@@ -1492,8 +1710,16 @@
     try{return new URL(tracked.getURL()).origin==='https://gemini.google.com';}
     catch{return false;}
   }
+  let lastForcedNavUrl='',lastForcedNavAt=0;
   function forceFreshLoad(targetHref,sameUrl){
     if(!tracked)return false;
+    const now=Date.now();
+    const dedupKey=targetHref||safeGetURL()||'__reload__';
+    if(dedupKey===lastForcedNavUrl&&now-lastForcedNavAt<1200){
+      return true;
+    }
+    lastForcedNavUrl=dedupKey;
+    lastForcedNavAt=now;
     if(sameUrl&&typeof tracked.reload==='function'){
       tracked.reload();
       return true;
@@ -1920,6 +2146,18 @@
         }
       }
       if(sameUrl){
+        // Do not silently no-op when the URL already matches targetId but the
+        // page is stuck on a blank/zero-state screen (e.g. after a stalled new-chat submit or reload).
+        const health=await isolated(`globalThis.__agpaInlineReturn?.inspectConversationHealth?.(${JSON.stringify(targetId)})`).catch(()=>null);
+        if(health&&health.healthy===false&&health.loading!==true){
+          const retried=!!(await isolated(`globalThis.__agpaInlineReturn?.openConversation?.(${JSON.stringify(spec||{})})`).catch(()=>false));
+          if(!retried&&targetHref){
+            forceFreshLoad(targetHref,true);
+            recordFreshLoad();
+          }
+          return true;
+        }
+        await isolated('globalThis.__agpaInlineReturn?.focusInput?.()').catch(()=>{});
         return true;
       }
       try{

@@ -91,6 +91,15 @@ test("navigation start cannot hide a foreign identity before Gemini commits", as
   page,
 }) => {
   await setup(page);
+  // Same-origin Gemini navigation while already on trusted Gemini stays quiet (no Origin unavailable flash)
+  await page.evaluate(() =>
+    navigate(
+      "https://gemini.google.com/app/cb5bd6c53323422c",
+      "did-start-navigation",
+    ),
+  );
+  await expect(page.locator("[data-agpa-guest-identity]")).toBeHidden();
+
   await page.evaluate(() =>
     navigate("https://evil.example", "did-start-navigation"),
   );

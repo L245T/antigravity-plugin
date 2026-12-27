@@ -2204,3 +2204,276 @@ test("native-workarounds flattens 3rd-level nested chat scrollbars, prevents mai
   assert.equal(commandOut.getAttribute("data-agpa-nested-scroll-flattened"), null);
   context.__AGNativeWorkarounds.destroy();
 });
+
+test("native-workarounds keeps battery shimmer single-line muted and prevents CJK dialog labels from wrapping", () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../common/native-workarounds.js"),
+    "utf8",
+  );
+  const headChildren = [];
+  function makeNode(tag, { attrs = {}, text = "", display = "block", flexDirection = "row", parent = null } = {}) {
+    const map = new Map(Object.entries(attrs));
+    const node = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      id: "",
+      textContent: text,
+      parentElement: parent,
+      children: [],
+      isConnected: true,
+      style: { display, flexDirection },
+      setAttribute(k, v) {
+        map.set(k, String(v));
+      },
+      getAttribute(k) {
+        return map.has(k) ? map.get(k) : null;
+      },
+      hasAttribute(k) {
+        return map.has(k);
+      },
+      removeAttribute(k) {
+        map.delete(k);
+      },
+      matches(sel) {
+        return sel.split(",").some((part) => {
+          const s = part.trim();
+          if (s === '[role="dialog"]') return map.get("role") === "dialog";
+          if (s === '[role="combobox"]') return map.get("role") === "combobox";
+          if (s === "button") return this.tagName === "BUTTON";
+          return false;
+        });
+      },
+      closest(sel) {
+        let cur = this;
+        while (cur) {
+          if (cur.matches?.(sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      querySelector(sel) {
+        for (const child of this.children) {
+          if (child.matches?.(sel)) return child;
+          const nested = child.querySelector?.(sel);
+          if (nested) return nested;
+        }
+        return null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const child of n.children) {
+            if (
+              sel.includes("div") &&
+              ["DIV", "SECTION", "FORM"].includes(child.tagName)
+            ) {
+              out.push(child);
+            }
+            if (
+              sel.includes("data-agpa-nowrap-label") &&
+              child.hasAttribute("data-agpa-nowrap-label")
+            ) {
+              out.push(child);
+            }
+            walk(child);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      remove() {
+        const idx = headChildren.indexOf(this);
+        if (idx >= 0) headChildren.splice(idx, 1);
+        this.isConnected = false;
+      },
+    };
+    if (parent) parent.children.push(node);
+    return node;
+  }
+
+  const body = makeNode("body");
+  const dialog = makeNode("div", { attrs: { role: "dialog" }, parent: body });
+  const formRow = makeNode("div", {
+    display: "flex",
+    flexDirection: "row",
+    parent: dialog,
+  });
+  const locationLabel = makeNode("span", { text: "位置", parent: formRow });
+  makeNode("button", {
+    attrs: { role: "combobox" },
+    text: "这台电脑",
+    parent: formRow,
+  });
+
+  const rootAttrs = new Map();
+  const rootClasses = new Set();
+  const doc = {
+    documentElement: {
+      setAttribute: (k, v) => rootAttrs.set(k, String(v)),
+      getAttribute: (k) => (rootAttrs.has(k) ? rootAttrs.get(k) : null),
+      removeAttribute: (k) => rootAttrs.delete(k),
+      classList: {
+        add: (c) => rootClasses.add(c),
+        remove: (c) => rootClasses.delete(c),
+        contains: (c) => rootClasses.has(c),
+      },
+    },
+    head: {
+      append(el) {
+        el.isConnected = true;
+        headChildren.push(el);
+      },
+    },
+    body,
+    createElement: (tag) => makeNode(tag),
+    querySelector: () => null,
+    querySelectorAll: (sel) => {
+      if (sel === '[role="dialog"]') return [dialog];
+      if (sel.includes("data-agpa-nowrap-label")) {
+        return locationLabel.hasAttribute("data-agpa-nowrap-label")
+          ? [locationLabel]
+          : [];
+      }
+      return [];
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const context = {
+    document: doc,
+    window: { addEventListener() {}, removeEventListener() {} },
+    setTimeout,
+    clearTimeout,
+    getComputedStyle: (el) => ({
+      display: el?.style?.display || "block",
+      flexDirection: el?.style?.flexDirection || "row",
+    }),
+    __AGPA_NATIVE_WORKAROUNDS__: true,
+    __AGPA_NATIVE_FUNCTIONAL_WORKAROUNDS__: false,
+    __AGPA_BATTERY_POWER_SAVE__: true,
+    __AGPA_POWER_STATE__: { onBattery: true, hasBattery: true, source: "test" },
+  };
+  context.globalThis = context;
+  vm.createContext(context);
+  vm.runInContext(source, context);
+
+  // 1. Battery power-save shimmer CSS keeps single-line inline-flex and muted tone
+  const psStyle = headChildren.find((n) => n.id === "agpa-battery-power-save-styles");
+  assert.ok(psStyle);
+  assert.match(psStyle.textContent, /\.animate-shimmer-text\s*\{[\s\S]*display:\s*inline-flex\s*!important/);
+  assert.match(psStyle.textContent, /\.animate-shimmer-text\s*\{[\s\S]*flex-wrap:\s*nowrap\s*!important/);
+  assert.match(psStyle.textContent, /\.animate-shimmer-text\s*\{[\s\S]*opacity:\s*0\.68\s*!important/);
+  assert.match(psStyle.textContent, /\.shimmer-text-content\s*\{[\s\S]*width:\s*auto\s*!important/);
+  assert.match(psStyle.textContent, /\.animate-shimmer-text::after\s*\{[\s\S]*flex-shrink:\s*0\s*!important/);
+
+  // 2. Dialog short CJK label "位置" is marked nowrap and restored when disabled
+  assert.equal(locationLabel.getAttribute("data-agpa-nowrap-label"), "true");
+  const mainStyle = headChildren.find((n) => n.id === "agpa-native-workarounds-styles");
+  assert.ok(mainStyle);
+  assert.match(mainStyle.textContent, /\[data-agpa-nowrap-label="true"\]/);
+  assert.match(mainStyle.textContent, /white-space:\s*nowrap\s*!important/);
+
+  context.__AGNativeWorkarounds.setEnabled(false);
+  assert.equal(locationLabel.getAttribute("data-agpa-nowrap-label"), null);
+  context.__AGNativeWorkarounds.destroy();
+});
+
+test("native-workarounds clips nested overlay-scrollbar protruding over floating composer while keeping sidebar and main edge scrollbars untouched", () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../common/native-workarounds.js"),
+    "utf8",
+  );
+  function makeRectNode(attrs, rect) {
+    const map = new Map(Object.entries(attrs || {}));
+    return {
+      nodeType: 1,
+      style: { clipPath: "" },
+      getBoundingClientRect: () => ({ ...rect }),
+      setAttribute: (k, v) => map.set(k, String(v)),
+      getAttribute: (k) => (map.has(k) ? map.get(k) : null),
+      hasAttribute: (k) => map.has(k),
+      removeAttribute: (k) => map.delete(k),
+      closest: () => null,
+      remove() {},
+    };
+  }
+
+  const viewport = makeRectNode(
+    { "data-testid": "autoscroll-viewport" },
+    { left: 260, right: 1200, top: 48, bottom: 820, width: 940, height: 772 },
+  );
+  const sidebar = makeRectNode(
+    { role: "navigation" },
+    { left: 0, right: 260, top: 0, bottom: 820, width: 260, height: 820 },
+  );
+  const composer = makeRectNode(
+    { class: "surface-composer" },
+    { left: 320, right: 1080, top: 690, bottom: 800, width: 760, height: 110 },
+  );
+  const sidebarSb = makeRectNode(
+    { "data-testid": "overlay-scrollbar" },
+    { left: 252, right: 258, top: 80, bottom: 500, width: 6, height: 420 },
+  );
+  const mainEdgeSb = makeRectNode(
+    { "data-testid": "overlay-scrollbar" },
+    { left: 1192, right: 1198, top: 48, bottom: 816, width: 6, height: 768 },
+  );
+  const nestedProtrudingSb = makeRectNode(
+    { "data-testid": "overlay-scrollbar" },
+    { left: 1074, right: 1080, top: 300, bottom: 790, width: 6, height: 490 },
+  );
+
+  const doc = {
+    documentElement: makeRectNode({}, { left: 0, right: 1200, top: 0, bottom: 820, width: 1200, height: 820 }),
+    head: { append() {} },
+    body: {
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    createElement: () => makeRectNode({}, { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }),
+    querySelector: (sel) => {
+      if (sel.includes("autoscroll-viewport")) return viewport;
+      if (sel.includes("navigation")) return sidebar;
+      if (sel.includes("surface-composer")) return composer;
+      return null;
+    },
+    querySelectorAll: (sel) => {
+      if (sel === '[data-testid="overlay-scrollbar"]') {
+        return [sidebarSb, mainEdgeSb, nestedProtrudingSb];
+      }
+      if (sel.includes("data-agpa-clipped-scrollbar")) {
+        return [sidebarSb, mainEdgeSb, nestedProtrudingSb].filter((n) =>
+          n.hasAttribute("data-agpa-clipped-scrollbar"),
+        );
+      }
+      return [];
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const context = {
+    document: doc,
+    window: { addEventListener() {}, removeEventListener() {} },
+    setTimeout,
+    clearTimeout,
+    __AGPA_NATIVE_WORKAROUNDS__: true,
+    __AGPA_NATIVE_FUNCTIONAL_WORKAROUNDS__: false,
+    __AGPA_BATTERY_POWER_SAVE__: false,
+  };
+  context.globalThis = context;
+  vm.createContext(context);
+  vm.runInContext(source, context);
+
+  // Nested scrollbar protruding from y=300..790 over composer top=690 (safeBottom=682) is clipped by 108px at bottom
+  assert.equal(nestedProtrudingSb.style.clipPath, "inset(0px 0px 108px 0px)");
+  assert.equal(nestedProtrudingSb.getAttribute("data-agpa-clipped-scrollbar"), "true");
+  // Sidebar and main right-edge scrollbars stay untouched
+  assert.equal(sidebarSb.style.clipPath, "");
+  assert.equal(mainEdgeSb.style.clipPath, "");
+
+  // Disabling restores clipPath cleanly
+  context.__AGNativeWorkarounds.setEnabled(false);
+  assert.equal(nestedProtrudingSb.style.clipPath, "");
+  assert.equal(nestedProtrudingSb.getAttribute("data-agpa-clipped-scrollbar"), null);
+  context.__AGNativeWorkarounds.destroy();
+});
