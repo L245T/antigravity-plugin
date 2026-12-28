@@ -1,7 +1,7 @@
 /* Optional, reversible workarounds for known upstream Antigravity UI bugs. */
 (() => {
   "use strict";
-  const VERSION = "1.1.18";
+  const VERSION = "1.1.21";
   const initialEnabled = globalThis.__AGPA_NATIVE_WORKAROUNDS__ !== false;
   delete globalThis.__AGPA_NATIVE_WORKAROUNDS__;
   const initialFunctionalEnabled =
@@ -147,7 +147,7 @@
       background: color-mix(in srgb, var(--foreground, #0a0a0c) 24%, transparent) !important;
     }
     /* Dialog inline form rows: prevent short CJK field labels (e.g. "位置" in Create Project modal) from wrapping vertically beside full-width controls */
-    [role="dialog"] label:has(+ button, + [role="combobox"], + select, + input, + div > button, + div > [role="combobox"], + div > select, + div > input),
+    [role="dialog"] label:not([class*="agpa-"]):not(:has(p, div, input, button, select, textarea)):has(+ button, + [role="combobox"], + select, + input, + div > button, + div > [role="combobox"], + div > select, + div > input),
     [role="dialog"] [data-agpa-nowrap-label="true"] {
       white-space: nowrap !important;
       flex-shrink: 0 !important;
@@ -378,11 +378,55 @@
     listeners.push(() => target.removeEventListener(event, handler, options));
   }
 
+  const CHAT_VIEWPORT_SEL = '[data-testid="autoscroll-viewport"]';
+  const NON_CHAT_SCROLL_EXCLUDE_SEL =
+    '[role="dialog"],[data-agpa-gemini],[data-agpa-right-panel],[data-agpa-usage-ui],[data-agpa-library-ui],[data-sidebar-scroll-container],[data-testid="sidebar-navigation-items"],[role="navigation"],aside,nav';
+  const SIDEBAR_DESCENDANT_SEL =
+    '[data-testid="conversation-row-sidebar"],[data-testid="project-header"],[data-sidebar-scroll-container]';
+
+  function isNonChatScrollContainer(el) {
+    if (!el || el.nodeType !== 1) return true;
+    if (
+      el.matches?.(NON_CHAT_SCROLL_EXCLUDE_SEL) ||
+      el.closest?.(NON_CHAT_SCROLL_EXCLUDE_SEL)
+    ) {
+      return true;
+    }
+    if (el.querySelector?.(SIDEBAR_DESCENDANT_SEL)) {
+      return true;
+    }
+    return false;
+  }
+
+  function isSidebarRowSelected(row) {
+    if (!row || row.nodeType !== 1) return false;
+    if (
+      row.getAttribute?.("data-selected") === "true" ||
+      row.getAttribute?.("aria-current") === "page" ||
+      row.getAttribute?.("aria-selected") === "true"
+    ) {
+      return true;
+    }
+    return Boolean(
+      row.querySelector?.(
+        '[data-selected="true"],[aria-current="page"],[aria-selected="true"]',
+      ),
+    );
+  }
+
+  function findChatViewport() {
+    const vp = document.querySelector?.(CHAT_VIEWPORT_SEL);
+    if (vp && vp.nodeType === 1 && !isNonChatScrollContainer(vp)) {
+      return vp;
+    }
+    return null;
+  }
+
   function isScrollable(el) {
     if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement) {
       return false;
     }
-    if (el.closest?.("[role=dialog],[data-agpa-gemini],aside,nav")) {
+    if (isNonChatScrollContainer(el)) {
       return false;
     }
     const style = globalThis.getComputedStyle?.(el);
@@ -392,17 +436,35 @@
     return el.clientHeight >= 160 && el.scrollHeight > el.clientHeight + 4;
   }
 
-  function findScrollContainer(origin) {
+  function findScrollContainer(origin, { strictChatOnly = false } = {}) {
+    if (strictChatOnly) {
+      const vp = findChatViewport();
+      if (vp) return isScrollable(vp) ? vp : null;
+      const convView = document.querySelector?.('[data-testid="conversation-view"]');
+      if (convView && !isNonChatScrollContainer(convView)) {
+        if (isScrollable(convView)) return convView;
+        if (typeof convView.querySelectorAll === "function") {
+          for (const el of convView.querySelectorAll("div,section")) {
+            if (isScrollable(el)) return el;
+          }
+        }
+      }
+      return null;
+    }
     let cur = origin?.nodeType === 1 ? origin : origin?.parentElement;
     while (cur && cur !== document.body) {
       if (isScrollable(cur)) return cur;
       cur = cur.parentElement;
     }
-    const preferred = document.querySelector?.('[data-testid="autoscroll-viewport"]');
-    if (preferred && isScrollable(preferred)) return preferred;
+    const preferred = findChatViewport();
+    if (preferred) {
+      return isScrollable(preferred) ? preferred : null;
+    }
     let best = null;
     let bestArea = 0;
-    const root = document.querySelector("main") || document.body;
+    const root =
+      document.querySelector?.('[data-testid="conversation-view"],main') ||
+      document.body;
     if (!root || typeof root.querySelectorAll !== "function") return null;
     for (const el of root.querySelectorAll("div,section,main")) {
       if (!isScrollable(el)) continue;
@@ -444,8 +506,25 @@
 
   function recoverScroll(scroller, state = {}) {
     if (!enabled || destroyed || !scroller || !scroller.isConnected) return false;
-    const mode = state.mode === "composer" ? "composer" : "card";
+    if (scroller.nodeType === 1 && isNonChatScrollContainer(scroller)) {
+      return false;
+    }
+    const mode =
+      state.mode === "composer"
+        ? "composer"
+        : state.mode === "switch"
+          ? "switch"
+          : "card";
     const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    if (mode === "switch") {
+      if (maxScroll > 0 && maxScroll - scroller.scrollTop > 24) {
+        state.applyingScroll = true;
+        scroller.scrollTop = maxScroll;
+        state.applyingScroll = false;
+        return true;
+      }
+      return false;
+    }
     let adjusted = false;
     const scrollerRect =
       typeof scroller.getBoundingClientRect === "function"
@@ -549,23 +628,42 @@
 
   function beginRecovery(origin, options = {}) {
     if (!enabled || destroyed) return;
-    const scroller = findScrollContainer(origin);
-    if (!scroller) return;
+    const mode =
+      options.mode === "composer"
+        ? "composer"
+        : options.mode === "switch"
+          ? "switch"
+          : "card";
+    const isSwitch = mode === "switch";
+    const initialViewport = isSwitch ? findChatViewport() : null;
+    const scroller = isSwitch
+      ? initialViewport && isScrollable(initialViewport)
+        ? initialViewport
+        : null
+      : findScrollContainer(origin);
+    if (!isSwitch && !scroller) return;
     stopRecovery();
-    const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const maxScroll = scroller
+      ? Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+      : 0;
     const state = {
       scroller,
-      mode: options.mode === "composer" ? "composer" : "card",
-      prevScrollHeight: scroller.scrollHeight,
-      wasNearBottom: maxScroll - scroller.scrollTop <= 220,
+      mode,
+      clickedRow: options.clickedRow || null,
+      prevViewport: initialViewport,
+      prevFirstChild: initialViewport?.firstElementChild || null,
+      prevLastChild: initialViewport?.lastElementChild || null,
+      prevChildCount: initialViewport?.childElementCount ?? 0,
+      prevScrollHeight: scroller
+        ? scroller.scrollHeight
+        : (initialViewport?.scrollHeight ?? 0),
+      sawViewportDetach: !initialViewport,
+      switchConfirmed: !initialViewport,
+      wasNearBottom: scroller ? maxScroll - scroller.scrollTop <= 220 : true,
       applyingScroll: false,
+      observedTarget: null,
     };
     activeRecovery = state;
-
-    const runCheck = () => {
-      if (!activeRecovery || activeRecovery !== state) return;
-      recoverScroll(state.scroller, state);
-    };
 
     const scheduleCheck = () => {
       if (recoveryRaf) return;
@@ -575,13 +673,12 @@
       });
     };
 
-    recoveryObserver = new MutationObserver(scheduleCheck);
-    recoveryObserver.observe(scroller, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-    });
-    if (typeof scroller.addEventListener === "function") {
+    const bindScrollerEvents = (target) => {
+      if (recoveryScrollCleanup) {
+        recoveryScrollCleanup();
+        recoveryScrollCleanup = null;
+      }
+      if (!target || typeof target.addEventListener !== "function") return;
       const onScroll = () => {
         if (!activeRecovery || activeRecovery !== state || state.applyingScroll) {
           return;
@@ -591,21 +688,126 @@
       const onUserScroll = () => {
         if (activeRecovery === state) stopRecovery();
       };
-      scroller.addEventListener("scroll", onScroll, { passive: true });
-      scroller.addEventListener("wheel", onUserScroll, { passive: true });
-      scroller.addEventListener("touchmove", onUserScroll, { passive: true });
+      target.addEventListener("scroll", onScroll, { passive: true });
+      target.addEventListener("wheel", onUserScroll, { passive: true });
+      target.addEventListener("touchmove", onUserScroll, { passive: true });
+      if (isSwitch) {
+        target.addEventListener("pointerdown", onUserScroll, { passive: true });
+      }
       recoveryScrollCleanup = () => {
-        scroller.removeEventListener?.("scroll", onScroll);
-        scroller.removeEventListener?.("wheel", onUserScroll);
-        scroller.removeEventListener?.("touchmove", onUserScroll);
+        target.removeEventListener?.("scroll", onScroll);
+        target.removeEventListener?.("wheel", onUserScroll);
+        target.removeEventListener?.("touchmove", onUserScroll);
+        if (isSwitch) {
+          target.removeEventListener?.("pointerdown", onUserScroll);
+        }
       };
+    };
+
+    const observeForState = (target, opts) => {
+      if (!recoveryObserver || !target || state.observedTarget === target) return;
+      try {
+        recoveryObserver.disconnect();
+        recoveryObserver.observe(target, opts);
+        state.observedTarget = target;
+      } catch {}
+    };
+
+    const getSwitchWaitRoot = () =>
+      document.querySelector?.('[data-testid="sidebar-split"]') || document.body;
+
+    const runCheck = () => {
+      if (!activeRecovery || activeRecovery !== state) return;
+      if (isSwitch) {
+        const currentVp = findChatViewport();
+        if (!currentVp) {
+          state.sawViewportDetach = true;
+          state.scroller = null;
+          bindScrollerEvents(null);
+          observeForState(getSwitchWaitRoot(), {
+            subtree: true,
+            childList: true,
+          });
+          return;
+        }
+        if (!state.switchConfirmed) {
+          const viewportReplaced =
+            state.sawViewportDetach ||
+            (state.prevViewport && currentVp !== state.prevViewport);
+          const contentChanged =
+            currentVp.firstElementChild !== state.prevFirstChild ||
+            currentVp.lastElementChild !== state.prevLastChild ||
+            (currentVp.childElementCount ?? 0) !== state.prevChildCount ||
+            Math.abs((currentVp.scrollHeight || 0) - state.prevScrollHeight) >= 40;
+          const rowNowSelected = Boolean(
+            state.clickedRow && isSidebarRowSelected(state.clickedRow),
+          );
+          const endpointsReplaced = Boolean(
+            state.prevFirstChild &&
+              currentVp.firstElementChild &&
+              currentVp.firstElementChild !== state.prevFirstChild &&
+              currentVp.lastElementChild !== state.prevLastChild,
+          );
+          if (
+            viewportReplaced ||
+            (rowNowSelected && contentChanged) ||
+            endpointsReplaced
+          ) {
+            state.switchConfirmed = true;
+          } else {
+            observeForState(getSwitchWaitRoot(), {
+              subtree: true,
+              childList: true,
+            });
+            return;
+          }
+        }
+        if (state.scroller !== currentVp) {
+          state.scroller = currentVp;
+          bindScrollerEvents(currentVp);
+        }
+        observeForState(currentVp, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+        });
+        if (!isScrollable(currentVp)) return;
+        recoverScroll(currentVp, state);
+        return;
+      }
+      recoverScroll(state.scroller, state);
+    };
+
+    recoveryObserver = new MutationObserver(scheduleCheck);
+    if (isSwitch) {
+      observeForState(getSwitchWaitRoot(), {
+        subtree: true,
+        childList: true,
+      });
+    } else {
+      observeForState(scroller, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+      bindScrollerEvents(scroller);
     }
     scheduleCheck();
-    recoveryCheckTimers.push(
-      setTimeout(runCheck, 120),
-      setTimeout(runCheck, 360),
-    );
-    recoveryTimer = setTimeout(stopRecovery, 2500);
+    if (isSwitch) {
+      recoveryCheckTimers.push(
+        setTimeout(runCheck, 60),
+        setTimeout(runCheck, 180),
+        setTimeout(runCheck, 420),
+        setTimeout(runCheck, 850),
+      );
+      recoveryTimer = setTimeout(stopRecovery, 1600);
+    } else {
+      recoveryCheckTimers.push(
+        setTimeout(runCheck, 120),
+        setTimeout(runCheck, 360),
+      );
+      recoveryTimer = setTimeout(stopRecovery, 2500);
+    }
   }
 
   function isComposerSendButton(button) {
@@ -853,6 +1055,21 @@
       }
     }
     if (!enabled) return;
+    const sidebarRow = target?.closest?.(
+      '[data-testid="conversation-row-sidebar"],[data-sidebar-row-id]',
+    );
+    if (
+      sidebarRow &&
+      !sidebarRow.closest?.("[role=dialog],[data-agpa-gemini]") &&
+      !target?.closest?.(
+        '[data-testid="conversation-row-menu-button"],[aria-haspopup="menu"],input,textarea,[contenteditable="true"]',
+      )
+    ) {
+      if (!isSidebarRowSelected(sidebarRow)) {
+        beginRecovery(null, { mode: "switch", clickedRow: sidebarRow });
+      }
+      return;
+    }
     const choiceOption = target?.closest?.(
       "[role=radio],[role=option],[role=menuitemradio]",
     );
@@ -881,10 +1098,23 @@
       dismissSnowButton();
       return;
     }
+    const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
+    if (
+      activeRecovery &&
+      (event.key === "PageUp" ||
+        event.key === "PageDown" ||
+        event.key === "Home" ||
+        event.key === "End" ||
+        event.key === "ArrowUp" ||
+        event.key === "ArrowDown") &&
+      !target?.closest?.('input,textarea,[contenteditable="true"]')
+    ) {
+      stopRecovery();
+      return;
+    }
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) {
       return;
     }
-    const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
     if (!target || target.closest?.("[role=dialog],[data-agpa-gemini]")) return;
     const inComposer = isInComposerSubmitZone(target);
     if (functionalEnabled && inComposer) {
@@ -2166,7 +2396,6 @@
     styleEl = null;
   }
 
-  const CHAT_VIEWPORT_SEL = '[data-testid="autoscroll-viewport"]';
   const NESTED_SCROLL_EXCLUDE_SEL =
     '[role="dialog"],[role="menu"],[role="listbox"],[role="tooltip"],[data-testid="composer"],[data-agpa-context-ui],[data-agpa-usage-ui],[data-agpa-right-panel],[data-agpa-gemini],textarea,input,select,[contenteditable="true"]';
   const NESTED_SCROLL_CANDIDATE_SEL =
@@ -2363,6 +2592,12 @@
         continue;
       const rows = dialog.querySelectorAll?.("div,section,form") || [];
       for (const row of rows) {
+        if (
+          row.closest?.(
+            ".agpa-app-icon-section,[data-agpa-flow-settings],[data-agpa-extensions-settings]",
+          )
+        )
+          continue;
         const kids = row.children;
         if (!kids || kids.length < 2 || kids.length > 4) continue;
         let cs;

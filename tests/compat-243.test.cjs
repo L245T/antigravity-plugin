@@ -520,3 +520,180 @@ test("REQ-041 Settings nav: 2.43.0 Usage & future native tabs do not get duplica
   );
   assert.match(modelUiSrc, /settings-nav-item-Usage/);
 });
+
+test("model-ui auto-forces fresh cloud quota after cooldown (15s dashboard / 30s hover popup) while throttling bursts", async () => {
+  const modelUiSrc = fs.readFileSync(
+    path.join(ROOT, "common", "model-ui.js"),
+    "utf8",
+  );
+  let now = 1_700_000_000_000;
+  const calls = [];
+  const service = {
+    async retrieveUserQuotaSummary(...args) {
+      calls.push(args);
+      return {
+        response: {
+          groups: [
+            {
+              displayName: "Gemini",
+              buckets: [
+                {
+                  bucketId: "b1",
+                  window: "5h",
+                  remaining: { case: "remainingFraction", value: 0.9 },
+                },
+              ],
+            },
+          ],
+          bankedResets: [],
+        },
+      };
+    },
+  };
+  const makeDomNode = (tag, attrs = {}) => {
+    const attrMap = new Map(Object.entries(attrs));
+    const el = {
+      tagName: tag.toUpperCase(),
+      nodeType: 1,
+      children: [],
+      style: {},
+      dataset: {},
+      className: attrs.class || "",
+      textContent: "",
+      isConnected: true,
+      parentElement: null,
+      append(...items) {
+        for (const it of items) {
+          if (it && typeof it === "object") {
+            it.parentElement = el;
+            el.children.push(it);
+          }
+        }
+      },
+      before() {},
+      remove() {
+        el.isConnected = false;
+      },
+      replaceChildren() {
+        el.children = [];
+      },
+      setAttribute(k, v) {
+        attrMap.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrMap.has(k) ? attrMap.get(k) : null;
+      },
+      hasAttribute(k) {
+        return attrMap.has(k);
+      },
+      removeAttribute(k) {
+        attrMap.delete(k);
+      },
+      toggleAttribute(k, force) {
+        if (force) attrMap.set(k, "");
+        else attrMap.delete(k);
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      querySelector() {
+        return null;
+      },
+      querySelectorAll() {
+        return [];
+      },
+      contains() {
+        return false;
+      },
+      focus() {},
+      getBoundingClientRect() {
+        return { left: 10, right: 120, top: 600, bottom: 632, width: 110, height: 32 };
+      },
+      getClientRects() {
+        return [{ width: 100, height: 32 }];
+      },
+    };
+    return el;
+  };
+  const settingsBtn = makeDomNode("button", { "data-testid": "settings-button" });
+  settingsBtn.__reactFiber$test = {
+    memoizedProps: { value: { core: { cloudCodeService: service } } },
+    return: null,
+  };
+  const head = makeDomNode("head");
+  const body = makeDomNode("body");
+  const FakeDate = class extends Date {
+    static now() {
+      return now;
+    }
+  };
+  const context = {
+    Date: FakeDate,
+    __AGPAI18n: {
+      language: "zh",
+      t: (s) => s,
+      set: (n, s) => {
+        n.textContent = s;
+      },
+      attrs: () => {},
+      subscribe: () => () => {},
+    },
+    __AGPAProviderFor: () => null,
+    __AGPAPermissionFor: () => null,
+    __AGPAMigrateOrchestrator: () => ({}),
+    __AGPA_LAB_ICONS__: {},
+    __AGPA_MODEL_PREFERENCES__: { version: 1, models: {} },
+    document: {
+      head,
+      body,
+      createElement: (tag) => makeDomNode(tag),
+      querySelector: (sel) => (sel === "[data-testid=settings-button]" ? settingsBtn : null),
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    window: { addEventListener() {}, removeEventListener() {} },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    Node: function () {},
+    requestAnimationFrame: (fn) => setTimeout(fn, 0),
+    cancelAnimationFrame: clearTimeout,
+    setTimeout,
+    clearTimeout,
+    queueMicrotask: () => {},
+    getComputedStyle: () => ({ display: "block", color: "#000" }),
+    innerWidth: 1280,
+    innerHeight: 800,
+  };
+  vm.createContext(context);
+  vm.runInContext(modelUiSrc, context);
+
+  // 1. Opening dashboard for the first time with 15s cooldown forces a real cloud fetch
+  await context.__AGModelUI.getQuota(false, 15000);
+  assert.deepEqual(calls, [[true]]);
+
+  // 2. Within 15s, re-opening dashboard or hovering View Usage reuses fresh cache without re-fetching
+  now += 10_000;
+  await context.__AGModelUI.getQuota(false, 15000);
+  context.__AGModelUI.openUsage(makeDomNode("button"), false);
+  assert.deepEqual(calls, [[true]]);
+
+  // 3. After 15s, opening dashboard triggers force=true again
+  now += 6_000;
+  await context.__AGModelUI.getQuota(false, 15000);
+  assert.deepEqual(calls, [[true], [true]]);
+
+  // 4. Hover popup uses 30s cooldown: at +20s no force; at +31s auto-forces refresh
+  now += 20_000;
+  context.__AGModelUI.openUsage(makeDomNode("button"), false);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepEqual(calls, [[true], [true]]);
+
+  now += 11_000;
+  context.__AGModelUI.openUsage(makeDomNode("button"), false);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepEqual(calls, [[true], [true], [true]]);
+
+  context.__AGModelUI.destroy();
+});

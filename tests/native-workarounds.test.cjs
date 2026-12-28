@@ -2371,6 +2371,10 @@ test("native-workarounds keeps battery shimmer single-line muted and prevents CJ
   const mainStyle = headChildren.find((n) => n.id === "agpa-native-workarounds-styles");
   assert.ok(mainStyle);
   assert.match(mainStyle.textContent, /\[data-agpa-nowrap-label="true"\]/);
+  assert.match(
+    mainStyle.textContent,
+    /label:not\(\[class\*="agpa-"\]\):not\(:has\(p,\s*div,\s*input,\s*button,\s*select,\s*textarea\)\)/,
+  );
   assert.match(mainStyle.textContent, /white-space:\s*nowrap\s*!important/);
 
   context.__AGNativeWorkarounds.setEnabled(false);
@@ -2476,4 +2480,242 @@ test("native-workarounds clips nested overlay-scrollbar protruding over floating
   assert.equal(nestedProtrudingSb.style.clipPath, "");
   assert.equal(nestedProtrudingSb.getAttribute("data-agpa-clipped-scrollbar"), null);
   context.__AGNativeWorkarounds.destroy();
+});
+
+test("native-workarounds switch recovery never scrolls sidebar during loading or short chats and only anchors confirmed chat viewport", async () => {
+  const f = createDomFixture(true);
+  const onClick = f.docListeners.get("click");
+  assert.equal(typeof onClick, "function");
+
+  const observers = [];
+  f.context.MutationObserver = class {
+    constructor(cb) {
+      this.cb = cb;
+      this.target = null;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+    }
+    disconnect() {
+      this.target = null;
+    }
+  };
+  f.context.getComputedStyle = () => ({ overflowY: "auto" });
+
+  function makeEl(attrs = {}, extra = {}) {
+    const map = new Map(Object.entries(attrs));
+    const events = new Map();
+    const el = {
+      nodeType: 1,
+      isConnected: true,
+      parentElement: null,
+      children: [],
+      firstElementChild: null,
+      lastElementChild: null,
+      childElementCount: 0,
+      clientWidth: 900,
+      clientHeight: 700,
+      scrollHeight: 700,
+      scrollTop: 0,
+      getAttribute: (k) => (map.has(k) ? map.get(k) : null),
+      setAttribute: (k, v) => map.set(k, String(v)),
+      hasAttribute: (k) => map.has(k),
+      matches(sel) {
+        return sel.split(",").some((part) => {
+          const s = part.trim();
+          const m = s.match(/^\[([^=\]]+)(?:="([^"]*)")?\]$/);
+          if (!m) return false;
+          const [, k, v] = m;
+          return v === undefined ? map.has(k) : map.get(k) === v;
+        });
+      },
+      closest(sel) {
+        let cur = this;
+        while (cur) {
+          if (cur.matches?.(sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener(type, fn) {
+        events.set(type, fn);
+      },
+      removeEventListener(type, fn) {
+        if (events.get(type) === fn) events.delete(type);
+      },
+      _events: events,
+      ...extra,
+    };
+    return el;
+  }
+
+  const sidebarNav = makeEl({ role: "navigation" });
+  const sidebarScroller = makeEl(
+    { "data-sidebar-scroll-container": "" },
+    {
+      parentElement: sidebarNav,
+      clientWidth: 260,
+      clientHeight: 700,
+      scrollHeight: 4200,
+      scrollTop: 0,
+    },
+  );
+  const rowA = makeEl(
+    { "data-testid": "conversation-row-sidebar", "data-selected": "true" },
+    { parentElement: sidebarScroller },
+  );
+  const rowB = makeEl(
+    { "data-testid": "conversation-row-sidebar", "data-selected": "false" },
+    { parentElement: sidebarScroller },
+  );
+  const rowC = makeEl(
+    { "data-testid": "conversation-row-sidebar", "data-selected": "false" },
+    { parentElement: sidebarScroller },
+  );
+  sidebarScroller.querySelector = (sel) =>
+    sel.includes("conversation-row-sidebar") ? rowA : null;
+
+  // Also test a bare wrapper div around sidebar without role="navigation"
+  const sidebarWrapper = makeEl(
+    {},
+    {
+      clientWidth: 260,
+      clientHeight: 700,
+      scrollHeight: 4200,
+      scrollTop: 0,
+      querySelector: (sel) =>
+        sel.includes("conversation-row-sidebar") ? rowA : null,
+    },
+  );
+
+  let activeViewport = makeEl(
+    { "data-testid": "autoscroll-viewport" },
+    {
+      scrollHeight: 3000,
+      clientHeight: 700,
+      scrollTop: 120,
+      firstElementChild: { id: "a-first" },
+      lastElementChild: { id: "a-last" },
+      childElementCount: 12,
+    },
+  );
+
+  const splitRoot = makeEl({ "data-testid": "sidebar-split" });
+  f.context.document.body = {
+    nodeType: 1,
+    querySelectorAll: () => [sidebarWrapper, sidebarScroller, ...(activeViewport ? [activeViewport] : [])],
+  };
+  f.context.document.querySelector = (sel) => {
+    if (sel.includes("autoscroll-viewport")) return activeViewport;
+    if (sel.includes("sidebar-split")) return splitRoot;
+    return null;
+  };
+
+  // Direct guard: recoverScroll refuses sidebar containers even if called directly
+  assert.equal(f.api.recoverScroll(sidebarScroller, { mode: "switch" }), false);
+  assert.equal(f.api.recoverScroll(sidebarWrapper, { mode: "switch" }), false);
+  assert.equal(sidebarScroller.scrollTop, 0);
+  assert.equal(sidebarWrapper.scrollTop, 0);
+
+  // 1. Clicking already-selected row does NOT jump current chat scrolled up in history
+  onClick({ target: rowA });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(activeViewport.scrollTop, 120);
+  assert.equal(sidebarScroller.scrollTop, 0);
+
+  // 2. Clicking rowB enters loading spinner (autoscroll-viewport unmounted), then mounts a short chat.
+  //    Sidebar must NEVER be scrolled during loading or when the new chat has no overflow.
+  onClick({ target: rowB });
+  // Before React switches, old viewport must NOT be forced to bottom
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(activeViewport.scrollTop, 120);
+  assert.equal(sidebarScroller.scrollTop, 0);
+
+  // Enter loading state (autoscroll-viewport disappears)
+  activeViewport.isConnected = false;
+  activeViewport = null;
+  observers.at(-1)?.cb?.();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(sidebarScroller.scrollTop, 0);
+  assert.equal(sidebarWrapper.scrollTop, 0);
+
+  // Short target chat mounts (no vertical overflow)
+  const shortViewport = makeEl(
+    { "data-testid": "autoscroll-viewport" },
+    {
+      scrollHeight: 420,
+      clientHeight: 700,
+      scrollTop: 0,
+      firstElementChild: { id: "b-first" },
+      lastElementChild: { id: "b-last" },
+      childElementCount: 2,
+    },
+  );
+  activeViewport = shortViewport;
+  rowA.setAttribute("data-selected", "false");
+  rowB.setAttribute("data-selected", "true");
+  observers.at(-1)?.cb?.();
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(shortViewport.scrollTop, 0);
+  assert.equal(sidebarScroller.scrollTop, 0);
+  assert.equal(sidebarWrapper.scrollTop, 0);
+
+  // 3. Clicking rowC mounts a long streaming chat: anchors the new chat viewport to bottom,
+  //    migrates pointerdown/wheel cancellation to the new viewport, and leaves sidebar untouched.
+  onClick({ target: rowC });
+  activeViewport = null;
+  observers.at(-1)?.cb?.();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(sidebarScroller.scrollTop, 0);
+
+  const longViewport = makeEl(
+    { "data-testid": "autoscroll-viewport" },
+    {
+      scrollHeight: 5200,
+      clientHeight: 700,
+      scrollTop: 0,
+      firstElementChild: { id: "c-first" },
+      lastElementChild: { id: "c-last" },
+      childElementCount: 60,
+    },
+  );
+  activeViewport = longViewport;
+  rowB.setAttribute("data-selected", "false");
+  rowC.setAttribute("data-selected", "true");
+  observers.at(-1)?.cb?.();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(longViewport.scrollTop, 4500);
+  assert.equal(sidebarScroller.scrollTop, 0);
+
+  // User interacts with the new viewport (pointerdown) -> recovery stops and does not fight manual scroll
+  assert.equal(typeof longViewport._events.get("pointerdown"), "function");
+  longViewport._events.get("pointerdown")();
+  longViewport.scrollTop = 1200;
+  longViewport.scrollHeight = 6000;
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(longViewport.scrollTop, 1200);
+  assert.equal(sidebarScroller.scrollTop, 0);
+
+  // 4. Short chat + Enter in composer never falls back to scrolling the sidebar
+  activeViewport = shortViewport;
+  const onKeyDown = f.docListeners.get("keydown");
+  onKeyDown({
+    key: "Enter",
+    shiftKey: false,
+    isComposing: false,
+    altKey: false,
+    target: {
+      nodeType: 1,
+      parentElement: null,
+      closest: (sel) => (sel.includes("surface-composer") ? {} : null),
+    },
+  });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(sidebarScroller.scrollTop, 0);
+  assert.equal(sidebarWrapper.scrollTop, 0);
+
+  f.api.destroy();
 });

@@ -4,6 +4,18 @@
 
 # Changelog
 
+## 2.1.4
+
+- **Fresher Usage & Quota auto-refresh, instant cached display & animated refresh icons**:
+  - Fix stale quota numbers caused by `retrieveUserQuotaSummary(false)` hitting Antigravity's long host cache: automatically pass `force = true` once cooldown expires (`15s` in the full Usage dashboard, `30s` in the sidebar hover card; manual clicks always force-refresh), refresh local analytics with a `2s` debounce when opening the dashboard, and silently sync the home overview card after `10s`.
+  - Add persistent `localStorage` quota caching (`agpa:quota-cache:v1`) so cached quota renders immediately without flashing `Refreshing…` during background refreshes, reserving lightweight placeholders for cold first loads only.
+  - Upgrade both the sidebar quota hover card and dashboard header refresh buttons to the same spinning SVG refresh icon.
+- **Fix sidebar jump on conversation switches & stabilize long-chat bottom anchoring**:
+  - Strictly isolate non-chat scroll containers (`[role="navigation"]`, `[data-sidebar-scroll-container]`, dialogs, and plugin panels) and disable full-document fallback scanning whenever `[data-testid="autoscroll-viewport"]` exists or is loading, preventing conversation switches or short-chat sends from scrolling the left sidebar.
+  - Anchor newly switched long chats to the bottom within a `1600ms` settle window only after confirming the new chat viewport mounted (eliminating the flash to old history before jumping down), while ignoring clicks on the already-selected conversation and yielding immediately on wheel, touch, pointerdown, or keyboard navigation.
+- **Fix Settings → Google Flow toggle description overflow**:
+  - Tighten dialog short-label `nowrap` rules to skip plugin settings blocks and explicitly enable wrapping on plugin setting descriptions, fixing long toggle copy (such as **Enable Google Flow**) overflowing into the right switch while keeping native Create Project short labels intact.
+
 ## 2.1.3
 
 - **Fix docked Gemini jumping back to `/app` home right after opening a history chat**:

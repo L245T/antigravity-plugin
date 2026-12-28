@@ -1,6 +1,6 @@
 /* Decorate native model/permission controls; never change their selection or policy. */
 (()=>{
- 'use strict';const VERSION='1.8.23';
+ 'use strict';const VERSION='1.8.25';
  if(globalThis.__AGModelUI?.version===VERSION)return;
  globalThis.__AGModelUI?.destroy();
  const i=globalThis.__AGPAI18n,providerFor=globalThis.__AGPAProviderFor,permissionFor=globalThis.__AGPAPermissionFor,migrateOrchestrator=globalThis.__AGPAMigrateOrchestrator,assets=globalThis.__AGPA_LAB_ICONS__;
@@ -8,6 +8,38 @@
  for(const key of ['__AGPAProviderFor','__AGPAPermissionFor','__AGPAMigrateOrchestrator','__AGPA_LAB_ICONS__','__AGPA_MODEL_PREFERENCES__'])delete globalThis[key];
  const pending=new Map(),nativeProviderIcons=new Map(),nativeProviderIconSrcs=new Map();let stopped=false,scheduled=0,known=[],saving=false,error='';
  const NATIVE_ICON_STORAGE_KEY='agpa:native-lab-icons:v1';
+ const QUOTA_CACHE_STORAGE_KEY='agpa:quota-cache:v1';
+ function loadPersistedQuotaCache(){
+  try{
+   const raw=globalThis.localStorage?.getItem(QUOTA_CACHE_STORAGE_KEY);
+   if(!raw)return null;
+   const parsed=JSON.parse(raw);
+   if(!parsed||!Array.isArray(parsed.groups)||!parsed.groups.length)return null;
+   return {
+    groups:parsed.groups,
+    bankedResets:Array.isArray(parsed.bankedResets)?parsed.bankedResets:[],
+    time:Number.isFinite(parsed.time)?parsed.time:0,
+   };
+  }catch{return null;}
+ }
+ function savePersistedQuotaCache(cache){
+  if(!cache||!Array.isArray(cache.groups)||!cache.groups.length)return;
+  try{
+   globalThis.localStorage?.setItem(
+    QUOTA_CACHE_STORAGE_KEY,
+    JSON.stringify({groups:cache.groups,bankedResets:cache.bankedResets||[],time:cache.time||Date.now()}),
+   );
+  }catch{}
+ }
+ function makeRefreshSvg(size=13){
+  if(typeof document.createElementNS!=='function')return '↻';
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  for(const [k,v]of Object.entries({viewBox:'0 0 24 24',width:size,height:size,fill:'none',stroke:'currentColor','stroke-width':'1.9','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(k,v);
+  const path=document.createElementNS(svg.namespaceURI,'path');
+  path.setAttribute('d','M21 4v6h-6M20 10a8 8 0 1 0 0 6');
+  svg.append(path);
+  return svg;
+ }
  function isValidIconSrc(src){
   return typeof src==='string'&&src.length>0&&src.length<=32768&&/^(?:https?:|\/|data:image\/)/i.test(src);
  }
@@ -287,7 +319,7 @@
   for(const e of document.querySelectorAll('[data-testid=permissions-selector-trigger]')){const mode=permissionFor(e.textContent);if(mode)setAttr(e,'data-agpa-permission',mode);else e.removeAttribute('data-agpa-permission');}
  }
  let usageButton=null,usageCloseTimer=null;
- let quotaPopup=null,quotaCache=null,quotaPending=null,quotaServiceOwner=null,quotaEpoch=0;
+ let quotaPopup=null,quotaCache=null,quotaDiskCache=loadPersistedQuotaCache(),quotaPending=null,quotaPendingForced=false,quotaForceTime=0,quotaServiceOwner=null,quotaEpoch=0;
  let catalogCache=null,catalogPending=null,catalogServiceOwner=null;
  // The host has no public renderer API for quota. Keep the React lookup here,
  // bounded and optional, so sidebar failure never interferes with the native menu.
@@ -381,14 +413,26 @@
   setTimeout(poll,50);
   return true;
  }
- function paintQuota(groups,loading=false,failed=false,bankedResets=quotaCache?.bankedResets||[]){
+ function paintQuota(groups,loading=false,failed=false,bankedResets=quotaCache?.bankedResets||quotaDiskCache?.bankedResets||[]){
   if(!quotaPopup)return;
+  const displayGroups=Array.isArray(groups)&&groups.length?groups:(quotaCache?.groups?.length?quotaCache.groups:quotaDiskCache?.groups);
+  const displayBanked=Array.isArray(bankedResets)&&bankedResets.length?bankedResets:(quotaCache?.bankedResets||quotaDiskCache?.bankedResets||[]);
   quotaPopup.replaceChildren();
-  const refresh=node('button',{type:'button',text:'↻','aria-label':'Refresh usage',class:'agpa-quota-refresh'});
-  refresh.disabled=loading;refresh.onclick=()=>loadQuota(true);
+  const refresh=node('button',{type:'button','aria-label':'Refresh usage',title:i.t('Refresh usage'),class:'agpa-quota-refresh'});
+  refresh.append(makeRefreshSvg(13));
+  if(loading){refresh.setAttribute('data-spinning','true');refresh.setAttribute('aria-busy','true');}
+  refresh.onclick=()=>{if(!loading)loadQuota(true);};
   quotaPopup.append(node('header',{},node('span',{text:'Usage'}),refresh));
-  if(!groups?.length){quotaPopup.append(node('p',{role:'status',text:loading?'Refreshing…':failed?'Could not load usage. Try Refresh.':'No quota information available.'}));positionUsage();return;}
-  for(const group of groups){
+  if(!displayGroups?.length){
+   if(!loading)quotaPopup.append(node('p',{role:'status',text:failed?'Could not load usage. Try Refresh.':'No quota information available.'}));
+   else{
+    const skel=node('div',{class:'agpa-quota-skel','aria-busy':'true'});
+    skel.append(node('span',{class:'agpa-quota-skel-line'}),node('span',{class:'agpa-quota-skel-bar'}),node('span',{class:'agpa-quota-skel-line'}),node('span',{class:'agpa-quota-skel-bar'}));
+    quotaPopup.append(skel);
+   }
+   positionUsage();return;
+  }
+  for(const group of displayGroups){
    if(!Array.isArray(group.buckets)||!group.buckets.length)continue;
    const section=node('section',{});
    if(group.displayName)section.append(node('strong',{text:group.displayName}));
@@ -417,7 +461,7 @@
    quotaPopup.append(section);
   }
   decorateQuota(quotaPopup);
-  const bankedTotal=countBankedResets(bankedResets);
+  const bankedTotal=countBankedResets(displayBanked);
   if(bankedTotal>0){
    const resetBtn=node('button',{type:'button',class:'agpa-banked-reset-btn','data-agpa-banked-resets':String(bankedTotal)});
    const labelText=bankedTotal===1?i.t('{count} banked reset available',{count:bankedTotal}):i.t('{count} banked resets available',{count:bankedTotal});
@@ -434,21 +478,44 @@
   }
   positionUsage();
  }
- async function getQuota(force=false){
-  let service;
-  try{service=quotaService();}catch{return null;}
-  if(service!==quotaServiceOwner){quotaCache=null;quotaServiceOwner=service;quotaPending=null;}
-  if(!service)return null;
-  if(!force&&quotaCache&&Date.now()-quotaCache.time<5000)return quotaCache.groups;
-  quotaPending ||= Promise.resolve().then(()=>service.retrieveUserQuotaSummary(Boolean(force))).then(result=>{
+ function fetchQuotaWithService(service,forceFlag){
+  const runForced=Boolean(forceFlag);
+  if(quotaPending&&(quotaPendingForced||!runForced))return quotaPending;
+  quotaPendingForced=runForced;
+  const p=Promise.resolve().then(()=>service.retrieveUserQuotaSummary(runForced)).then(result=>{
    const groups=result?.response?.groups;if(!Array.isArray(groups))throw Error('unavailable');
    const bankedResets=normalizeBankedResets(result?.response?.bankedResets);
-   if(quotaServiceOwner===service)quotaCache={groups,bankedResets,time:Date.now()};return groups;
-  }).finally(()=>{if(quotaServiceOwner===service)quotaPending=null;});
-  try{return await quotaPending;}catch{return quotaCache?.groups||null;}
+   if(quotaServiceOwner===service){
+    const now=Date.now();
+    quotaCache={groups,bankedResets,time:now};
+    quotaDiskCache=quotaCache;
+    savePersistedQuotaCache(quotaCache);
+    if(runForced)quotaForceTime=now;
+   }
+   return groups;
+  }).finally(()=>{
+   if(quotaServiceOwner===service&&quotaPending===p){quotaPending=null;quotaPendingForced=false;}
+  });
+  quotaPending=p;
+  return p;
+ }
+ async function getQuota(force=false,maxAgeMs=0){
+  let service;
+  try{service=quotaService();}catch{return null;}
+  if(service!==quotaServiceOwner){quotaCache=null;quotaServiceOwner=service;quotaPending=null;quotaPendingForced=false;quotaForceTime=0;}
+  if(!service)return null;
+  const now=Date.now();
+  const staleForce=maxAgeMs>0&&(!quotaForceTime||now-quotaForceTime>=maxAgeMs);
+  const shouldForce=Boolean(force)||staleForce;
+  if(!shouldForce&&quotaCache&&now-quotaCache.time<(maxAgeMs>0?maxAgeMs:5000))return quotaCache.groups;
+  try{return await fetchQuotaWithService(service,shouldForce);}catch{return quotaCache?.groups||null;}
  }
  function getBankedResets(){
-  return quotaCache?.bankedResets||[];
+  return quotaCache?.bankedResets||quotaDiskCache?.bankedResets||[];
+ }
+ function getCachedQuota(){
+  const src=quotaCache||quotaDiskCache;
+  return src?.groups?.length?{groups:src.groups,bankedResets:src.bankedResets||[],time:src.time||0}:null;
  }
  function parseAvailableModelsCatalog(res){
   const modelsMap=res?.models;
@@ -505,20 +572,18 @@
   }).finally(()=>{if(catalogServiceOwner===service)catalogPending=null;});
   try{return await catalogPending;}catch{return catalogCache?.models||null;}
  }
- async function loadQuota(force=false){
+ async function loadQuota(force=false,maxAgeMs=0){
   const epoch=quotaEpoch;
   let service;
   try{service=quotaService();}catch{paintQuota(null,false,true);return;}
-  if(service!==quotaServiceOwner){quotaCache=null;quotaServiceOwner=service;quotaPending=null;}
+  if(service!==quotaServiceOwner){quotaCache=null;quotaServiceOwner=service;quotaPending=null;quotaPendingForced=false;quotaForceTime=0;}
   if(!service){paintQuota(null,false,true);return;}
-  if(!force&&quotaCache&&Date.now()-quotaCache.time<5000){paintQuota(quotaCache.groups,false,false,quotaCache.bankedResets);return;}
+  const now=Date.now();
+  const staleForce=maxAgeMs>0&&(!quotaForceTime||now-quotaForceTime>=maxAgeMs);
+  const shouldForce=Boolean(force)||staleForce;
+  if(!shouldForce&&quotaCache&&now-quotaCache.time<(maxAgeMs>0?maxAgeMs:5000)){paintQuota(quotaCache.groups,false,false,quotaCache.bankedResets);return;}
   paintQuota(quotaCache?.groups,true,false,quotaCache?.bankedResets);
-  quotaPending ||= Promise.resolve().then(()=>service.retrieveUserQuotaSummary(Boolean(force))).then(result=>{
-   const groups=result?.response?.groups;if(!Array.isArray(groups))throw Error('unavailable');
-   const bankedResets=normalizeBankedResets(result?.response?.bankedResets);
-   if(quotaServiceOwner===service)quotaCache={groups,bankedResets,time:Date.now()};return groups;
-  }).finally(()=>{if(quotaServiceOwner===service)quotaPending=null;});
-  try{const groups=await quotaPending;if(!stopped&&quotaPopup&&epoch===quotaEpoch)paintQuota(groups,false,false,quotaCache?.bankedResets);}
+  try{const groups=await fetchQuotaWithService(service,shouldForce);if(!stopped&&quotaPopup&&epoch===quotaEpoch)paintQuota(groups,false,false,quotaCache?.bankedResets);}
   catch{if(!stopped&&quotaPopup&&epoch===quotaEpoch)paintQuota(quotaCache?.groups,false,true,quotaCache?.bankedResets);}
  }
  function positionUsage(){
@@ -555,7 +620,7 @@
   quotaPopup.addEventListener('pointerleave',leaveUsage);
   quotaPopup.addEventListener('focusout',leaveUsage);
   document.body.append(quotaPopup);
-  loadQuota();positionUsage();
+  loadQuota(false,30000);positionUsage();
   globalThis.__AGGeminiSwitch?.syncOverlay?.();
   if(focus)quotaPopup.focus();
  }
@@ -759,7 +824,7 @@
  [data-testid^=permissions-preset-option-][data-agpa-permission]>[data-icon],[data-testid^=permissions-preset-option-][data-agpa-permission]>span.flex.min-w-0>span:first-child{color:color-mix(in srgb,var(--foreground,#eee) 18%,var(--agpa-permission))!important}
  [data-testid^=permissions-preset-option-][data-agpa-permission]>span.flex.min-w-0>span:first-child [class*=rounded-full]{color:var(--muted-foreground,#71717a)!important}
 
- .agpa-standalone-usage{box-sizing:border-box;position:fixed;z-index:10000;width:296px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:12px 14px;border:1px solid var(--border,rgba(10,10,12,.1));border-radius:12px;background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font-family:inherit;font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums;box-shadow:0 10px 28px rgba(0,0,0,.11)}.agpa-standalone-usage header{display:flex;align-items:center;justify-content:space-between;color:var(--muted-foreground,#71717a);padding:0 0 8px;border-bottom:1px solid var(--border,rgba(10,10,12,.08));margin-bottom:8px;font-weight:500}.agpa-quota-refresh{border:0;background:transparent;color:inherit;cursor:pointer;font-family:inherit;font-size:16px;line-height:1;padding:2px 5px;border-radius:6px}.agpa-quota-refresh:hover{background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c)}.agpa-quota-refresh:disabled{opacity:.4}.agpa-standalone-usage section+section{margin-top:10px;padding-top:10px;border-top:1px solid var(--border,rgba(10,10,12,.08))}.agpa-standalone-usage strong{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:0 0 6px;color:var(--foreground,#0a0a0c)}.agpa-quota-row{display:flex;flex-direction:column;gap:4px;padding:3px 0}.agpa-quota-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.agpa-quota-label{color:var(--secondary-foreground,#3f3f46);font-size:11.5px}.agpa-quota-meta{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap}.agpa-quota-value{font-weight:600;font-size:11.5px}.agpa-quota-meta small{font-size:10.5px;color:var(--muted-foreground,#71717a)}.agpa-quota-bar{height:4px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.08));overflow:hidden}.agpa-quota-bar-fill{display:block;height:100%;border-radius:999px;transition:width .25s ease}.agpa-quota-row[aria-disabled=true]{opacity:.5}.agpa-quota-dash-btn{margin-top:10px;padding:7px 2px 1px;width:100%;border:0;border-top:1px solid var(--border,rgba(10,10,12,.08));background:transparent;color:var(--muted-foreground,#71717a);display:flex;align-items:center;justify-content:space-between;font-family:inherit;font-size:11.5px;font-weight:500;line-height:1.3;cursor:pointer}.agpa-quota-dash-btn:hover{color:var(--foreground,#0a0a0c)}.agpa-banked-reset-btn{margin-top:10px;padding:6px 9px;width:100%;border:1px solid color-mix(in srgb,var(--primary,#2f75c3) 26%,var(--border,rgba(10,10,12,.1)));border-radius:8px;background:color-mix(in srgb,var(--primary,#2f75c3) 7%,transparent);color:var(--foreground,#0a0a0c);display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:inherit;font-size:11.5px;font-weight:500;line-height:1.3;cursor:pointer}.agpa-banked-reset-btn:hover{background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent)}.agpa-banked-reset-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .agpa-standalone-usage{box-sizing:border-box;position:fixed;z-index:10000;width:296px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:12px 14px;border:1px solid var(--border,rgba(10,10,12,.1));border-radius:12px;background:var(--card,var(--background,#fff));color:var(--foreground,#0a0a0c);font-family:inherit;font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums;box-shadow:0 10px 28px rgba(0,0,0,.11)}.agpa-standalone-usage header{display:flex;align-items:center;justify-content:space-between;color:var(--muted-foreground,#71717a);padding:0 0 8px;border-bottom:1px solid var(--border,rgba(10,10,12,.08));margin-bottom:8px;font-weight:500}.agpa-quota-refresh{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;background:transparent;color:inherit;cursor:pointer;font-family:inherit;padding:0;border-radius:9999px;transition:background .15s,color .15s}.agpa-quota-refresh:hover{background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c)}.agpa-quota-refresh[data-spinning=true]{color:var(--foreground,#0a0a0c)}.agpa-quota-refresh[data-spinning=true] svg{animation:agpa-quota-spin .75s linear infinite}@keyframes agpa-quota-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.agpa-quota-refresh[data-spinning=true] svg{animation:none}}.agpa-quota-skel{display:flex;flex-direction:column;gap:8px;padding:4px 0}.agpa-quota-skel-line{display:block;height:10px;width:58%;border-radius:999px;background:var(--secondary,rgba(10,10,12,.08))}.agpa-quota-skel-bar{display:block;height:4px;width:100%;border-radius:999px;background:var(--secondary,rgba(10,10,12,.06))}.agpa-standalone-usage section+section{margin-top:10px;padding-top:10px;border-top:1px solid var(--border,rgba(10,10,12,.08))}.agpa-standalone-usage strong{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:0 0 6px;color:var(--foreground,#0a0a0c)}.agpa-quota-row{display:flex;flex-direction:column;gap:4px;padding:3px 0}.agpa-quota-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.agpa-quota-label{color:var(--secondary-foreground,#3f3f46);font-size:11.5px}.agpa-quota-meta{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap}.agpa-quota-value{font-weight:600;font-size:11.5px}.agpa-quota-meta small{font-size:10.5px;color:var(--muted-foreground,#71717a)}.agpa-quota-bar{height:4px;border-radius:999px;background:var(--secondary,rgba(10,10,12,.08));overflow:hidden}.agpa-quota-bar-fill{display:block;height:100%;border-radius:999px;transition:width .25s ease}.agpa-quota-row[aria-disabled=true]{opacity:.5}.agpa-quota-dash-btn{margin-top:10px;padding:7px 2px 1px;width:100%;border:0;border-top:1px solid var(--border,rgba(10,10,12,.08));background:transparent;color:var(--muted-foreground,#71717a);display:flex;align-items:center;justify-content:space-between;font-family:inherit;font-size:11.5px;font-weight:500;line-height:1.3;cursor:pointer}.agpa-quota-dash-btn:hover{color:var(--foreground,#0a0a0c)}.agpa-banked-reset-btn{margin-top:10px;padding:6px 9px;width:100%;border:1px solid color-mix(in srgb,var(--primary,#2f75c3) 26%,var(--border,rgba(10,10,12,.1)));border-radius:8px;background:color-mix(in srgb,var(--primary,#2f75c3) 7%,transparent);color:var(--foreground,#0a0a0c);display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:inherit;font-size:11.5px;font-weight:500;line-height:1.3;cursor:pointer}.agpa-banked-reset-btn:hover{background:color-mix(in srgb,var(--primary,#2f75c3) 12%,transparent)}.agpa-banked-reset-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  `;document.head.append(style);
  const watched=automationPickers+', '+orchestratorRows+', [data-testid=settings-button],[role=menu][data-nested],[data-testid=model-selector-trigger],[data-testid=model-selector-panel],[data-testid^=permissions-]';
  const observer=new MutationObserver(records=>{
@@ -768,6 +833,6 @@
  document.addEventListener('pointerdown',usageOutside,true);
  window.addEventListener('resize',positionUsage);
  window.addEventListener('keydown',keyboard,true);const unsubscribe=i.subscribe(()=>{schedule();});
- globalThis.__AGModelUI={version:VERSION,openUsage,leaveUsage,getQuota,getBankedResets,openModelsSettings,getAvailableModels,quotaReset,formatQuotaWindow,entries,nameForShortcut,showUnavailable,setEffort:(name,value)=>save(name,'effort',value),setPreferences(next){preferences=next;schedule();},status:()=>({known:[...known],preferences,saving,error}),onResult(id,ok,next){const p=pending.get(id);if(!p)return;clearTimeout(p.timer);pending.delete(id);ok?p.resolve(next):p.reject(Error('save'));},destroy(){stopped=true;clearTimeout(noticeTimer);document.removeEventListener('pointerdown',usageOutside,true);window.removeEventListener('resize',positionUsage);closeUsage();observer.disconnect();unsubscribe();window.removeEventListener('keydown',keyboard,true);for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('closed'));}pending.clear();style.remove();for(const attr of ['data-agpa-picker-quota','data-agpa-picker-quota-shell','data-agpa-picker-quota-divider','data-agpa-seen-new','data-agpa-group-divider','data-agpa-orchestrator-placeholder','data-agpa-model-key','data-agpa-model-hidden','data-agpa-model-other','data-agpa-quota-heading','data-agpa-model-groups','data-agpa-permission'])for(const e of document.querySelectorAll('['+attr+']'))e.removeAttribute(attr);for(const e of document.querySelectorAll('[data-agpa-model-ui]'))e.remove();delete globalThis.__AGModelUI;}};
+ globalThis.__AGModelUI={version:VERSION,openUsage,leaveUsage,getQuota,getCachedQuota,getBankedResets,openModelsSettings,getAvailableModels,quotaReset,formatQuotaWindow,entries,nameForShortcut,showUnavailable,setEffort:(name,value)=>save(name,'effort',value),setPreferences(next){preferences=next;schedule();},status:()=>({known:[...known],preferences,saving,error}),onResult(id,ok,next){const p=pending.get(id);if(!p)return;clearTimeout(p.timer);pending.delete(id);ok?p.resolve(next):p.reject(Error('save'));},destroy(){stopped=true;clearTimeout(noticeTimer);document.removeEventListener('pointerdown',usageOutside,true);window.removeEventListener('resize',positionUsage);closeUsage();observer.disconnect();unsubscribe();window.removeEventListener('keydown',keyboard,true);for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('closed'));}pending.clear();style.remove();for(const attr of ['data-agpa-picker-quota','data-agpa-picker-quota-shell','data-agpa-picker-quota-divider','data-agpa-seen-new','data-agpa-group-divider','data-agpa-orchestrator-placeholder','data-agpa-model-key','data-agpa-model-hidden','data-agpa-model-other','data-agpa-quota-heading','data-agpa-model-groups','data-agpa-permission'])for(const e of document.querySelectorAll('['+attr+']'))e.removeAttribute(attr);for(const e of document.querySelectorAll('[data-agpa-model-ui]'))e.remove();delete globalThis.__AGModelUI;}};
  schedule();
 })();

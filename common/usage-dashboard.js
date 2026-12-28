@@ -1,7 +1,7 @@
 /* Local usage analytics: minimalist home overview card and full usage dashboard. */
 (() => {
   "use strict";
-  const VERSION = "1.0.21";
+  const VERSION = "1.0.23";
   if (globalThis.__AGUsageDashboard?.version === VERSION) return;
   globalThis.__AGUsageDashboard?.destroy();
 
@@ -42,6 +42,7 @@
     quotaGroups = null,
     quotaBankedResets = [],
     quotaLoading = false,
+    homeCardWasVisible = false,
     availableModels = null,
     availableModelsLoading = false,
     availableModelsFetchedAt = 0,
@@ -149,17 +150,18 @@
 
   let analyticsInFlight = null;
   let analyticsBackoffUntil = 0;
-  function requestAnalytics(force = false) {
+  function requestAnalytics(force = false, maxAgeMs = 15000) {
     if (stopped) return Promise.resolve(analyticsData);
     if (analyticsInFlight) return analyticsInFlight;
     const now = Date.now();
     if (!force && now < analyticsBackoffUntil) {
       return Promise.resolve(analyticsData);
     }
+    const effectiveMaxAge = Number.isFinite(maxAgeMs) && maxAgeMs >= 0 ? maxAgeMs : 15000;
     if (
       !force &&
       analyticsData &&
-      now - analyticsFetchedAt < 15000 &&
+      now - analyticsFetchedAt < effectiveMaxAge &&
       !analyticsLoading
     ) {
       return Promise.resolve(analyticsData);
@@ -702,13 +704,50 @@
     return wrap;
   }
 
-  async function refreshQuota(force = false) {
+  function makeRefreshSvg(size = 14) {
+    if (typeof document.createElementNS !== "function") {
+      return "↻";
+    }
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    for (const [k, v] of Object.entries({
+      viewBox: "0 0 24 24",
+      width: size,
+      height: size,
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.9",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    })) {
+      svg.setAttribute(k, v);
+    }
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", "M21 4v6h-6M20 10a8 8 0 1 0 0 6");
+    svg.append(path);
+    return svg;
+  }
+
+  function hydrateCachedQuota() {
+    if (quotaGroups) return;
+    const cached = globalThis.__AGModelUI?.getCachedQuota?.();
+    if (cached && Array.isArray(cached.groups) && cached.groups.length) {
+      quotaGroups = cached.groups;
+      if (Array.isArray(cached.bankedResets)) {
+        quotaBankedResets = cached.bankedResets;
+      }
+    }
+  }
+
+  async function refreshQuota(force = false, maxAgeMs = 0) {
+    hydrateCachedQuota();
     if (quotaLoading && !force) return quotaGroups;
     const getter = globalThis.__AGModelUI?.getQuota;
     if (typeof getter !== "function") return null;
     quotaLoading = true;
+    renderAll();
     try {
-      const next = await getter(force);
+      const next = await getter(force, maxAgeMs);
       if (next) quotaGroups = next;
       const banked = globalThis.__AGModelUI?.getBankedResets?.();
       if (Array.isArray(banked)) quotaBankedResets = banked;
@@ -1070,16 +1109,26 @@
 
   function renderQuotaBlocks(container, compact = false) {
     container.replaceChildren();
+    hydrateCachedQuota();
     if (!quotaGroups) {
-      if (!quotaLoading) refreshQuota(false);
-      container.append(
-        el("p", {
-          class: "agpa-usage-empty",
-          text: quotaLoading
-            ? t("Refreshing…")
-            : t("No quota information available."),
-        }),
-      );
+      if (!quotaLoading) refreshQuota(false, 15000);
+      if (quotaLoading) {
+        container.append(
+          el(
+            "div",
+            { class: "agpa-quota-skel-grid", "aria-busy": "true" },
+            el("div", { class: "agpa-quota-skel-card" }),
+            el("div", { class: "agpa-quota-skel-card" }),
+          ),
+        );
+      } else {
+        container.append(
+          el("p", {
+            class: "agpa-usage-empty",
+            text: t("No quota information available."),
+          }),
+        );
+      }
       return;
     }
     const modelUI = globalThis.__AGModelUI;
@@ -1597,20 +1646,35 @@
 
   function renderHomeCard() {
     if (!homeEnabled || !isNewConversationHome()) {
+      homeCardWasVisible = false;
       clearHomeCentering();
       homeCard?.remove();
       homeCard = null;
       return;
     }
     const composer = findComposerContainer();
-    if (!composer || !composer.parentElement) return;
+    if (!composer || !composer.parentElement) {
+      homeCardWasVisible = false;
+      return;
+    }
     if (!hasRoomForHomeCard(composer)) {
+      homeCardWasVisible = false;
       clearHomeCentering();
       homeCard?.remove();
       homeCard = null;
       return;
     }
-    if (!analyticsData && !analyticsLoading) requestAnalytics(false);
+    const justBecameVisible = !homeCardWasVisible;
+    homeCardWasVisible = true;
+    if (!analyticsData && !analyticsLoading) {
+      requestAnalytics(false);
+    } else if (
+      justBecameVisible &&
+      !analyticsLoading &&
+      Date.now() - analyticsFetchedAt >= 10000
+    ) {
+      requestAnalytics(false, 10000);
+    }
 
     const placement = findHomePlacement(composer);
     if (!homeCard) {
@@ -1919,23 +1983,28 @@
       });
       btn.onclick = () => {
         dashTab = id;
-        if (id === "quota") refreshQuota(false);
+        if (id === "quota") refreshQuota(false, 15000);
         renderDashboard();
       };
       navTabs.append(btn);
     }
+    const isRefreshing = analyticsLoading || quotaLoading || providerStatusLoading;
     const refreshBtn = el("button", {
       type: "button",
-      class: "agpa-dash-icon-btn",
+      class: "agpa-dash-icon-btn agpa-dash-refresh",
       "aria-label": t("Refresh usage"),
       title: t("Refresh usage"),
-      text: "↻",
     });
-    refreshBtn.disabled = analyticsLoading;
+    refreshBtn.append(makeRefreshSvg(14));
+    if (isRefreshing) {
+      refreshBtn.setAttribute("data-spinning", "true");
+      refreshBtn.setAttribute("aria-busy", "true");
+    }
     refreshBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
     refreshBtn.onclick = (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (isRefreshing) return;
       requestAnalytics(true);
       requestProviderStatus(true);
       refreshQuota(true);
@@ -2253,9 +2322,9 @@
   function openDashboard() {
     dashboardOpen = true;
     dashboardOpenedUrl = currentUrlKey();
-    requestAnalytics(false);
+    requestAnalytics(false, 2000);
     requestProviderStatus(false);
-    refreshQuota(false);
+    refreshQuota(false, 15000);
     refreshAvailableModels(false);
     renderAll();
     globalThis.__AGGeminiSwitch?.syncOverlay?.();
@@ -2316,6 +2385,12 @@
   .agpa-home-actions{margin-inline-start:auto;display:inline-flex;align-items:center;gap:3px}
   .agpa-home-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground,#71717a);font-family:inherit;font-size:13px;line-height:1;cursor:pointer}
   .agpa-dash-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:var(--muted-foreground,#71717a);font-family:inherit;font-size:15px;line-height:1;cursor:pointer;-webkit-app-region:no-drag}
+  .agpa-dash-refresh[data-spinning=true]{color:var(--foreground,#0a0a0c)}
+  .agpa-dash-refresh[data-spinning=true] svg{animation:agpa-dash-spin .75s linear infinite}
+  @keyframes agpa-dash-spin{to{transform:rotate(360deg)}}
+  @media(prefers-reduced-motion:reduce){.agpa-dash-refresh[data-spinning=true] svg{animation:none}}
+  .agpa-quota-skel-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+  .agpa-quota-skel-card{height:76px;border-radius:10px;border:1px solid var(--border,rgba(10,10,12,.08));background:var(--muted,rgba(10,10,12,.03))}
   .agpa-home-icon-btn:hover,.agpa-dash-icon-btn:hover{background:var(--secondary,rgba(10,10,12,.06));color:var(--foreground,#0a0a0c)}
   .agpa-home-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:6px}
   .agpa-home-kpi{padding:4px 8px;border-radius:8px;border:1px solid var(--border,rgba(10,10,12,.07));background:var(--muted,rgba(10,10,12,.025))}
