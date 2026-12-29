@@ -304,6 +304,172 @@ function evaluateHostRestartState({
   return { required: changedFiles.length > 0, changedFiles };
 }
 
+function isProcessAliveSync(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
+}
+
+function readHostBaselineRecord(configDir, platform = process.platform) {
+  if (!configDir) return null;
+  try {
+    const saved = JSON.parse(
+      fs.readFileSync(
+        path.join(configDir, "host-restart-baseline.json"),
+        "utf8",
+      ),
+    );
+    if (
+      saved?.version === 1 &&
+      saved.platform === platform &&
+      saved.snapshot &&
+      typeof saved.snapshot === "object"
+    ) {
+      return saved;
+    }
+  } catch {}
+  return null;
+}
+
+function clearPendingUpdateRestart(configDir) {
+  if (!configDir) return null;
+  const resultFile = path.join(configDir, "updates", "result.json");
+  try {
+    const raw = JSON.parse(fs.readFileSync(resultFile, "utf8"));
+    if (!raw || typeof raw !== "object" || raw.phase !== "done") return null;
+    const hasPending =
+      raw.requiresAppRestart === true ||
+      raw.requiresFullRestart === true ||
+      (Array.isArray(raw.restartFiles) && raw.restartFiles.length > 0);
+    if (!hasPending) return null;
+    const next = {
+      ...raw,
+      requiresAppRestart: false,
+      requiresFullRestart: false,
+      restartFiles: [],
+      restartCompletedAt: Date.now(),
+    };
+    writeBaselineFile(resultFile, next);
+    return next;
+  } catch {
+    return null;
+  }
+}
+
+function resolveUpdateRestartState({
+  configDir,
+  runtimeDir,
+  sourceDir = null,
+  platform = process.platform,
+  fallbackBaseline = null,
+  updateResult = null,
+  linuxHostPidResolver,
+  isPidAlive = isProcessAliveSync,
+} = {}) {
+  const live = evaluateHostRestartState({
+    configDir,
+    runtimeDir,
+    sourceDir,
+    platform,
+    fallbackBaseline,
+    linuxHostPidResolver,
+  });
+  const hasUpdateFlag = Boolean(
+    updateResult?.phase === "done" && updateResult?.requiresAppRestart,
+  );
+  if (!hasUpdateFlag) {
+    return {
+      required: live.required,
+      fromUpdate: false,
+      clearedStaleUpdate: false,
+      requiresFullRestart: false,
+      changedFiles: live.changedFiles,
+      restartFiles: [...live.changedFiles],
+    };
+  }
+  let satisfied = false;
+  if (!live.required) {
+    const updateAt =
+      typeof updateResult.at === "number" && Number.isFinite(updateResult.at)
+        ? updateResult.at
+        : 0;
+    const recordedHostPid =
+      Number.isInteger(updateResult.hostPid) && updateResult.hostPid > 0
+        ? updateResult.hostPid
+        : null;
+    const liveStatus = readLiveNativeStatus(configDir, platform, {
+      linuxHostPidResolver,
+    });
+    const currentPid =
+      Number.isInteger(liveStatus?.pid) && liveStatus.pid > 0
+        ? liveStatus.pid
+        : null;
+    const baselineRecord = readHostBaselineRecord(configDir, platform);
+    const completedFlag =
+      typeof updateResult.restartCompletedAt === "number" &&
+      updateResult.restartCompletedAt >= updateAt;
+    const pidChanged = Boolean(
+      recordedHostPid && currentPid && currentPid !== recordedHostPid,
+    );
+    const recordedPidExited = Boolean(
+      recordedHostPid &&
+      (!currentPid || currentPid === recordedHostPid) &&
+      typeof isPidAlive === "function" &&
+      !isPidAlive(recordedHostPid),
+    );
+    const baselineRefreshedAfterUpdate = Boolean(
+      baselineRecord &&
+      typeof baselineRecord.updatedAt === "number" &&
+      updateAt > 0 &&
+      baselineRecord.updatedAt > updateAt &&
+      (!currentPid || baselineRecord.pid === currentPid),
+    );
+    const legacyPidExited = Boolean(
+      !recordedHostPid &&
+      currentPid &&
+      typeof isPidAlive === "function" &&
+      !isPidAlive(currentPid),
+    );
+    satisfied =
+      completedFlag ||
+      pidChanged ||
+      recordedPidExited ||
+      baselineRefreshedAfterUpdate ||
+      legacyPidExited;
+  }
+  if (satisfied) {
+    clearPendingUpdateRestart(configDir);
+    return {
+      required: false,
+      fromUpdate: false,
+      clearedStaleUpdate: true,
+      requiresFullRestart: false,
+      changedFiles: live.changedFiles,
+      restartFiles: [],
+    };
+  }
+  const files = [
+    ...new Set([
+      ...live.changedFiles,
+      ...(Array.isArray(updateResult?.restartFiles)
+        ? updateResult.restartFiles
+        : []),
+    ]),
+  ];
+  return {
+    required: true,
+    fromUpdate: true,
+    clearedStaleUpdate: false,
+    requiresFullRestart: Boolean(updateResult?.requiresFullRestart),
+    changedFiles: live.changedFiles,
+    restartFiles: files,
+  };
+}
+
 function detectHostRestartNeeded(
   baseline,
   rootDir,
@@ -659,6 +825,7 @@ async function restartHostApp({
       runtimeDir: resolvedRuntime,
       appExe: resolvedExe,
     });
+    clearPendingUpdateRestart(cfg);
     await sleep(700);
     await relaunchMac({
       configDir: cfg,
@@ -671,6 +838,7 @@ async function restartHostApp({
       runtimeDir: resolvedRuntime,
       appExe: resolvedExe,
     });
+    clearPendingUpdateRestart(cfg);
     await sleep(700);
     await relaunchWindows({
       configDir: cfg,
@@ -679,6 +847,7 @@ async function restartHostApp({
     });
   } else {
     await closeAndWaitLinux({ configDir: cfg, profileDir: prof });
+    clearPendingUpdateRestart(cfg);
     await sleep(700);
     await relaunchLinux({ configDir: cfg, runtimeDir: resolvedRuntime });
   }
@@ -749,10 +918,14 @@ module.exports = {
   diffHostSnapshots,
   readLiveNativeStatus,
   readHostPid,
+  readHostBaselineRecord,
+  isProcessAliveSync,
+  clearPendingUpdateRestart,
   recordLoadedHostSnapshot,
   loadOrInitHostBaseline,
   detectHostRestartNeeded,
   evaluateHostRestartState,
+  resolveUpdateRestartState,
   restartHostApp,
   spawnAppRestart,
 };

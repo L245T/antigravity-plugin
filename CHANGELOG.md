@@ -4,6 +4,12 @@
 
 # Changelog
 
+## 2.1.5
+
+- **Fix infinite "Restart Antigravity required" modal loop after cross-version updates**:
+  - Clear persisted `requiresAppRestart` / `requiresFullRestart` / `restartFiles` flags in `updates/result.json` once the old Antigravity host exits and before relaunching across Windows, macOS, and Linux.
+  - Record the active host PID when finishing an update and verify in `daemon.cjs` whether the host has already restarted (PID change, exited pre-update PID, refreshed `host-restart-baseline.json` timestamp, or completed marker) whenever live host file hashes match, automatically self-healing clients previously stuck on stale `result.json` flags.
+
 ## 2.1.4
 
 - **Fresher Usage & Quota auto-refresh, instant cached display & animated refresh icons**:

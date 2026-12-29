@@ -4,6 +4,12 @@
 
 # 更新日志
 
+## 2.1.5
+
+- **修复跨版本更新后「需要重启 Antigravity」弹窗每次重启仍反复出现的死循环**：
+  - 在 Windows / macOS / Linux 三端重启流程中，确认旧版 Antigravity 宿主退出后、重新拉起新进程前自动清理 `updates/result.json` 中残留的 `requiresAppRestart`、`requiresFullRestart` 与 `restartFiles` 标记。
+  - 更新完成时记录当时的宿主 `hostPid`，`daemon.cjs` 在实时宿主文件与控制器哈希校验通过后综合比对宿主 PID 变化、旧进程退出与基线刷新时间（`host-restart-baseline.json`），一旦确认已完成重启即自动清除旧标记并自愈，彻底解除已卡在旧 `result.json` 标记上的客户端弹窗循环。
+
 ## 2.1.4
 
 - **「查看用量」配额自动强刷、缓存优先展示与旋转刷新图标优化**：

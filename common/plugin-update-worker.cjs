@@ -195,10 +195,12 @@ async function main(
     );
     const restartFiles = appRestart.diffHostSnapshots(hostBefore, hostAfter);
     const requiresFullRestart = job.requiresFullRestart === true;
+    const hostPid = appRestart.readHostPid(paths.configDir, process.platform);
     await progress("done", {
       requiresAppRestart: restartFiles.length > 0 || requiresFullRestart,
       requiresFullRestart,
       restartFiles,
+      ...(hostPid ? { hostPid } : {}),
     });
   } catch (e) {
     if (stopped) await lifecycle("restart").catch(() => {});

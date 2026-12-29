@@ -522,3 +522,133 @@ test("app-restart binds Linux start.sh snapshot to host GUI PID across daemon re
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("app-restart clears stale update result.json restart flags after host restart while preserving prompt before restart", async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "agpa-stale-restart-"));
+  const configDir = path.join(tmpDir, "config");
+  const runtimeDir = path.join(tmpDir, "runtime");
+  const updatesDir = path.join(configDir, "updates");
+  const resultFile = path.join(updatesDir, "result.json");
+  const statusFile = path.join(configDir, "windows-native-status.json");
+  try {
+    await fs.mkdir(updatesDir, { recursive: true });
+    await fs.mkdir(path.join(runtimeDir, "windows"), { recursive: true });
+    const ctrlFile = path.join(runtimeDir, "windows", "native-controller.cjs");
+    const launcherFile = path.join(runtimeDir, "windows", "launcher.cjs");
+    const attachFile = path.join(runtimeDir, "windows", "native-attach.cjs");
+    await fs.writeFile(ctrlFile, "// ctrl v1\n", "utf8");
+    await fs.writeFile(launcherFile, "// launcher v1\n", "utf8");
+    await fs.writeFile(attachFile, "// attach v1\n", "utf8");
+
+    const v1Sha = appRestart.snapshotHostFiles(runtimeDir, "win32")[
+      "windows/native-controller.cjs"
+    ];
+    await fs.writeFile(
+      statusFile,
+      JSON.stringify({ version: 1, pid: 10001, active: true, controllerSha256: v1Sha }),
+    );
+    appRestart.recordLoadedHostSnapshot({
+      configDir,
+      rootDir: runtimeDir,
+      platform: "win32",
+      pid: 10001,
+      controllerSha256: v1Sha,
+    });
+
+    // Simulate plugin update modifying launcher + attach + controller while old PID 10001 is still alive
+    await fs.writeFile(ctrlFile, "// ctrl v2\n", "utf8");
+    await fs.writeFile(launcherFile, "// launcher v2\n", "utf8");
+    await fs.writeFile(attachFile, "// attach v2\n", "utf8");
+    const v2Sha = appRestart.snapshotHostFiles(runtimeDir, "win32")[
+      "windows/native-controller.cjs"
+    ];
+    const updateAt = Date.now() + 50;
+    const legacyResult = {
+      schema: 1,
+      phase: "done",
+      version: "2.1.4",
+      at: updateAt,
+      requiresAppRestart: true,
+      requiresFullRestart: false,
+      restartFiles: [
+        "windows/launcher.cjs",
+        "windows/native-attach.cjs",
+        "windows/native-controller.cjs",
+      ],
+    };
+    await fs.writeFile(resultFile, JSON.stringify(legacyResult), "utf8");
+
+    // 1. Before host restarts (same PID 10001 alive, v1Sha still loaded) -> still required
+    const beforeRestart = appRestart.resolveUpdateRestartState({
+      configDir,
+      runtimeDir,
+      platform: "win32",
+      updateResult: legacyResult,
+      isPidAlive: (pid) => pid === 10001,
+    });
+    assert.equal(beforeRestart.required, true);
+    assert.equal(beforeRestart.clearedStaleUpdate, false);
+
+    // 2. Even if live diff were temporarily clean while same PID 10001 is still alive
+    //    and baseline.updatedAt <= updateAt (e.g. requiresFullRestart update before restart),
+    //    prompt must stay active until host actually restarts.
+    await fs.writeFile(
+      statusFile,
+      JSON.stringify({ version: 1, pid: 10001, active: true, controllerSha256: v2Sha }),
+    );
+    const samePidAlive = appRestart.resolveUpdateRestartState({
+      configDir,
+      runtimeDir,
+      platform: "win32",
+      fallbackBaseline: appRestart.snapshotHostFiles(runtimeDir, "win32"),
+      updateResult: { ...legacyResult, hostPid: 10001, requiresFullRestart: true },
+      isPidAlive: (pid) => pid === 10001,
+    });
+    assert.equal(samePidAlive.required, true);
+    assert.equal(samePidAlive.requiresFullRestart, true);
+
+    // 3. After Antigravity restarts under new PID 20002 (even with legacy result.json lacking hostPid),
+    //    native-attach writes fresh baseline (updatedAt > updateAt) and v2Sha -> auto-clears result.json!
+    await new Promise((r) => setTimeout(r, 70));
+    await fs.writeFile(
+      statusFile,
+      JSON.stringify({ version: 1, pid: 20002, active: true, controllerSha256: v2Sha }),
+    );
+    appRestart.recordLoadedHostSnapshot({
+      configDir,
+      rootDir: runtimeDir,
+      platform: "win32",
+      pid: 20002,
+      controllerSha256: v2Sha,
+    });
+    const afterRestart = appRestart.resolveUpdateRestartState({
+      configDir,
+      runtimeDir,
+      platform: "win32",
+      updateResult: legacyResult,
+      isPidAlive: (pid) => pid === 20002,
+    });
+    assert.equal(afterRestart.required, false);
+    assert.equal(afterRestart.clearedStaleUpdate, true);
+    assert.deepEqual(afterRestart.restartFiles, []);
+    const persisted = JSON.parse(await fs.readFile(resultFile, "utf8"));
+    assert.equal(persisted.requiresAppRestart, false);
+    assert.equal(persisted.requiresFullRestart, false);
+    assert.deepEqual(persisted.restartFiles, []);
+    assert.equal(typeof persisted.restartCompletedAt, "number");
+
+    // 4. Direct clearPendingUpdateRestart also clears stale result.json cleanly
+    await fs.writeFile(
+      resultFile,
+      JSON.stringify({ ...legacyResult, hostPid: 20002, requiresFullRestart: true }),
+      "utf8",
+    );
+    const cleared = appRestart.clearPendingUpdateRestart(configDir);
+    assert.equal(cleared?.requiresAppRestart, false);
+    assert.equal(cleared?.requiresFullRestart, false);
+    assert.deepEqual(cleared?.restartFiles, []);
+    assert.equal(appRestart.clearPendingUpdateRestart(configDir), null);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});

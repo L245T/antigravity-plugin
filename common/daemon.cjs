@@ -1836,31 +1836,30 @@ class Client {
             platformKey,
           });
         } catch {}
-        const live = appRestart.evaluateHostRestartState({
+        const resolved = appRestart.resolveUpdateRestartState({
           configDir: CONFIG_DIR,
           runtimeDir: runtimeRoot,
           sourceDir,
           platform: platformPaths.platform,
           fallbackBaseline: hostRestartBaseline,
+          updateResult: base?.result,
         });
-        const fromUpdate = Boolean(
-          base?.result?.phase === "done" && base?.result?.requiresAppRestart,
-        );
-        const files = [
-          ...new Set([
-            ...live.changedFiles,
-            ...(Array.isArray(base?.result?.restartFiles)
-              ? base.result.restartFiles
-              : []),
-          ]),
-        ];
         return {
-          requiresAppRestart: live.required || fromUpdate,
+          ...(resolved.clearedStaleUpdate && base?.result
+            ? {
+                result: {
+                  ...base.result,
+                  requiresAppRestart: false,
+                  requiresFullRestart: false,
+                  restartFiles: [],
+                },
+              }
+            : {}),
+          requiresAppRestart: resolved.required,
           requiresFullRestart: Boolean(
-            base?.requiresFullRestart ||
-            (fromUpdate && base?.result?.requiresFullRestart),
+            base?.requiresFullRestart || resolved.requiresFullRestart,
           ),
-          restartFiles: files,
+          restartFiles: resolved.restartFiles,
         };
       };
       if (payload.action === "restartApp") {
